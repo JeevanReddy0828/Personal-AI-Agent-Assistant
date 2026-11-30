@@ -617,6 +617,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   both get `ssl.create_default_context()` and a 30 s timeout (`email._verified_tls`,
   `test_the_mail_password_only_goes_over_verified_tls`). A stdlib client's TLS default is not
   urllib's: check it before trusting it with a credential.
+- **`transcribe <file>` and `ocr <file>` sent the file to NVIDIA with no card** (audit, 11-29) →
+  `TranscribeTool` had no gate and the hosted engines (Riva, nemotron-parse) were picked silently
+  → a named file asks at HIGH just before upload (`ask=True` from the dispatchers); a denial
+  raises outside the fallback `try`, since `ApprovalDenied` is a RuntimeError the hosted-failure
+  path would swallow; the voice input passes no `ask` (`HostedUploadAsksFirstTests`,
+  `test_talking_to_jarvis_never_raises_an_upload_card`).
 - **`open url file://server/share/x.exe` reached the Windows shell with no card** (audit, 11-11) →
   a link was anything with a host-like netloc, `open url` is MEDIUM (no card in the web app) and
   `os.startfile` starts whatever handles the scheme (`file:`, `ms-msdt:`, `search-ms:`) → only

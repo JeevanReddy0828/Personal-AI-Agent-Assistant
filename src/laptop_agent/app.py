@@ -76,7 +76,7 @@ def build_context(
         music=MusicTool(approval_gate, desktop, web),
         research=ResearchTool(approval_gate, search_backend=search_backend),
         terminal=TerminalTool(approval_gate),
-        transcribe=TranscribeTool(),
+        transcribe=TranscribeTool(approval_gate=approval_gate),
         webcam=WebcamTool(),
         audit=audit,
         autopilot=AutopilotTracker(config.data_dir / "autopilot.json"),

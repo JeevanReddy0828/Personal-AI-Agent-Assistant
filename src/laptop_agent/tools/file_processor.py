@@ -117,9 +117,9 @@ class FileProcessor:
         if operation == "extract":
             return self._files.extract_document_text(target)
         if operation == "ocr":
-            return self._transcribe.ocr_image(target)
+            return self._transcribe.ocr_image(target, ask=True)
         if operation == "transcribe":
-            return self._transcribe.transcribe_media(target)
+            return self._transcribe.transcribe_media(target, ask=True)
         return self._files.file_info(target)
 
     @staticmethod
