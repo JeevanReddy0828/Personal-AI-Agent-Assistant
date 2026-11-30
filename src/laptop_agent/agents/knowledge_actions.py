@@ -314,6 +314,17 @@ class KnowledgeActions:
         if not target or not Path(target).is_file():
             return ToolResult.failure(f"Image not found: {target}")
         prompt = question.strip() or "Describe this image in detail. What is shown?"
+        if getattr(getattr(self.vision_planner, "provider", None), "describe_image", None) is not None:
+            # HIGH, not MEDIUM: the web app runs MEDIUM without a card, and the picture leaves
+            # this computer for the hosted model. A refusal raises before the OCR fallback too.
+            self.context.web.approval_gate.require(
+                ApprovalRequest(
+                    action=f"Send a picture to the hosted vision model: {Path(target).name}",
+                    risk=RiskLevel.HIGH,
+                    reason="describe image uploads the file to the vision model's provider.",
+                    preview=f"{Path(target).name} ({Path(target).stat().st_size // 1024} KB)",
+                )
+            )
         why: list[tuple[str, str]] = []
         described = self._describe_with_vision(target, prompt, why=why)
         if described is not None:
@@ -373,11 +384,12 @@ class KnowledgeActions:
             clip, why = prepare_clip(source, Path(scratch))
             if clip is None:
                 return ToolResult.failure(why, path=str(source))
-            # The clip leaves this computer for the hosted model, so it is asked about first.
+            # The clip leaves this computer for the hosted model, so it is asked about first, and
+            # at HIGH: the web app runs MEDIUM without a card.
             self.context.web.approval_gate.require(
                 ApprovalRequest(
                     action=f"Send a video to the hosted model: {source.name}",
-                    risk=RiskLevel.MEDIUM,
+                    risk=RiskLevel.HIGH,
                     reason="describe video uploads the clip to the video model's provider.",
                     preview=f"{source.name} ({clip.stat().st_size // 1024} KB)",
                 )

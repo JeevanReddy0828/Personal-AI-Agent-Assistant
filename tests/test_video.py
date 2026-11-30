@@ -140,8 +140,10 @@ class DescribeVideoCommandTests(unittest.TestCase):
         self.assertTrue(result.ok, result.message)
         self.assertEqual(result.message, "A dog runs across a lawn.")
         self.assertTrue(result.data["video"])
+        # HIGH, so the web app raises a card: it waves MEDIUM through, and the clip leaves the laptop.
         (request,) = self.asked
-        self.assertEqual(request.risk, RiskLevel.MEDIUM)
+        self.assertEqual(request.risk, RiskLevel.HIGH)
+        self.assertFalse(request.everyday)
         self.assertIn("holiday.mp4", request.action)
 
     def test_what_follows_the_double_colon_is_the_question(self) -> None:

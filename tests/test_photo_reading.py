@@ -16,10 +16,13 @@ from pathlib import Path
 
 import test_orchestrator
 
+from laptop_agent.access import acting_as
+from laptop_agent.accounts import Principal
 from laptop_agent.agents.orchestrator import AgentOrchestrator
 from laptop_agent.model_status import BROKEN
 from laptop_agent.planner import Planner
 from laptop_agent.planner.openai_compatible import OpenAICompatiblePlannerProvider
+from laptop_agent.safety import ApprovalDenied, ApprovalRequest, RiskLevel
 from laptop_agent.tools.transcribe import MissingDependencyError, TranscribeTool
 
 RECEIPT = "TOTAL 12.40\nTHANK YOU"
@@ -117,6 +120,68 @@ class PhotoReadingTests(unittest.TestCase):
         self.assertTrue(result.ok, result.message)
         self.assertIn("TOTAL 12.40", result.message)
         self.assertIn("retired", result.message)
+
+
+class DescribeImageAsksFirstTests(unittest.TestCase):
+    """A local picture leaves the laptop for the hosted vision model, so it is asked about at
+    HIGH: the web app runs MEDIUM without a card, and `describe image` asked nothing at all."""
+
+    build = test_orchestrator.OrchestratorTests.build
+    config = test_orchestrator.OrchestratorTests.config
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.photo = self.root / "holiday.jpg"
+        self.photo.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 32)
+        self.sent: list[dict] = []
+        self.read: list[Path] = []
+        self.asked: list[ApprovalRequest] = []
+        self.approve = True
+        self.o = self.build(self.root / "data")
+        self.o.context = replace(
+            self.o.context, transcribe=TranscribeTool(ocr_backend=lambda path: self.read.append(path) or RECEIPT)
+        )
+        self.o.vision_planner = Planner(
+            OpenAICompatiblePlannerProvider(
+                "k", "vision", transport=lambda payload: self.sent.append(payload) or "A beach."
+            )
+        )
+        self.o.context.web.approval_gate._ask = lambda request: self.asked.append(request) or self.approve
+
+    def test_a_local_picture_is_asked_about_at_high(self) -> None:
+        result = asyncio.run(self.o.handle(f"describe image {self.photo}"))
+        self.assertEqual(result.message, "A beach.")
+        (request,) = self.asked
+        self.assertEqual(request.risk, RiskLevel.HIGH)
+        self.assertFalse(request.everyday)
+        self.assertIn("holiday.jpg", request.action)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_refused_upload_sends_nothing(self) -> None:
+        self.approve = False
+        with self.assertRaises(ApprovalDenied):
+            self.o._describe_image(str(self.photo))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.read, [])
+
+    def test_a_personal_account_is_refused_before_any_card(self) -> None:
+        with acting_as(Principal("p1", "family", "personal")):
+            with self.assertRaises(ApprovalDenied):
+                self.o._describe_image(str(self.photo))
+        self.assertEqual((self.asked, self.sent), ([], []))
+
+    def test_without_a_vision_model_nothing_is_asked(self) -> None:
+        self.o.vision_planner = None
+        result = self.o._describe_image(str(self.photo))
+        self.assertIn("TOTAL 12.40", result.message)
+        self.assertEqual(self.asked, [])
+
+    def test_the_screen_keeps_its_own_level(self) -> None:
+        asyncio.run(self.o.handle("read screen"))
+        self.assertEqual([request.risk for request in self.asked], [RiskLevel.MEDIUM])
+        self.assertEqual(len(self.sent), 1)
 
 
 class DescribeImageFailureTests(unittest.TestCase):

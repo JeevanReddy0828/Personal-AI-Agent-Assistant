@@ -623,6 +623,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   `http`/`https` is an address (`web.WEB_SCHEMES`), in `open url`, `download`, the browser tool
   and `fetch_page_text`; a download's redirect stays on the web, is capped, never overwrites, and
   its filename is a bare name (`test_web_targets.py`).
+- **`describe image` / `describe video` sent a local file to the hosted model with no card**
+  (11-29) → the video upload asked at MEDIUM (which the web app runs without a card) under a comment
+  saying it was asked about first, and `describe image` asked nothing → both ask at HIGH before
+  any byte leaves, a refusal skips the OCR fallback too, and a personal account is refused as the
+  dispatcher already refuses it (`DescribeImageAsksFirstTests`, `test_video.py`). The screen and
+  webcam keep their own capture-time level.
 - **A passcode guess with an accent, or a `[]` body, got no answer and was not counted** (audit,
   11-11) → `secrets.compare_digest` raises TypeError on a non-ASCII `str`, and `[].get` raises
   AttributeError, both outside `_pair`'s `except` → secrets are compared as bytes
