@@ -175,8 +175,10 @@ class _SignInLimit:
 _SIGNIN_LIMIT = _SignInLimit()
 # The only routes a `personal` account may use; everything else is a developer's, so a route
 # added later is closed to it until someone decides otherwise. Left out on purpose: the
-# owner's notes, job search and resume loader (which reads any path), uploads (every use of
-# one is a file command), scheduled jobs, the agent and the app's internals. A refusal carries
+# owner's notes, job search and resume loader (which reads any path), scheduled jobs, the
+# agent and the app's internals. Uploads are on it for a picture or a clip only, checked in
+# `_handle_upload`: `describe image` / `describe video` ask with a card, and any other file
+# could only reach a developer's command. A refusal carries
 # `X-Jarvis-Denied`, because the page reloads on a bare 403 (a stale token after a restart)
 # and would loop on a final one.
 _PERSONAL_ROUTES = frozenset(
@@ -190,6 +192,7 @@ _PERSONAL_ROUTES = frozenset(
         "/api/approvals",
         "/api/image",
         "/api/document",
+        "/api/upload",
         "/auth/logout",
         "/auth/password",
         "/auth/bootstrap",
@@ -1998,8 +2001,22 @@ class Handler(BaseHTTPRequestHandler):
         if len(raw) > MAX_UPLOAD_BYTES:
             self._json(413, {"ok": False, "message": "file too large (max 35MB)"})
             return
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")[:180] or "upload.bin"
+        principal = self._principal()
+        if principal is not None and principal.role != "dev":
+            from laptop_agent.tools.transcribe import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
+
+            if Path(name).suffix.lower() not in IMAGE_EXTENSIONS | VIDEO_EXTENSIONS:
+                self._json(
+                    403,
+                    {
+                        "ok": False,
+                        "message": f"Only a picture or a video can be attached; anything else {developer_only()}.",
+                    },
+                    headers=(("X-Jarvis-Denied", "role"),),
+                )
+                return
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         dest = Path(tempfile.mkdtemp(prefix="upload_", dir=UPLOAD_DIR)) / name
         dest.write_bytes(raw)
         self._json(200, {"ok": True, "path": str(dest), "name": name, "size": len(raw)})

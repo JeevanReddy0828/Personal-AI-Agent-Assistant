@@ -16,6 +16,7 @@ from pathlib import Path
 
 import test_orchestrator
 
+import laptop_agent.tools.transcribe as transcribe_module
 from laptop_agent.access import acting_as
 from laptop_agent.accounts import Principal
 from laptop_agent.agents.orchestrator import AgentOrchestrator
@@ -155,7 +156,7 @@ class DescribeImageAsksFirstTests(unittest.TestCase):
         self.assertEqual(result.message, "A beach.")
         (request,) = self.asked
         self.assertEqual(request.risk, RiskLevel.HIGH)
-        self.assertFalse(request.everyday)
+        self.assertTrue(request.everyday)
         self.assertIn("holiday.jpg", request.action)
         self.assertEqual(len(self.sent), 1)
 
@@ -166,17 +167,81 @@ class DescribeImageAsksFirstTests(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.assertEqual(self.read, [])
 
-    def test_a_personal_account_is_refused_before_any_card(self) -> None:
+    def test_a_personal_account_is_asked_with_a_card(self) -> None:
+        # The owner's decision: a personal account may describe a picture, with a card.
         with acting_as(Principal("p1", "family", "personal")):
-            with self.assertRaises(ApprovalDenied):
-                self.o._describe_image(str(self.photo))
-        self.assertEqual((self.asked, self.sent), ([], []))
+            result = asyncio.run(self.o.handle(f"describe image {self.photo}"))
+        self.assertEqual(result.message, "A beach.")
+        (request,) = self.asked
+        self.assertEqual((request.risk, request.everyday), (RiskLevel.HIGH, True))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_file_that_is_not_a_picture_is_refused_before_any_card(self) -> None:
+        # One card used to send `~/.ssh/id_ed25519` to the vision model's provider.
+        key = self.root / "id_ed25519"
+        key.write_text("-----BEGIN OPENSSH PRIVATE KEY-----")
+        for path in (key, self.root / "notes.txt"):
+            path.touch()
+            with self.subTest(path.name):
+                result = self.o._describe_image(str(path))
+                self.assertFalse(result.ok)
+                self.assertIn("picture", result.message)
+        self.assertEqual((self.asked, self.sent, self.read), ([], [], []))
 
     def test_without_a_vision_model_nothing_is_asked(self) -> None:
         self.o.vision_planner = None
         result = self.o._describe_image(str(self.photo))
         self.assertIn("TOTAL 12.40", result.message)
         self.assertEqual(self.asked, [])
+
+    def hosted_reader(self) -> TranscribeTool:
+        """An OCR engine that uploads, as NVIDIA's hosted reader does when a key is set."""
+        return TranscribeTool(
+            ocr_backend=lambda path: (
+                transcribe_module._confirm_upload(path, "the hosted reader") or self.read.append(path) or RECEIPT
+            ),
+            approval_gate=self.o.context.web.approval_gate,
+        )
+
+    def test_without_a_vision_model_the_hosted_reader_asks_first(self) -> None:
+        # The fallback read the picture through NVIDIA's hosted reader with no card at all.
+        self.o.vision_planner = None
+        self.o.context = replace(self.o.context, transcribe=self.hosted_reader())
+        self.approve = False
+        with self.assertRaises(ApprovalDenied):
+            self.o._describe_image(str(self.photo))
+        self.assertEqual(self.read, [])
+        (request,) = self.asked
+        self.assertEqual((request.risk, request.everyday), (RiskLevel.HIGH, True))
+        self.assertIn("holiday.jpg", request.action)
+
+    def test_after_the_vision_card_the_reader_does_not_ask_again(self) -> None:
+        class Silent:
+            def describe_image(self, path: str, prompt: str) -> None:
+                return None
+
+        self.o.vision_planner = Planner(Silent())
+        self.o.context = replace(self.o.context, transcribe=self.hosted_reader())
+        result = self.o._describe_image(str(self.photo))
+        self.assertIn("TOTAL 12.40", result.message)
+        self.assertEqual(len(self.asked), 1, [request.action for request in self.asked])
+        self.assertIn("vision model", self.asked[0].action)
+
+    def test_a_personal_account_with_a_local_reader_still_gets_a_card(self) -> None:
+        # Tesseract never leaves the laptop, but a personal account reads a file only with a card.
+        self.o.vision_planner = None
+        self.o.context = replace(
+            self.o.context,
+            transcribe=TranscribeTool(
+                ocr_backend=lambda path: self.read.append(path) or RECEIPT,
+                approval_gate=self.o.context.web.approval_gate,
+            ),
+        )
+        with acting_as(Principal("p1", "family", "personal")):
+            result = self.o._describe_image(str(self.photo))
+        self.assertIn("TOTAL 12.40", result.message)
+        (request,) = self.asked
+        self.assertEqual((request.risk, request.everyday), (RiskLevel.HIGH, True))
 
     def test_the_screen_keeps_its_own_level(self) -> None:
         asyncio.run(self.o.handle("read screen"))

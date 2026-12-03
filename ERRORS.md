@@ -622,7 +622,9 @@ guard, with the date), and a session entry only when the line cannot carry the l
   → a named file asks at HIGH just before upload (`ask=True` from the dispatchers); a denial
   raises outside the fallback `try`, since `ApprovalDenied` is a RuntimeError the hosted-failure
   path would swallow; the voice input passes no `ask` (`HostedUploadAsksFirstTests`,
-  `test_talking_to_jarvis_never_raises_an_upload_card`).
+  `test_talking_to_jarvis_never_raises_an_upload_card`). The card is everyday (the owner's call,
+  12-03): a personal account may `ocr`/`transcribe` its own file, and is asked whichever engine
+  reads it, once.
 - **`open url file://server/share/x.exe` reached the Windows shell with no card** (audit, 11-11) →
   a link was anything with a host-like netloc, `open url` is MEDIUM (no card in the web app) and
   `os.startfile` starts whatever handles the scheme (`file:`, `ms-msdt:`, `search-ms:`) → only
@@ -632,9 +634,13 @@ guard, with the date), and a session entry only when the line cannot carry the l
 - **`describe image` / `describe video` sent a local file to the hosted model with no card**
   (11-29) → the video upload asked at MEDIUM (which the web app runs without a card) under a comment
   saying it was asked about first, and `describe image` asked nothing → both ask at HIGH before
-  any byte leaves, a refusal skips the OCR fallback too, and a personal account is refused as the
-  dispatcher already refuses it (`DescribeImageAsksFirstTests`, `test_video.py`). The screen and
-  webcam keep their own capture-time level.
+  any byte leaves, a refusal skips the OCR fallback too (`DescribeImageAsksFirstTests`,
+  `test_video.py`). The screen and webcam keep their own capture-time level. Review (12-03): with
+  no vision model the OCR fallback still sent the picture to NVIDIA's reader with no card, and
+  `describe image ~/.ssh/id_ed25519` uploaded the key after one card → the fallback asks unless
+  the vision card was shown (one card a request), and a non-image is refused before any card.
+  The cards are everyday: a personal account may describe its own picture or clip, and upload
+  only a picture or a clip (`_handle_upload`).
 - **A passcode guess with an accent, or a `[]` body, got no answer and was not counted** (audit,
   11-11) → `secrets.compare_digest` raises TypeError on a non-ASCII `str`, and `[].get` raises
   AttributeError, both outside `_pair`'s `except` → secrets are compared as bytes

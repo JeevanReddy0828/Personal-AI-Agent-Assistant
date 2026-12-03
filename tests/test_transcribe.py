@@ -563,7 +563,8 @@ class HostedUploadAsksFirstTests(unittest.TestCase):
         self.assertEqual(request.risk, RiskLevel.HIGH)
         self.assertEqual(request.action, "Send an audio file to NVIDIA's hosted speech recognition: memo.wav")
         self.assertEqual(request.preview, "memo.wav (2 KB)")
-        self.assertFalse(request.everyday)
+        # Everyday: a personal account may send its own file, with this card (the owner's call).
+        self.assertTrue(request.everyday)
 
     def test_an_approved_recording_is_transcribed_by_riva(self) -> None:
         self.answer = True
@@ -603,6 +604,29 @@ class HostedUploadAsksFirstTests(unittest.TestCase):
         os.environ["LAPTOP_AGENT_OCR"] = "tesseract"
         self.assertTrue(self.tool.ocr_image(self.file("scan.png"), ask=True).ok)
         self.assertEqual((self.asked, self.calls), ([], ["tesseract"]))
+
+    def test_a_personal_account_gets_one_card_whichever_engine_reads(self) -> None:
+        # A local engine never asks the owner, but a personal account reads a file on this
+        # laptop only with a card; a hosted engine then does not ask a second time.
+        from laptop_agent.access import acting_as
+        from laptop_agent.accounts import Principal
+        from laptop_agent.safety import RiskLevel
+
+        self.answer = True
+        personal = Principal("p1", "family", "personal")
+        for engine, expected in (("tesseract", "tesseract"), ("auto", "parse")):
+            os.environ["LAPTOP_AGENT_OCR"] = engine
+            self.asked.clear()
+            self.calls.clear()
+            with self.subTest(engine), acting_as(personal):
+                self.assertTrue(self.tool.ocr_image(self.file("scan.png"), ask=True).ok)
+                (request,) = self.asked
+                self.assertEqual((request.risk, request.everyday), (RiskLevel.HIGH, True))
+                self.assertEqual(self.calls, [expected])
+        self.asked.clear()
+        with acting_as(personal):
+            self.assertTrue(self.tool.transcribe_media(self.file("memo.mp3"), ask=True).ok)
+        self.assertEqual(len(self.asked), 1)
 
     def test_the_live_voice_input_does_not_ask(self) -> None:
         # The voice path calls with no `ask`: every utterance must not raise a card.

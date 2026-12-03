@@ -9,7 +9,8 @@ only the approvals it asked for itself.
 A personal account is the assistant, not the machine. It never acts on the laptop itself
 (apps, windows, the screen, the camera, files, the shell, the browser, music), never reaches
 the owner's mailbox, notes, documents or job search, never sees the app's internals, and
-never starts anything that acts on its own. What it shares with the owner until data is
+never starts anything that acts on its own. One named picture, clip or recording may be read
+for it, after an everyday approval card. What it shares with the owner until data is
 kept per account: reminders, timers, lists and remembered facts.
 
 No principal (the CLI, the Tkinter dashboard, the scheduler's ticker) means the machine's
@@ -321,18 +322,12 @@ _DEV_PREFIX = (
     "file copy",
     "file rename",
     "file delete",
-    "ocr",
-    "transcribe",
     "convert file",
     "organize folder",
     "search files",
     "read screen",
     "mcp",
     "look at screen",
-    "describe image",
-    "look at image",
-    "describe video",
-    "watch video",
     "look at webcam",
     "describe webcam",
     "open url",
@@ -473,6 +468,15 @@ EVERYDAY_PREFIX = (
     "list ",
     "calendar add ",
     "convert ",
+    # One named picture, clip or recording, sent to a hosted model only after an everyday card
+    # (the owner's decision); `extract text`, `index file` and `process file` stay a developer's.
+    "describe image ",
+    "look at image ",
+    "describe video ",
+    "watch video ",
+    "ocr image ",
+    "ocr ",
+    "transcribe ",
 )
 
 

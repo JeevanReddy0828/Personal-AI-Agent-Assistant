@@ -143,8 +143,20 @@ class DescribeVideoCommandTests(unittest.TestCase):
         # HIGH, so the web app raises a card: it waves MEDIUM through, and the clip leaves the laptop.
         (request,) = self.asked
         self.assertEqual(request.risk, RiskLevel.HIGH)
-        self.assertFalse(request.everyday)
+        self.assertTrue(request.everyday)
         self.assertIn("holiday.mp4", request.action)
+
+    def test_a_personal_account_is_asked_with_a_card(self) -> None:
+        import asyncio
+
+        from laptop_agent.access import acting_as
+        from laptop_agent.accounts import Principal
+
+        with acting_as(Principal("p1", "family", "personal")):
+            result = asyncio.run(self.orchestrator.handle(f"describe video {self.clip}"))
+        self.assertEqual(result.message, "A dog runs across a lawn.")
+        (request,) = self.asked
+        self.assertEqual((request.risk, request.everyday), (RiskLevel.HIGH, True))
 
     def test_what_follows_the_double_colon_is_the_question(self) -> None:
         self.run_command(f"{self.clip} :: what breed is the dog?")
