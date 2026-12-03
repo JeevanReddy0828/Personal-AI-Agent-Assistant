@@ -5,7 +5,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from laptop_agent.failures import record_failure
 from laptop_agent.storage import atomic_write_text, read_json, synchronized
+
+
+class RemindersUnreadable(RuntimeError):
+    """The reminders file exists but cannot be read right now (locked, permission denied).
+
+    Not `StorageDamaged`: the web server answers that one as damaged sign-in storage."""
 
 
 @dataclass(frozen=True)
@@ -132,8 +139,14 @@ class ReminderStore:
             return {"next_id": 1, "reminders": []}
         try:
             data = read_json(self.path, {})
-        except (OSError, ValueError):
-            return {"next_id": 1, "reminders": []}
+        except OSError as exc:
+            # Read as empty, the next add or complete saved that empty list over every real
+            # reminder. Raising stops both: nothing is shown as "none" and nothing is saved.
+            record_failure("reminders.load", exc, path=str(self.path))
+            raise RemindersUnreadable(
+                f"Your reminders could not be read ({type(exc).__name__}), so nothing was changed. "
+                f"Check that {self.path.name} is not open in another program, then try again."
+            ) from exc
         if not isinstance(data, dict):
             return {"next_id": 1, "reminders": []}
         reminders = data.get("reminders")
