@@ -32,6 +32,7 @@
         vtrans=document.getElementById('vtrans'), vend=document.getElementById('vend'), vint=document.getElementById('vint'),
         sessionsEl=document.getElementById('sessions'), agentBtn=document.getElementById('agentBtn'),
         hint=document.getElementById('hint');
+  const chatSearchEl=document.getElementById('chatSearch');
   let attachments=[], busy=false, wakeBusyEpoch=0, voiceActive=false, currentAbort=null, agentMode=false;
   const SEND_ICON=sendBtn.innerHTML, STOP_ICON='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
 
@@ -90,7 +91,39 @@
   const VOICE_RGB=hex2rgb(VOICE_COLOR), ACCENT_RGB=hex2rgb(TIER_COLORS.fast);
   const ORB_R=0.40, ORB_R_FOCUS=0.46;             // sphere radius as a fraction of the short side
   let energy=0.14, rot=0, rotX=-0.32, shock=0, mx=-999, my=-999, hover=false, expand=0;
-  function pulseCore(){shock=Math.min(1.6,shock+1);}   // hoisted; called by setCore + send
+  function pulseCore(){shock=Math.min(1.6,shock+1);}
+  /* ---- the orb talks: it swells with the loudness of the voice ----
+     Server speech arrives as WAV bytes before it plays, so its loudness envelope is read
+     from the bytes (RMS per 20ms) and looked up against the audio's playback time. The audio
+     itself is never routed through Web Audio, so playback and barge-in are untouched. The
+     browser's own voice exposes no audio, so there each spoken word gives the orb a kick. */
+  let talk=0, talkKick=0, talkEnv=null, talkAudio=null;
+  function wavEnvelope(buf){
+    try{
+      const dv=new DataView(buf);
+      if(dv.getUint32(0)!==0x52494646||dv.getUint32(8)!==0x57415645)return null;   // RIFF....WAVE
+      let p=12,fmt=null,data=null;
+      while(p+8<=dv.byteLength){const id=dv.getUint32(p),size=dv.getUint32(p+4,true);
+        if(id===0x666d7420)fmt={format:dv.getUint16(p+8,true),ch:dv.getUint16(p+10,true),rate:dv.getUint32(p+12,true),bits:dv.getUint16(p+22,true)};
+        else if(id===0x64617461){data={at:p+8,size:Math.min(size,dv.byteLength-p-8)};break;}
+        p+=8+size+(size&1);}
+      if(!fmt||!data||fmt.format!==1||fmt.bits!==16||!fmt.rate)return null;   // 16-bit PCM only
+      const frame=2*fmt.ch, win=Math.max(1,Math.round(fmt.rate*0.02)), n=Math.floor(data.size/frame/win), v=new Float32Array(n);
+      let peak=1e-6;
+      for(let w=0;w<n;w++){let sum=0;for(let k=0;k<win;k++){const x=dv.getInt16(data.at+(w*win+k)*frame,true)/32768;sum+=x*x;}v[w]=Math.sqrt(sum/win);if(v[w]>peak)peak=v[w];}
+      for(let w=0;w<n;w++)v[w]=Math.min(1,v[w]/peak);
+      return {step:0.02,v:v};
+    }catch(e){return null;}
+  }
+  function talkLevel(t){
+    let target=0;
+    if(coreState==='speaking'){
+      if(talkAudio&&talkEnv&&!talkAudio.paused){target=talkEnv.v[Math.floor(talkAudio.currentTime/talkEnv.step)]||0;}
+      else{talkKick*=0.9;target=Math.min(1,0.22+0.3*Math.abs(Math.sin(t*8.3)*Math.sin(t*3.1))+0.55*talkKick);}
+    }
+    talk+=(target-talk)*(target>talk?0.45:0.16);      // quick attack, slower release, like a voice
+    return talk;
+  }   // hoisted; called by setCore + send
   function targetEnergy(){
     if(busy||coreState==='thinking')return 1.0;
     if(coreState==='speaking')return 0.74;
@@ -101,6 +134,13 @@
   function hex2rgb(h){h=h.replace('#','');return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];}
   function fitCanvas(){const r=coreCanvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);coreCanvas.width=Math.max(1,r.width*dpr);coreCanvas.height=Math.max(1,r.height*dpr);cctx.setTransform(dpr,0,0,dpr,0,0);if(matchMedia('(prefers-reduced-motion: reduce)').matches)drawSphere(0);}
   window.addEventListener('resize',()=>{if(orbFocus)dock=dockRect();fitCanvas();});
+  // The stage changes height on its own (a full-size orb over an empty chat, docked small
+  // once a conversation starts), and a window resize does not see that.
+  // ResizeObserver runs after the frame's requestAnimationFrame has drawn, and resizing a
+  // canvas clears it, so without the redraw every frame of the docking was painted blank.
+  if(window.ResizeObserver)new ResizeObserver(()=>{fitCanvas();drawSphere(performance.now()/1000);}).observe(coreCanvas);
+  // The backdrop's drift is decoration: a hidden tab must not spend the GPU on it.
+  document.addEventListener('visibilitychange',()=>document.documentElement.classList.toggle('bg-paused',document.hidden));
   coreCanvas.addEventListener('mousemove',e=>{const r=coreCanvas.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;hover=true;});
   coreCanvas.addEventListener('mouseleave',()=>{hover=false;mx=my=-999;});
 
@@ -190,7 +230,8 @@
     const VRGB=VOICE_RGB, acc=voiceActive?VRGB:ACCENT_RGB;
     const tint=voiceActive?VRGB:((coreState==='thinking'||coreState==='speaking')?hex2rgb(coreColor()):null);
     const cosY=Math.cos(rot),sinY=Math.sin(rot),cosX=Math.cos(rotX),sinX=Math.sin(rotX);
-    const breathe=R*(1+Math.sin(t*1.5)*0.018*(1+e))*(1+0.22*expand);   // puff outward while searching
+    const tl=talkLevel(t);
+    const breathe=R*(1+Math.sin(t*1.5)*0.018*(1+e))*(1+0.22*expand)*(1+0.2*tl);   // puff outward while searching, swell with the voice
     // soft ambient bloom
     const amb=cctx.createRadialGradient(cx,cy,0,cx,cy,R*1.8);
     amb.addColorStop(0,'rgba('+acc[0]+','+acc[1]+','+acc[2]+','+(0.05+e*0.09).toFixed(3)+')');amb.addColorStop(.55,'rgba(120,80,220,0.025)');amb.addColorStop(1,'transparent');
@@ -219,7 +260,7 @@
       cctx.fillStyle='rgba('+(cr|0)+','+(cg|0)+','+(cb|0)+','+a.toFixed(3)+')';
       cctx.beginPath();cctx.arc(sx,sy,sz,0,6.283);cctx.fill();
     }
-    const ccr=R*0.12*(0.8+e*0.45+Math.sin(t*3)*0.06)*(1-focus*0.38);
+    const ccr=R*0.12*(0.8+e*0.45+Math.sin(t*3)*0.06+tl*0.6)*(1-focus*0.38);
     const cg2=cctx.createRadialGradient(cx,cy,0,cx,cy,ccr*3.2);
     cg2.addColorStop(0,'rgba(255,255,255,'+(0.45+e*0.4).toFixed(3)+')');cg2.addColorStop(.4,'rgba('+acc[0]+','+acc[1]+','+acc[2]+',0.45)');cg2.addColorStop(1,'transparent');
     cctx.fillStyle=cg2;cctx.beginPath();cctx.arc(cx,cy,ccr*3.2,0,6.283);cctx.fill();
@@ -684,7 +725,10 @@
     }}
   function renderSessions(){
     sessionsEl.innerHTML='';
-    sessions.forEach(s=>{
+    const q=(chatSearchEl&&chatSearchEl.value||'').trim().toLowerCase();
+    const shown=q?sessions.filter(s=>(s.title||'').toLowerCase().includes(q)||(s.msgs||[]).some(m=>String(m.text||'').toLowerCase().includes(q))):sessions;
+    if(q&&!shown.length){const none=document.createElement('div');none.className='sessnone';none.textContent='No chats match “'+q+'”';sessionsEl.appendChild(none);}
+    shown.forEach(s=>{
       const row=document.createElement('div');row.className='sessrow'+(s.id===current?' active':'');
       const b=document.createElement('button');b.className='sess';
       b.innerHTML=(s.ghost?'<span class="ghosttag">incognito</span>':'')+esc(s.title||'New chat');
@@ -756,10 +800,6 @@
 
   /* messages */
   function clearEmpty(){const e=chat.querySelector('.empty');if(e)e.remove();}
-  function copyOut(text,btn){
-    const done=ok=>{if(btn){btn.textContent=ok?'✓ Copied':'Copy failed';setTimeout(()=>btn.textContent='⧉ Copy',1200);}};
-    copyText(text).then(done);
-  }
   // A replayed message must show when it was sent, not when the page was reloaded, so
   // the moment is stored with the message and passed back in here.
   function stampText(at){
@@ -775,7 +815,7 @@
     m.innerHTML=(role==='user'?'':'<div class="av">J</div>')+'<div class="content"><div class="who">'+(role==='user'?'You':'J.A.R.V.I.S')+'</div><div class="md"></div></div>';
     if(role==='user')m.querySelector('.md').innerHTML=esc(text).replace(/\n/g,'<br>');else setMd(m.querySelector('.md'),text);
     if(atts&&atts.length){const box=document.createElement('div');atts.forEach(a=>{const s=document.createElement('span');s.className='att';s.innerHTML='<span class="ic">&#128196;</span>'+esc(a);box.appendChild(s);});m.querySelector('.content').appendChild(box);}
-    if(role!=='user'){const cp=document.createElement('button');cp.type='button';cp.className='copybtn';cp.textContent='⧉ Copy';cp.setAttribute('aria-label','Copy this reply');cp.onclick=()=>copyOut(m.querySelector('.md').innerText,cp);m.querySelector('.content').appendChild(cp);}
+    m.querySelector('.content').appendChild(msgActions(m,role,text));
     const stamp=document.createElement('div');stamp.className='stamp';
     const when=at?new Date(at):new Date();
     stamp.textContent=stampText(at);
@@ -973,7 +1013,7 @@
   sendBtn.onclick=()=>{ if(busy){stopGen();} else {send(ta.value);} };
   // agent-mode toggle
   function setAgentMode(on){agentMode=on;agentBtn.classList.toggle('on',on);
-    ta.placeholder=on?'Give J.A.R.V.I.S a goal — it will plan and act over multiple steps…':'Message J.A.R.V.I.S…  (drop a file to auto-process it, or tap the mic)';
+    ta.placeholder=on?'Give J.A.R.V.I.S a goal — it will plan and act over multiple steps…':'Message J.A.R.V.I.S…  ( / for commands )';
     hint.textContent=on?'Agent mode — plans, runs tools, and observes step by step. High-risk steps still ask you first.':'Guarded mode — high-risk actions ask before they run. Enter to send · Shift+Enter newline · Esc to stop · Ctrl+K new chat · Ctrl+Space to talk.';}
   agentBtn.onclick=()=>setAgentMode(!agentMode);
   // keyboard shortcuts
@@ -1390,6 +1430,10 @@
   if(window.ResizeObserver)new ResizeObserver(syncDock).observe(composerEl);
   function setCompact(on){if(on&&orbFocus)setOrbFocus(false,true);document.body.classList.toggle('compact',on);compactBtn.classList.toggle('on',on);compactBtn.setAttribute('aria-checked',String(on));localStorage.setItem('hudCompact',on?'1':'0');syncDock();if(!on)requestAnimationFrame(fitCanvas);}
   compactBtn.onclick=()=>setCompact(!document.body.classList.contains('compact'));
+  const railToggle=document.getElementById('railToggle');
+  function setRailMin(on){document.body.classList.toggle('railmin',on);railToggle.setAttribute('aria-pressed',String(on));const t=on?'Expand the sidebar':'Collapse the sidebar';railToggle.title=t;railToggle.setAttribute('aria-label',t);try{localStorage.setItem('hudRailMin',on?'1':'0');}catch(e){}}
+  railToggle.onclick=()=>setRailMin(!document.body.classList.contains('railmin'));
+  try{if(localStorage.getItem('hudRailMin')==='1')setRailMin(true);}catch(e){}
   document.getElementById('orbBtn').onclick=()=>setOrbFocus(!orbFocus,true);
   document.getElementById('orbFocusSw').onclick=()=>setOrbFocus(!orbFocus,true);
   async function setOnTop(on,post){onTopToggle.classList.toggle('on',on);onTopToggle.setAttribute('aria-checked',String(on));localStorage.setItem('hudOnTop',on?'1':'0');if(post){const d=await postWindow({on_top:on});if(!(d&&d.applied&&d.applied.on_top!=null))document.getElementById('hudHint').textContent='Always-on-top works only in the desktop app.';}}
@@ -2614,6 +2658,7 @@
     if(stale())return;
     if(!bytes)return speakFallback(clean);
     releaseAudio();activeAudioURL=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));const a=activeAudio=new Audio(activeAudioURL);
+    talkEnv=wavEnvelope(bytes);talkAudio=a;
     a.onended=()=>{if(barged)return;if(!useServerStt())bargeStop();releaseAudio();speechEndedAt=performance.now();speaking=false;pumpTTS();};
     a.onerror=()=>{if(barged)return;releaseAudio();speakFallback(clean);};
     vmark('speak');
@@ -2642,13 +2687,161 @@
     if(!ttsVoice)pickVoice();
     const u=new SpeechSynthesisUtterance(clean.slice(0,800));if(ttsVoice)u.voice=ttsVoice;u.rate=1.0;u.pitch=1.0;
     u.onstart=()=>vmark('speak');
-    u.onboundary=(e)=>{if(voiceActive&&e.charIndex!=null){const end=e.charIndex+(e.charLength||0);const start=Math.max(0,end-240);vtrans.textContent=(start>0?'…':'')+clean.slice(start,start+240);}};
+    talkEnv=null;talkAudio=null;
+    u.onboundary=(e)=>{talkKick=1;if(voiceActive&&e.charIndex!=null){const end=e.charIndex+(e.charLength||0);const start=Math.max(0,end-240);vtrans.textContent=(start>0?'…':'')+clean.slice(start,start+240);}};
     // Keep the server-mode barge microphone open across sentences: reopening it per
     // sentence costs a getUserMedia round trip and leaves a deaf gap between them.
     u.onend=()=>{if(barged)return;if(!useServerStt())bargeStop();speechEndedAt=performance.now();speaking=false;pumpTTS();};   // next sentence, or resume listening when the queue drains
     u.onerror=()=>{if(barged)return;if(!useServerStt())bargeStop();speechEndedAt=performance.now();speaking=false;pumpTTS();};
     speechSynthesis.speak(u);
   }catch(e){bargeStop();speaking=false;pumpTTS();}}
+
+  /* ---- reply actions: copy, read aloud, regenerate; edit on your own messages ---- */
+  const ICON={
+    copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>',
+    speak:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
+    stop:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+    regen:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+    edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>'};
+  function actBtn(cls,label,icon,fn){const b=document.createElement('button');b.type='button';b.className='mact '+cls;b.title=label;b.setAttribute('aria-label',label);b.innerHTML=icon;b.onclick=fn;return b;}
+  function msgActions(m,role,text){
+    const row=document.createElement('div');row.className='msgacts';
+    if(role==='user'){
+      row.appendChild(actBtn('editbtn','Edit and resend',ICON.edit,()=>{ta.value=text;auto();ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);}));
+      return row;
+    }
+    // .copybtn keeps its old class: it is the same Copy, now one of a row
+    const cp=actBtn('copybtn','Copy this reply',ICON.copy,()=>copyText(m.querySelector('.md').innerText).then(ok=>{cp.classList.toggle('done',!!ok);setTimeout(()=>cp.classList.remove('done'),1200);}));
+    row.appendChild(cp);
+    const sp=actBtn('speakbtn','Read aloud',ICON.speak,()=>readAloud(m.querySelector('.md').innerText,sp));
+    row.appendChild(sp);
+    row.appendChild(actBtn('regenbtn','Regenerate',ICON.regen,()=>regenerate(m)));
+    return row;
+  }
+  // Regenerate the LAST reply only: the question goes back through send(), so the answer is
+  // a real new turn with the same history it had the first time.
+  function regenerate(m){
+    if(busy){hint.textContent='Wait for the current reply to finish first.';return;}
+    const all=[...chat.querySelectorAll('.msg')];
+    if(all[all.length-1]!==m){hint.textContent='Only the latest reply can be regenerated.';return;}
+    const s=curSession();
+    let qi=-1; if(s)for(let i=s.msgs.length-1;i>=0;i--){if(s.msgs[i].role==='user'){qi=i;break;}}
+    const userNodes=all.filter(n=>n.classList.contains('user'));
+    const qNode=userNodes[userNodes.length-1]; if(!qNode||qi<0)return;
+    const q=s.msgs[qi].text;
+    if(s.msgs[qi].atts&&s.msgs[qi].atts.length){hint.textContent='That question had an attachment; send it again to include the file.';return;}
+    // A turn the page answers itself (the wake word) is shown but never saved, so the last
+    // question on screen and the last one saved can differ; redoing either would be wrong.
+    if(qNode.querySelector('.md').innerText.trim()!==String(q).trim()){hint.textContent='That reply cannot be regenerated; send the question again.';return;}
+    s.msgs.splice(qi);saveSessions();
+    let n=qNode;while(n){const nx=n.nextElementSibling;n.remove();n=nx;}
+    // Redo the turn the way it was answered, whatever the agent switch says now.
+    const was=agentMode;agentMode=!!m.querySelector('.trace');try{send(q);}finally{agentMode=was;}
+  }
+  // Read a reply aloud on its own, outside voice mode: server speech when the server has
+  // it, the browser's voice otherwise. The orb talks along either way.
+  let readEpoch=0,readAudio=null,readBtn=null,readDone=null;
+  function stopReading(){readEpoch++;if(readAudio){readAudio.pause();URL.revokeObjectURL(readAudio.src);readAudio=null;}
+    if(readDone){readDone();readDone=null;}
+    if(!readBtn)return;   // speech this feature did not start (voice mode's) is not ours to cancel
+    try{speechSynthesis.cancel();}catch(e){}
+    readBtn.innerHTML=ICON.speak;readBtn.classList.remove('on');readBtn.title='Read aloud';readBtn=null;
+    if(!busy&&!voiceActive)setCore('idle');talkAudio=null;}
+  async function readAloud(text,btn){
+    if(readBtn===btn){stopReading();return;}
+    if(voiceActive){hint.textContent='End voice mode to read a reply aloud.';return;}
+    stopReading();
+    const parts=(speakable(text)||'').match(/[^.!?\n]+[.!?]*\s*/g)||[];
+    if(!parts.length)return;
+    const my=++readEpoch; readBtn=btn; btn.innerHTML=ICON.stop; btn.classList.add('on'); btn.title='Stop reading';
+    setCore('speaking');
+    const chunks=[];let cur='';parts.forEach(p=>{if((cur+p).length>280&&cur){chunks.push(cur);cur='';}cur+=p;});if(cur.trim())chunks.push(cur);
+    for(const c of chunks){
+      if(my!==readEpoch)return;
+      let bytes=null;
+      if(useServerTts()){try{bytes=await fetchTTS(c.trim());}catch(e){bytes=null;}}
+      if(my!==readEpoch)return;
+      if(bytes){
+        await new Promise(res=>{readDone=res;const url=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'})),a=readAudio=new Audio(url);
+          talkEnv=wavEnvelope(bytes);talkAudio=a;
+          a.onended=a.onerror=()=>{URL.revokeObjectURL(url);if(readAudio===a)readAudio=null;readDone=null;res();};a.play().catch(()=>a.onended());});
+      }else if(window.speechSynthesis){
+        await new Promise(res=>{readDone=res;const u=new SpeechSynthesisUtterance(c);if(ttsVoice)u.voice=ttsVoice;talkEnv=null;talkAudio=null;
+          u.onboundary=()=>{talkKick=1;};u.onend=u.onerror=()=>res();speechSynthesis.speak(u);});
+      }else{hint.textContent='No voice is available to read this aloud.';break;}
+    }
+    if(my===readEpoch)stopReading();
+  }
+
+  /* ---- slash commands and quick tools: everything the assistant can do, one keystroke away.
+     Each fills the composer with a phrase the instant router already understands (checked
+     against planner/heuristic.py), with the caret where your words go; nothing is sent until
+     you press Enter. Actions run straight away. ---- */
+  const SLASH=[
+    {k:'weather',t:'Weather',d:'Forecast for a place',x:'weather in |',q:1},
+    {k:'remind',t:'Reminder',d:'Tell you at a time',x:'remind me to | in 10 minutes',q:1},
+    {k:'timer',t:'Timer',d:'Count down',x:'set a timer for |'},
+    {k:'alarm',t:'Alarm',d:'Wake or alert at a time',x:'set an alarm for |'},
+    {k:'research',t:'Research',d:'A multi-source report with citations',x:'research |',q:1},
+    {k:'search',t:'Web search',d:'Search the web',x:'search the web for |'},
+    {k:'news',t:'News',d:'Latest headlines on a topic',x:'latest news on |',q:1},
+    {k:'draw',t:'Draw',d:'Make an image from words',x:'draw |',q:1},
+    {k:'inbox',t:'Inbox',d:'Digest of unread email',x:'check my inbox|',q:1},
+    {k:'translate',t:'Translate',d:'Between 34 languages',x:'translate | to Spanish',q:1},
+    {k:'time',t:'World time',d:'The time anywhere',x:'what time is it in |'},
+    {k:'convert',t:'Convert',d:'Units and measures',x:'convert |'},
+    {k:'summarize',t:'Summarize a file',d:'Read and summarize a file',x:'summarize the file |'},
+    {k:'solve',t:'Decide',d:'Researched options and a plan',x:'solve |'},
+    {k:'screen',t:'Read my screen',d:'Look at what is on screen',x:"what's on my screen|",dev:1},
+    {k:'memory',t:'Memory',d:'What I remember about you',x:'what do you remember about me|'},
+    {k:'agent',t:'Agent mode',d:'Plan and act over several steps',run:()=>setAgentMode(!agentMode),dev:1},
+    {k:'new',t:'New chat',d:'Start a fresh conversation',run:()=>{newSession();}},
+    {k:'incognito',t:'Incognito chat',d:'A chat that is never saved',run:()=>document.getElementById('newGhost').click()},
+    {k:'voice',t:'Voice mode',d:'Talk hands-free',run:()=>document.getElementById('voiceBtn').click()},
+    {k:'focus',t:'Focus the orb',d:'Hide the chat; Esc to come back',run:()=>setOrbFocus(true,true)},
+    {k:'status',t:'System status',d:'Models, usage and tools',run:()=>setDrawer(true)},
+  ];
+  const slashEl=document.getElementById('slash'),quickEl=document.getElementById('quick');
+  let slashItems=[],slashAt=0;
+  const allowed=c=>!(c.dev&&document.body.dataset.role==='personal');
+  function fillComposer(x){const at=x.indexOf('|');ta.value=x.replace('|','');auto();ta.focus();const pos=at<0?ta.value.length:at;ta.setSelectionRange(pos,pos);}
+  function pickSlash(c){closeSlash();if(c.run){ta.value='';auto();c.run();return;}fillComposer(c.x);}
+  function closeSlash(){slashEl.hidden=true;slashItems=[];ta.removeAttribute('aria-activedescendant');}
+  function paintSlash(){
+    slashEl.innerHTML='';
+    slashItems.forEach((c,i)=>{const b=document.createElement('button');b.type='button';b.id='slash-'+c.k;b.className='slashitem'+(i===slashAt?' on':'');b.setAttribute('role','option');b.setAttribute('aria-selected',String(i===slashAt));
+      b.innerHTML='<span class="sk">/'+esc(c.k)+'</span><span class="st">'+esc(c.t)+'</span><span class="sd">'+esc(c.d)+'</span>'+(c.run?'<span class="sr">action</span>':'');
+      b.onmousedown=e=>{e.preventDefault();pickSlash(c);};b.onmousemove=()=>{if(slashAt!==i){slashAt=i;paintSlash();}};slashEl.appendChild(b);});
+    const on=slashEl.querySelector('.on');if(on){ta.setAttribute('aria-activedescendant',on.id);on.scrollIntoView({block:'nearest'});}
+  }
+  function updateSlash(){
+    const v=ta.value; const m=/^\/(\S*)$/.exec(v);
+    if(!m){closeSlash();return;}
+    const q=m[1].toLowerCase();
+    // The command typed in full comes first: "/new" is New chat, not the /news listed before it.
+    slashItems=SLASH.filter(allowed).filter(c=>!q||c.k.startsWith(q)||c.t.toLowerCase().includes(q)).sort((a,b)=>(b.k===q)-(a.k===q));
+    if(!slashItems.length){closeSlash();return;}
+    slashAt=Math.min(slashAt,slashItems.length-1);slashEl.hidden=false;paintSlash();
+  }
+  ta.addEventListener('input',()=>{slashAt=0;updateSlash();});
+  ta.addEventListener('blur',()=>setTimeout(closeSlash,120));
+  // capture: runs before the composer's own Enter-to-send handler
+  ta.addEventListener('keydown',e=>{
+    if(slashEl.hidden||!slashItems.length||e.isComposing)return;   // Enter that commits an IME word is not a pick
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();slashAt=(slashAt+(e.key==='ArrowDown'?1:-1)+slashItems.length)%slashItems.length;paintSlash();}
+    else if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();e.stopImmediatePropagation();pickSlash(slashItems[slashAt]);}
+    else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();closeSlash();}
+  },true);
+  function paintQuick(){
+    quickEl.innerHTML='';
+    SLASH.filter(c=>c.q&&allowed(c)).forEach(c=>{const b=document.createElement('button');b.type='button';b.className='qchip';b.textContent=c.t;b.title=c.d;b.onclick=()=>fillComposer(c.x);quickEl.appendChild(b);});
+    const more=document.createElement('button');more.type='button';more.className='qchip more';more.textContent='/ More';more.title='All commands';
+    more.onclick=()=>{ta.value='/';auto();ta.focus();updateSlash();};quickEl.appendChild(more);
+  }
+  paintQuick();
+  new MutationObserver(paintQuick).observe(document.body,{attributes:true,attributeFilter:['data-role']});
+  chatSearchEl.addEventListener('input',renderSessions);
+  chatSearchEl.addEventListener('keydown',e=>{if(e.key==='Escape'){chatSearchEl.value='';renderSessions();}});
 
   renderSessions(); ta.focus();
   document.querySelectorAll('textarea,input,select,button').forEach(el=>{

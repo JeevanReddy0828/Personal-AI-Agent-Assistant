@@ -1743,20 +1743,21 @@ class BrowserRegressions(unittest.TestCase):
                      stageRect: document.querySelector('.stage').getBoundingClientRect().toJSON() };
         }"""
         try:
-            # Every layout that takes the presence panel away: the compact toggle, the
-            # tablet breakpoint and a phone.
+            # The orb-centred layout keeps the stage as a band above the chat at every
+            # width, so the meter docks above the composer in every layout; the compact
+            # toggle is the one that takes the stage away entirely.
             for label, width, height, compact in (
                 ("compact toggle", 1440, 950, True),
                 ("tablet width", 1000, 900, False),
                 ("phone width", 390, 844, False),
+                ("desktop width", 1440, 950, False),
             ):
                 self.page.set_viewport_size({"width": width, "height": height})
                 self.page.evaluate("on => setCompact(on)", arg=compact)
                 self.page.wait_for_timeout(120)
                 seen = self.page.evaluate(geometry)
-                self.assertEqual(
-                    seen["stage"], "none", f"{label}: the presence panel is on screen, so this proves nothing"
-                )
+                if compact:
+                    self.assertEqual(seen["stage"], "none", f"{label}: compact layout still shows the orb")
                 self.assertGreater(seen["height"], 0, f"{label}: the meter has no box on screen")
                 self.assertGreater(seen["width"], 0, f"{label}: the meter has no box on screen")
                 self.assertNotEqual(seen["visibility"], "hidden", f"{label}: the meter is invisible")
@@ -1765,22 +1766,14 @@ class BrowserRegressions(unittest.TestCase):
                 self.assertGreaterEqual(seen["left"], 0, f"{label}: the meter runs off the left edge")
                 self.assertLessEqual(seen["right"], width, f"{label}: the meter runs off the right edge")
                 self.assertGreater(seen["top"], 0, f"{label}: the meter is above the top of the window")
-            # …and the default layout still reads it over the presence panel, where #121 put it.
+                if not compact:
+                    # inside the chat column, not over the rail
+                    self.assertGreaterEqual(
+                        seen["left"], seen["stageRect"]["x"], f"{label}: the meter spilled over the rail"
+                    )
+        finally:
             self.page.set_viewport_size({"width": 1440, "height": 950})
             self.page.evaluate("setCompact(false)")
-            self.page.wait_for_timeout(120)
-            wide = self.page.evaluate(geometry)
-            self.assertNotEqual(wide["stage"], "none", "the presence panel vanished at 1440px")
-            self.assertGreater(wide["height"], 0, "the meter lost its box over the presence panel")
-            self.assertGreaterEqual(
-                wide["left"], wide["stageRect"]["x"], "the meter no longer sits over the presence panel"
-            )
-            self.assertLessEqual(
-                wide["right"],
-                wide["stageRect"]["x"] + wide["stageRect"]["width"],
-                "the meter spilled out of the presence panel and over the chat",
-            )
-        finally:
             self.page.evaluate("try{bargeStop();}catch(e){} voiceActive=false; speaking=false;")
 
     def _motion_page(self):
@@ -1791,6 +1784,11 @@ class BrowserRegressions(unittest.TestCase):
         page = ctx.new_page()
         page.goto(self.url)
         self.addCleanup(ctx.close)
+        # The stage is tall over an empty chat and docks small once a message exists, and
+        # the page's own greeting can arrive mid-test. Start from a conversation, with the
+        # stage's height transition finished, so the docked size cannot change under a test.
+        page.evaluate("() => { clearEmpty(); renderMsg('user', 'hello'); }")
+        page.wait_for_timeout(700)
         return page
 
     # Records the drawn sphere per frame: drawSphere clears the canvas, then plots every
@@ -2092,6 +2090,202 @@ class BrowserRegressions(unittest.TestCase):
         self.assertTrue(outcome["stillReachable"], "it vanished once voice was on, stranding the mode")
         self.assertFalse(outcome["endedAgain"], "a second click did not end voice")
         self.assertFalse(outcome["pillTracks"], "the composer pill did not follow the same state")
+
+    def test_the_orb_stays_drawn_while_its_band_docks(self):
+        """The stage shrinks from a tall row to a 104px band when a conversation starts, and a
+        ResizeObserver refits the canvas. That callback runs after the frame's
+        requestAnimationFrame has drawn, and resizing a canvas clears it, so every frame of
+        the docking reached the screen blank (10 of 10 sampled) until the callback redrew."""
+        ctx = self.browser.new_context(viewport={"width": 1440, "height": 950}, reduced_motion="no-preference")
+        ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(self.url) else route.abort())
+        self.addCleanup(ctx.close)
+        page = ctx.new_page()
+        page.goto(self.url)
+        page.evaluate("document.getElementById('newChat').click()")
+        page.wait_for_timeout(700)
+        blank = page.evaluate(
+            """async () => {
+                const cv = document.getElementById('core'), c = cv.getContext('2d');
+                const lit = () => { const w = cv.width, h = cv.height, d = c.getImageData(w/2 - 20, h/2 - 20, 40, 40).data;
+                                    let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++; return n; };
+                renderMsg('user', 'hello');
+                let blank = 0;
+                // sampled between frames: after the ResizeObserver, before the next draw
+                for (let i = 0; i < 24; i++) { await new Promise(r => setTimeout(r, 20)); if (lit() < 10) blank++; }
+                return blank;
+            }"""
+        )
+        self.assertEqual(blank, 0, f"the orb was blank in {blank} of 24 samples while its band docked")
+
+    def test_the_orb_swells_with_the_loudness_of_its_voice(self):
+        """While speaking, the sphere's radius follows the loudness envelope read from the
+        server's WAV bytes, so it looks like it is talking rather than just glowing."""
+        import math
+        import struct
+
+        rate = 16000
+        samples = [
+            int((0.9 if 0.2 < i / rate < 0.45 else 0.04) * 32767 * math.sin(2 * math.pi * 220 * i / rate))
+            for i in range(int(rate * 0.6))
+        ]
+        data = struct.pack(f"<{len(samples)}h", *samples)
+        wav = (
+            b"RIFF"
+            + struct.pack("<I", 36 + len(data))
+            + b"WAVEfmt "
+            + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+            + b"data"
+            + struct.pack("<I", len(data))
+            + data
+        )
+        env = self.page.evaluate(
+            "b => { const e = wavEnvelope(new Uint8Array(b).buffer); return e && Array.from(e.v); }", list(wav)
+        )
+        self.assertIsNotNone(env, "a 16-bit PCM WAV gave no envelope")
+        self.assertLess(env[5], 0.2, "silence read as loud")
+        self.assertGreater(env[15], 0.8, "the loud syllable read as quiet")
+        widths = self.page.evaluate(
+            """async () => {
+                const cv = document.getElementById('core'), c = cv.getContext('2d'), arc = c.arc.bind(c);
+                const measure = async lvl => {
+                    talkAudio = {paused: false, currentTime: 0}; talkEnv = {step: 0.02, v: new Float32Array([lvl])};
+                    setCore('speaking');
+                    for (let i = 0; i < 40; i++) talkLevel(0);       // let the smoothing settle
+                    let lo = 1e9, hi = -1e9;
+                    c.arc = (x, y, r, a, b) => { if (x < lo) lo = x; if (x > hi) hi = x; return arc(x, y, r, a, b); };
+                    drawSphere(1); c.arc = arc; return hi - lo;
+                };
+                const quiet = await measure(0), loud = await measure(1);
+                talkAudio = null; talkEnv = null; setCore('idle');
+                return {quiet, loud};
+            }"""
+        )
+        self.assertGreater(
+            widths["loud"], widths["quiet"] * 1.12, "the orb did not swell with a loud voice: " + repr(widths)
+        )
+
+    def test_slash_menu_fills_the_composer_and_runs_actions(self):
+        page = self.page
+        page.focus("#ta")
+        page.keyboard.type("/tr")
+        self.assertFalse(page.locator("#slash").is_hidden(), "typing / did not open the command menu")
+        self.assertIn("/translate", page.locator("#slash").inner_text())
+        page.keyboard.press("Enter")
+        value, caret = page.eval_on_selector("#ta", "e => [e.value, e.selectionStart]")
+        self.assertEqual(value, "translate  to Spanish", "Enter sent or mangled the template")
+        self.assertEqual(caret, len("translate "), "the caret is not where the words go")
+        self.assertTrue(page.locator("#slash").is_hidden())
+        self.assertEqual(page.locator(".msg.user").count(), 0, "picking a command sent a message")
+        # every template is a phrase the instant router knows; spot-check it reaches the page
+        page.fill("#ta", "")
+        page.keyboard.type("/new")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.eval_on_selector("#ta", "e => e.value"), "", "an action left its name in the composer")
+
+    def test_reply_actions_regenerate_only_the_last_reply(self):
+        page = self.page
+        page.evaluate("""() => { newSession(); const s = curSession();
+            s.msgs.push({role:'user', text:'first question', at:Date.now()}, {role:'bot', text:'first answer', at:Date.now()});
+            loadSession(s.id); window.__sent = []; send = t => { window.__sent.push(t); }; }""")
+        self.assertEqual(page.locator(".msg.bot .regenbtn").count(), 1)
+        self.assertEqual(page.locator(".msg.user .editbtn").count(), 1)
+        page.locator(".msg.bot .regenbtn").click()
+        self.assertEqual(
+            page.evaluate("window.__sent"), ["first question"], "regenerate did not ask the question again"
+        )
+        self.assertEqual(page.locator(".msg").count(), 0, "the old question and answer stayed on screen")
+        self.assertEqual(page.evaluate("curSession().msgs.length"), 0, "the old turn stayed in the saved chat")
+
+    def test_chat_search_filters_by_what_was_said(self):
+        page = self.page
+        page.evaluate("""() => { newSession(); const s = curSession(); s.title = 'Weekend plans';
+            s.msgs.push({role:'user', text:'what about spacetime curvature', at:Date.now()}); saveSessions(); renderSessions(); }""")
+        page.fill("#chatSearch", "curvature")
+        self.assertIn(
+            "Weekend plans", page.locator("#sessions").inner_text(), "a match inside the messages was not found"
+        )
+        page.fill("#chatSearch", "no-such-words-here")
+        self.assertIn("No chats match", page.locator("#sessions").inner_text())
+        page.fill("#chatSearch", "")
+        self.assertIn("Weekend plans", page.locator("#sessions").inner_text())
+
+    def test_regenerate_refuses_a_turn_that_was_never_saved(self):
+        """A wake-word turn is shown but not saved; regenerating it must not resend (and
+        delete) the saved question before it."""
+        page = self.page
+        page.evaluate("""() => { newSession(); const s = curSession();
+            s.msgs.push({role:'user', text:'first question', at:Date.now()}, {role:'bot', text:'first answer', at:Date.now()});
+            loadSession(s.id); renderMsg('user', 'turn off the wake word'); renderMsg('bot', 'Okay.');
+            window.__sent = []; send = t => { window.__sent.push(t); }; }""")
+        page.locator(".msg.bot .regenbtn").last.click()
+        self.assertEqual(page.evaluate("window.__sent"), [], "regenerate resent an older question")
+        self.assertEqual(page.evaluate("curSession().msgs.length"), 2, "the saved turn before it was deleted")
+        self.assertEqual(page.locator(".msg").count(), 4)
+
+    def test_regenerate_answers_a_chat_reply_as_chat_in_agent_mode(self):
+        page = self.page
+        page.evaluate("""() => { newSession(); const s = curSession();
+            s.msgs.push({role:'user', text:'first question', at:Date.now()}, {role:'bot', text:'first answer', at:Date.now()});
+            loadSession(s.id); setAgentMode(true);
+            window.__sent = []; send = t => { window.__sent.push([t, agentMode]); }; }""")
+        page.locator(".msg.bot .regenbtn").click()
+        sent, still_on = page.evaluate("[window.__sent, agentMode]")
+        page.evaluate("setAgentMode(false)")
+        self.assertEqual(sent, [["first question", False]], "a chat reply was regenerated as an agent goal")
+        self.assertTrue(still_on, "regenerating turned agent mode off")
+
+    def test_read_aloud_leaves_voice_mode_speech_alone(self):
+        page = self.page
+        page.evaluate("""() => { renderMsg('bot', 'A reply to read.'); window.__cancels = 0;
+            const real = speechSynthesis.cancel.bind(speechSynthesis);
+            speechSynthesis.cancel = () => { window.__cancels++; real(); }; voiceActive = true; }""")
+        page.locator(".msg.bot .speakbtn").last.click()
+        cancels, said = page.evaluate("[window.__cancels, hint.textContent]")
+        page.evaluate("voiceActive = false")
+        self.assertEqual(cancels, 0, "Read aloud cancelled voice mode's speech")
+        self.assertIn("End voice mode", said)
+
+    def test_read_aloud_releases_every_chunk_of_audio(self):
+        import struct
+
+        data = b"\0\0" * 800
+        wav = (
+            b"RIFF"
+            + struct.pack("<I", 36 + len(data))
+            + b"WAVEfmt "
+            + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
+            + b"data"
+            + struct.pack("<I", len(data))
+            + data
+        )
+        left = self.page.evaluate(
+            """async b => {
+                const made = new Set(), mk = URL.createObjectURL, rv = URL.revokeObjectURL;
+                URL.createObjectURL = o => { const u = mk(o); made.add(u); return u; };
+                URL.revokeObjectURL = u => { made.delete(u); rv(u); };
+                useServerTts = () => true; fetchTTS = async () => new Uint8Array(b).buffer;
+                const text = ('One sentence that is long enough to matter here. ').repeat(12);
+                const btn = renderMsg('bot', text).querySelector('.speakbtn');
+                const done = readAloud(text, btn);
+                await Promise.race([done, new Promise(r => setTimeout(r, 8000))]);
+                URL.createObjectURL = mk; URL.revokeObjectURL = rv;
+                return made.size;
+            }""",
+            list(wav),
+        )
+        self.assertEqual(left, 0, f"{left} audio blob URL(s) were never released")
+
+    def test_slash_menu_lets_an_ime_commit_its_word(self):
+        page = self.page
+        page.evaluate("window.__sent = []; send = t => { window.__sent.push(t); };")
+        page.focus("#ta")
+        page.keyboard.type("/tr")
+        page.evaluate("""() => document.getElementById('ta').dispatchEvent(new KeyboardEvent('keydown',
+            {key: 'Enter', isComposing: true, bubbles: true, cancelable: true}))""")
+        self.assertFalse(
+            page.eval_on_selector("#ta", "e => e.value").startswith("translate"),
+            "Enter that commits an IME word picked a command",
+        )
 
 
 @unittest.skipUnless(os.environ.get("JARVIS_BROWSER_TESTS") == "1", "Opt-in Chromium checks")

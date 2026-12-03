@@ -706,6 +706,15 @@ guard, with the date), and a session entry only when the line cannot carry the l
   re-navigate after the first redirect; future + deadline + cancel. (09-28)
 
 ### Page and UI
+- **Typing `/new` and Enter filled the composer with "latest news on "** → the slash menu kept
+  `SLASH` order, and `/news` comes before `/new` while both start with "new", so the first item
+  was News → an exact key match sorts first (`test_slash_menu_fills_the_composer_and_runs_actions`). (12-03)
+- **Read aloud in voice mode cut the spoken reply off; Regenerate resent an older question or ran a
+  chat reply as an agent goal** → readAloud cancelled speech before checking voice mode, a wake-word
+  turn is shown but never saved, and send() follows the agent switch → voice mode is checked first and
+  stopReading cancels only its own speech; regenerate refuses when the question on screen is not the
+  saved one and redoes the turn in the mode it was answered in (`test_read_aloud_leaves_voice_mode_speech_alone`,
+  `test_regenerate_refuses_a_turn_that_was_never_saved`, `test_regenerate_answers_a_chat_reply_as_chat_in_agent_mode`). (12-03)
 - **Pressing Stop while a document or picture was being made still saved the file** → the
   page ended the turn at once, but the model or image request never sees Stop, so the tool
   wrote its file when the answer came back → `document` and `image` check for Stop after the

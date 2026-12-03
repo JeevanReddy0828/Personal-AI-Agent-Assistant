@@ -78,12 +78,39 @@ lives now.
 
 The web UI (`PAGE`; `webui.py` keeps the server and routes
 and imports it, and the server reads it at import, so CSS/JS
-edits need a restart) is a calm dark workspace: a slim left rail (New chat, recent
-conversations, a status row), an assistant-presence panel holding the animated particle
-**orb** — the only glowing element; `setCore` stamps `body[data-core]` so the ambient
-glow behind it brightens while listening/thinking/speaking — and a wide, quiet
-conversation column with a rounded composer (attach · agent mode · text · dictate ·
-**Voice** pill · send). Models, GPU/CPU/memory, the memory-vault browser and the tool
+edits need a restart) is an **orb-centred deck** (2026-11-29; it replaced a three-column
+layout with a separate presence panel): a full-height left rail (brand, New chat,
+recent conversations, a status row; `#railToggle` collapses it to icons, persisted as
+`hudRailMin`), and one main column holding the header, the **orb's stage** and the
+conversation. The stage is a grid row above the chat whose height tells the story: tall
+over an empty chat (the greeting sits under the sphere), a 104px band once a message
+exists (`body:has(#chat .empty)` decides, no JS), with `.corestate` moved beside the
+small sphere. A `ResizeObserver` on `#core` refits the canvas as that height eases, since
+a window resize never sees it. The orb is the only glowing element; `setCore` stamps
+`body[data-core]` so the ambient glow behind it brightens while
+listening/thinking/speaking. **The docked rules carry `:not(.orbstage)` /
+`:not(.orbfocus)`**: `:has(#chat .empty)` counts an id, so without them the 104px band
+outranked orb focus's full-window overlay and the orb shrank when it should grow (a
+browser test catches it). The glow is clipped sideways only (`overflow-x:clip`): a full
+clip cut it into a visible rectangle, and none at all widened a phone by 5px. The mic
+meter docks above the composer at every width, the one spot always readable. The
+composer is a floating glass bar (attach · agent mode · text · dictate · **Voice** pill ·
+send), and messages fade out under the orb band and above the composer through a mask
+on `.chat`.
+
+**The backdrop is alive, and it is cheap on purpose** (2026-12-03). `.backdrop` in
+`app.html` holds an aurora (`.aura`: three colour fields as backgrounds of ONE element,
+drifting together over 40s), a dot grid masked to fade out from the orb, and a vignette,
+with a faint horizon glow behind the composer. It follows the orb by `transform` only,
+from two variables (`--orb-y`, `--rail-now`) that the empty chat, the docked band, a
+collapsed rail and orb focus each set; it brightens with `body[data-core]`, tints violet
+under `body.voicing` and dims while you read. Drift pauses in a hidden tab
+(`html.bg-paused`, on `<html>` because three orb-focus tests read `body.className` whole).
+Measured without a GPU, three things each cost orb focus enough frames to fail its
+smoothness test, and all three are gone: four separately composited aurora layers, a
+`backdrop-filter` on the rail re-blurring the moving backdrop every frame, and the film
+grain's `mix-blend-mode:overlay`, which re-read the whole window under it. Do not put any
+of them back without rerunning the orb-focus browser tests. Models, GPU/CPU/memory, the memory-vault browser and the tool
 panels (tool activity, scheduled jobs, agent runs, map, trip planner) live in a
 right-hand **System status** drawer (`#sysDrawer`, opened from the header status pill or
 the rail footer; Esc closes). Design tokens are the CSS variables at the top of the
