@@ -2091,7 +2091,6 @@ class BrowserRegressions(unittest.TestCase):
         self.assertFalse(outcome["endedAgain"], "a second click did not end voice")
         self.assertFalse(outcome["pillTracks"], "the composer pill did not follow the same state")
 
-
     def test_the_orb_stays_drawn_while_its_band_docks(self):
         """The stage shrinks from a tall row to a 104px band when a conversation starts, and a
         ResizeObserver refits the canvas. That callback runs after the frame's
@@ -2121,14 +2120,27 @@ class BrowserRegressions(unittest.TestCase):
     def test_the_orb_swells_with_the_loudness_of_its_voice(self):
         """While speaking, the sphere's radius follows the loudness envelope read from the
         server's WAV bytes, so it looks like it is talking rather than just glowing."""
-        import math, struct
+        import math
+        import struct
+
         rate = 16000
-        samples = [int((0.9 if 0.2 < i / rate < 0.45 else 0.04) * 32767 * math.sin(2 * math.pi * 220 * i / rate))
-                   for i in range(int(rate * 0.6))]
-        data = struct.pack("<%dh" % len(samples), *samples)
-        wav = (b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt "
-               + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16) + b"data" + struct.pack("<I", len(data)) + data)
-        env = self.page.evaluate("b => { const e = wavEnvelope(new Uint8Array(b).buffer); return e && Array.from(e.v); }", list(wav))
+        samples = [
+            int((0.9 if 0.2 < i / rate < 0.45 else 0.04) * 32767 * math.sin(2 * math.pi * 220 * i / rate))
+            for i in range(int(rate * 0.6))
+        ]
+        data = struct.pack(f"<{len(samples)}h", *samples)
+        wav = (
+            b"RIFF"
+            + struct.pack("<I", 36 + len(data))
+            + b"WAVEfmt "
+            + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+            + b"data"
+            + struct.pack("<I", len(data))
+            + data
+        )
+        env = self.page.evaluate(
+            "b => { const e = wavEnvelope(new Uint8Array(b).buffer); return e && Array.from(e.v); }", list(wav)
+        )
         self.assertIsNotNone(env, "a 16-bit PCM WAV gave no envelope")
         self.assertLess(env[5], 0.2, "silence read as loud")
         self.assertGreater(env[15], 0.8, "the loud syllable read as quiet")
@@ -2148,7 +2160,9 @@ class BrowserRegressions(unittest.TestCase):
                 return {quiet, loud};
             }"""
         )
-        self.assertGreater(widths["loud"], widths["quiet"] * 1.12, "the orb did not swell with a loud voice: " + repr(widths))
+        self.assertGreater(
+            widths["loud"], widths["quiet"] * 1.12, "the orb did not swell with a loud voice: " + repr(widths)
+        )
 
     def test_slash_menu_fills_the_composer_and_runs_actions(self):
         page = self.page
@@ -2176,7 +2190,9 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(page.locator(".msg.bot .regenbtn").count(), 1)
         self.assertEqual(page.locator(".msg.user .editbtn").count(), 1)
         page.locator(".msg.bot .regenbtn").click()
-        self.assertEqual(page.evaluate("window.__sent"), ["first question"], "regenerate did not ask the question again")
+        self.assertEqual(
+            page.evaluate("window.__sent"), ["first question"], "regenerate did not ask the question again"
+        )
         self.assertEqual(page.locator(".msg").count(), 0, "the old question and answer stayed on screen")
         self.assertEqual(page.evaluate("curSession().msgs.length"), 0, "the old turn stayed in the saved chat")
 
@@ -2185,7 +2201,9 @@ class BrowserRegressions(unittest.TestCase):
         page.evaluate("""() => { newSession(); const s = curSession(); s.title = 'Weekend plans';
             s.msgs.push({role:'user', text:'what about spacetime curvature', at:Date.now()}); saveSessions(); renderSessions(); }""")
         page.fill("#chatSearch", "curvature")
-        self.assertIn("Weekend plans", page.locator("#sessions").inner_text(), "a match inside the messages was not found")
+        self.assertIn(
+            "Weekend plans", page.locator("#sessions").inner_text(), "a match inside the messages was not found"
+        )
         page.fill("#chatSearch", "no-such-words-here")
         self.assertIn("No chats match", page.locator("#sessions").inner_text())
         page.fill("#chatSearch", "")
@@ -2398,6 +2416,97 @@ class BrowserRegressions(unittest.TestCase):
         buttons.first.click()
         self.wait_js("() => document.body.dataset.view === 'code'")
         self.assertEqual(page.eval_on_selector("#ideCode", "e => e.value"), "console.log(1 + 1);")
+
+    def test_regenerate_refuses_a_turn_that_was_never_saved(self):
+        """A wake-word turn is shown but not saved; regenerating it must not resend (and
+        delete) the saved question before it."""
+        page = self.page
+        page.evaluate("""() => { newSession(); const s = curSession();
+            s.msgs.push({role:'user', text:'first question', at:Date.now()}, {role:'bot', text:'first answer', at:Date.now()});
+            loadSession(s.id); renderMsg('user', 'turn off the wake word'); renderMsg('bot', 'Okay.');
+            window.__sent = []; send = t => { window.__sent.push(t); }; }""")
+        page.locator(".msg.bot .regenbtn").last.click()
+        self.assertEqual(page.evaluate("window.__sent"), [], "regenerate resent an older question")
+        self.assertEqual(page.evaluate("curSession().msgs.length"), 2, "the saved turn before it was deleted")
+        self.assertEqual(page.locator(".msg").count(), 4)
+
+    def test_regenerate_answers_a_chat_reply_as_chat_in_agent_mode(self):
+        page = self.page
+        page.evaluate("""() => { newSession(); const s = curSession();
+            s.msgs.push({role:'user', text:'first question', at:Date.now()}, {role:'bot', text:'first answer', at:Date.now()});
+            loadSession(s.id); setAgentMode(true);
+            window.__sent = []; send = t => { window.__sent.push([t, agentMode]); }; }""")
+        page.locator(".msg.bot .regenbtn").click()
+        sent, still_on = page.evaluate("[window.__sent, agentMode]")
+        page.evaluate("setAgentMode(false)")
+        self.assertEqual(sent, [["first question", False]], "a chat reply was regenerated as an agent goal")
+        self.assertTrue(still_on, "regenerating turned agent mode off")
+
+    def test_regenerate_redoes_an_agent_reply_as_one_agent_in_team_mode(self):
+        page = self.page
+        page.evaluate("""() => { newSession(); const s = curSession();
+            s.msgs.push({role:'user', text:'tidy my downloads', at:Date.now()}, {role:'bot', text:'Done.', at:Date.now()});
+            loadSession(s.id); const t = document.createElement('div'); t.className = 'trace';
+            document.querySelector('.msg.bot .md').appendChild(t); setAgentMode(true, true);
+            window.__sent = []; send = q => { window.__sent.push([q, agentMode, teamMode]); }; }""")
+        page.locator(".msg.bot .regenbtn").click()
+        sent, team_after = page.evaluate("[window.__sent, teamMode]")
+        page.evaluate("setAgentMode(false)")
+        self.assertEqual(sent, [["tidy my downloads", True, False]], "a single-agent reply was redone as a team run")
+        self.assertTrue(team_after, "regenerating turned team mode off")
+
+    def test_read_aloud_leaves_voice_mode_speech_alone(self):
+        page = self.page
+        page.evaluate("""() => { renderMsg('bot', 'A reply to read.'); window.__cancels = 0;
+            const real = speechSynthesis.cancel.bind(speechSynthesis);
+            speechSynthesis.cancel = () => { window.__cancels++; real(); }; voiceActive = true; }""")
+        page.locator(".msg.bot .speakbtn").last.click()
+        cancels, said = page.evaluate("[window.__cancels, hint.textContent]")
+        page.evaluate("voiceActive = false")
+        self.assertEqual(cancels, 0, "Read aloud cancelled voice mode's speech")
+        self.assertIn("End voice mode", said)
+
+    def test_read_aloud_releases_every_chunk_of_audio(self):
+        import struct
+
+        data = b"\0\0" * 800
+        wav = (
+            b"RIFF"
+            + struct.pack("<I", 36 + len(data))
+            + b"WAVEfmt "
+            + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
+            + b"data"
+            + struct.pack("<I", len(data))
+            + data
+        )
+        left = self.page.evaluate(
+            """async b => {
+                const made = new Set(), mk = URL.createObjectURL, rv = URL.revokeObjectURL;
+                URL.createObjectURL = o => { const u = mk(o); made.add(u); return u; };
+                URL.revokeObjectURL = u => { made.delete(u); rv(u); };
+                useServerTts = () => true; fetchTTS = async () => new Uint8Array(b).buffer;
+                const text = ('One sentence that is long enough to matter here. ').repeat(12);
+                const btn = renderMsg('bot', text).querySelector('.speakbtn');
+                const done = readAloud(text, btn);
+                await Promise.race([done, new Promise(r => setTimeout(r, 8000))]);
+                URL.createObjectURL = mk; URL.revokeObjectURL = rv;
+                return made.size;
+            }""",
+            list(wav),
+        )
+        self.assertEqual(left, 0, f"{left} audio blob URL(s) were never released")
+
+    def test_slash_menu_lets_an_ime_commit_its_word(self):
+        page = self.page
+        page.evaluate("window.__sent = []; send = t => { window.__sent.push(t); };")
+        page.focus("#ta")
+        page.keyboard.type("/tr")
+        page.evaluate("""() => document.getElementById('ta').dispatchEvent(new KeyboardEvent('keydown',
+            {key: 'Enter', isComposing: true, bubbles: true, cancelable: true}))""")
+        self.assertFalse(
+            page.eval_on_selector("#ta", "e => e.value").startswith("translate"),
+            "Enter that commits an IME word picked a command",
+        )
 
 
 @unittest.skipUnless(os.environ.get("JARVIS_BROWSER_TESTS") == "1", "Opt-in Chromium checks")
