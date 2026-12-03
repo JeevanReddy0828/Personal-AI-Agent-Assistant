@@ -109,7 +109,16 @@ A bind outside loopback without an 8+ character passcode raises at import rather
 starting. Any client that is not this machine gets a lock screen (deliberately plain — it
 must not say what it guards), exchanges the passcode at `/api/pair` for an HttpOnly
 `SameSite=Strict` session cookie held **in the process** (a restart re-asks), and is rate
-limited to 10 attempts with a 1s delay each. `/api/pair` is the one endpoint that runs
+limited to 10 attempts with a 1s delay each. Each guess is **counted before it is compared**,
+in the same locked section as the check: counted only after a failed compare, a burst of
+concurrent POSTs all read zero and each got a free guess (30 of 30 compared in
+`test_a_concurrent_burst_gets_at_most_ten_guesses`). A session ends **30 days after pairing,
+or after 7 days unused** (`_LAN_SESSION_LIFETIME`, `_LAN_SESSION_IDLE`; the cookie carries
+`Max-Age` for the 30 days), and at most 64 are held: pairing past that drops the least
+recently used one, since only a holder of the passcode can pair. Every handler socket has a
+30 s timeout (`Handler.timeout`), so half a request cannot hold a thread forever; it bounds
+each blocking socket call, not a response, so a stream waiting on the model is not cut.
+`/api/pair` is the one endpoint that runs
 before the API-token check, since a new device cannot have the token until it has the page.
 In LAN mode the Host may be **an IP literal only, never a name** (`_is_address_literal`):
 DNS rebinding needs a domain the attacker controls, so refusing names is what makes

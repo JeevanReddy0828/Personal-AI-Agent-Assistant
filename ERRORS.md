@@ -627,6 +627,10 @@ guard, with the date), and a session entry only when the line cannot carry the l
   11-11) → `secrets.compare_digest` raises TypeError on a non-ASCII `str`, and `[].get` raises
   AttributeError, both outside `_pair`'s `except` → secrets are compared as bytes
   (`webui._same_secret`, and the Google ticket and state), and a non-object body is a wrong guess.
+- **A burst of concurrent passcode guesses got past the 10-attempt limit** (11-29) → `_pair` checked
+  the count under the lock but raised it only after a failed compare, so every request in flight
+  read zero → the guess is counted before the compare, in the same critical section
+  (`test_a_concurrent_burst_gets_at_most_ten_guesses`).
 - **"Command timed out after 1s" arrived after 30 s** (audit, 11-11) → `subprocess.run`'s timeout
   kills the shell alone; its child keeps the pipes open → the whole tree is ended
   (`TerminalTool._end_tree`, `test_a_timeout_ends_what_the_shell_started`).
