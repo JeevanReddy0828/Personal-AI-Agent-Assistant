@@ -2091,7 +2091,6 @@ class BrowserRegressions(unittest.TestCase):
         self.assertFalse(outcome["endedAgain"], "a second click did not end voice")
         self.assertFalse(outcome["pillTracks"], "the composer pill did not follow the same state")
 
-
     def test_the_orb_stays_drawn_while_its_band_docks(self):
         """The stage shrinks from a tall row to a 104px band when a conversation starts, and a
         ResizeObserver refits the canvas. That callback runs after the frame's
@@ -2121,14 +2120,27 @@ class BrowserRegressions(unittest.TestCase):
     def test_the_orb_swells_with_the_loudness_of_its_voice(self):
         """While speaking, the sphere's radius follows the loudness envelope read from the
         server's WAV bytes, so it looks like it is talking rather than just glowing."""
-        import math, struct
+        import math
+        import struct
+
         rate = 16000
-        samples = [int((0.9 if 0.2 < i / rate < 0.45 else 0.04) * 32767 * math.sin(2 * math.pi * 220 * i / rate))
-                   for i in range(int(rate * 0.6))]
-        data = struct.pack("<%dh" % len(samples), *samples)
-        wav = (b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt "
-               + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16) + b"data" + struct.pack("<I", len(data)) + data)
-        env = self.page.evaluate("b => { const e = wavEnvelope(new Uint8Array(b).buffer); return e && Array.from(e.v); }", list(wav))
+        samples = [
+            int((0.9 if 0.2 < i / rate < 0.45 else 0.04) * 32767 * math.sin(2 * math.pi * 220 * i / rate))
+            for i in range(int(rate * 0.6))
+        ]
+        data = struct.pack(f"<{len(samples)}h", *samples)
+        wav = (
+            b"RIFF"
+            + struct.pack("<I", 36 + len(data))
+            + b"WAVEfmt "
+            + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+            + b"data"
+            + struct.pack("<I", len(data))
+            + data
+        )
+        env = self.page.evaluate(
+            "b => { const e = wavEnvelope(new Uint8Array(b).buffer); return e && Array.from(e.v); }", list(wav)
+        )
         self.assertIsNotNone(env, "a 16-bit PCM WAV gave no envelope")
         self.assertLess(env[5], 0.2, "silence read as loud")
         self.assertGreater(env[15], 0.8, "the loud syllable read as quiet")
@@ -2148,7 +2160,9 @@ class BrowserRegressions(unittest.TestCase):
                 return {quiet, loud};
             }"""
         )
-        self.assertGreater(widths["loud"], widths["quiet"] * 1.12, "the orb did not swell with a loud voice: " + repr(widths))
+        self.assertGreater(
+            widths["loud"], widths["quiet"] * 1.12, "the orb did not swell with a loud voice: " + repr(widths)
+        )
 
     def test_slash_menu_fills_the_composer_and_runs_actions(self):
         page = self.page
@@ -2176,7 +2190,9 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(page.locator(".msg.bot .regenbtn").count(), 1)
         self.assertEqual(page.locator(".msg.user .editbtn").count(), 1)
         page.locator(".msg.bot .regenbtn").click()
-        self.assertEqual(page.evaluate("window.__sent"), ["first question"], "regenerate did not ask the question again")
+        self.assertEqual(
+            page.evaluate("window.__sent"), ["first question"], "regenerate did not ask the question again"
+        )
         self.assertEqual(page.locator(".msg").count(), 0, "the old question and answer stayed on screen")
         self.assertEqual(page.evaluate("curSession().msgs.length"), 0, "the old turn stayed in the saved chat")
 
@@ -2185,7 +2201,9 @@ class BrowserRegressions(unittest.TestCase):
         page.evaluate("""() => { newSession(); const s = curSession(); s.title = 'Weekend plans';
             s.msgs.push({role:'user', text:'what about spacetime curvature', at:Date.now()}); saveSessions(); renderSessions(); }""")
         page.fill("#chatSearch", "curvature")
-        self.assertIn("Weekend plans", page.locator("#sessions").inner_text(), "a match inside the messages was not found")
+        self.assertIn(
+            "Weekend plans", page.locator("#sessions").inner_text(), "a match inside the messages was not found"
+        )
         page.fill("#chatSearch", "no-such-words-here")
         self.assertIn("No chats match", page.locator("#sessions").inner_text())
         page.fill("#chatSearch", "")
