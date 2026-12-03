@@ -478,6 +478,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   (`test_image_prompts.py`). The hosted Klein cannot edit an uploaded picture. (11-11)
 
 ### Retrieval: knowledge, files, context
+- **`read file` of an SSH key, a token store or `credentials.json` would be read unasked, in an agent
+  run too, and sent to the hosted model** (security review, 11-29) → READS never ask and `FileTool`
+  read any text-suffixed path → `files.looks_like_credential` (`.env*` but not `.env.example`, `.ssh/`
+  and other key folders, `*.pem`/`*.key`, `id_rsa*`, `.netrc`, `credentials*.json`, browser profiles,
+  the data dir's accounts/sessions/token stores and `webview/`) refuses every read path, for the user's
+  own request too, and `search files` skips them (`CredentialFileTests`, `test_file_intelligence.py`).
 - **"summarize what I copied" and "copy that" had nowhere to go** → no tool could read or write the
   clipboard, so the model answered from nothing → `clipboard`, `clipboard copy <text|that>`,
   `clipboard ask <request>` (`tools/clipboard.py`, no extra package), developer-only, and
@@ -640,6 +646,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   them, and `agent run` built a fresh `Supervisor()` with no taint, refusals or repeats → they are
   `DIRECT`, and the one way an agent starts another is `delegate`, which shares the run's
   `RunTree` (`test_a_run_cannot_start_another_run`, `test_a_child_cannot_act_on_what_its_planner_read`).
+- **A run that had read a page could plant text the briefing and lists later show as the user's own**
+  (security review, 11-29) → `reminder add`, `timer` (it keeps the name it is given) and `list … add`
+  were SAFE, so a tainted run stored them unasked → they are `GUARDED`; `list <name> add` is found by
+  `_list_command`'s own regex in `group_of`, `alarm` stays SAFE (always labelled "Alarm")
+  (`test_a_tainted_run_asks_before_storing_text_the_briefing_reads_back`, `test_supervisor_matrix.py`).
 - **A team run's helpers wrote three documents and tried to save a note instead of answering**
   (live test of #319, 11-20) → a child was offered every command, and its prompt asked it to choose
   one; `document` is SAFE, so nothing stopped it → a helper is offered and allowed only reads,
