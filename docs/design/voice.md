@@ -59,8 +59,8 @@ element as the app window does. Only the app window's audio path has been tried 
 the app hears itself, too high and a quiet voice cannot cut in. It was a constant in a
 closure, and that is why the feature could be "fixed" twice and still reported as not
 working — nobody could see what the microphone was hearing or what it had to beat. Both are
-now on screen: a meter in `.stagedock` (at the foot of the presence panel, or above the
-composer wherever that panel is hidden) shows **peak / learned leak / threshold** live while
+now on screen: a meter in `.stagedock` (above the composer, in every layout since the
+2026-11-29 orb-centred redesign) shows **peak / learned leak / threshold** live while
 barge-in is armed (square-rooted, because 0-0.15 is the whole interesting range and linearly
 it occupies the first eighth of the bar; repainted at most every 80ms, which is one paint
 per 4096-sample frame and keeps the audio callback cheap), and **Voice cut-in level** in the
@@ -94,6 +94,9 @@ displayed (`syncDock`, toggling `.app.stageless`) rather than restating the brea
 JS, so a breakpoint moved in the CSS alone cannot strand the meter again — and it
 publishes the composer's measured height as `--composer-h`, because the textarea grows as
 you type and a constant offset would put the meter over the box it is meant to sit above.
+Since the 2026-11-29 redesign there is no presence panel to sit over: the orb is a band
+above the chat, too short to read a meter on, so the dock sits above the composer at every
+width and `.app.stageless` no longer moves it.
 Three things learned by breaking them: the class goes on `.app`, not `body`, because three
 orb-focus tests read `document.body.className` **whole**; the dock needs `z-index:40`,
 since orb focus makes `.stage` a `z-index:30` overlay and at the old 6 a sibling dock was

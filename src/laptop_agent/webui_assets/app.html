@@ -8,12 +8,27 @@
 <style>{{STYLE}}</style>
 </head>
 <body data-view="chat">
+<div class="backdrop" aria-hidden="true"><div class="aura"><i></i></div><div class="grid"></div></div>
 <div class="app">
-  <header>
-    <div class="brand">
-      <span class="mark" id="reactor" aria-hidden="true"></span>
-      <div><div class="n">J.A.R.V.I.S</div><div class="s">Local assistant</div></div>
+  <aside class="left" id="leftPanel">
+    <div class="railhead">
+      <div class="brand">
+        <span class="mark" id="reactor" aria-hidden="true"></span>
+        <div class="bt"><div class="n">J.A.R.V.I.S</div><div class="s">Local assistant</div></div>
+      </div>
+      <button class="railbtn" id="railToggle" title="Collapse the sidebar" aria-label="Collapse the sidebar" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button>
     </div>
+    <button class="newchat" id="newChat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span></button>
+    <button class="newchat ghost" id="newGhost" title="A chat that is never saved to this browser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0-6 6v11l2-2 2 2 2-2 2 2 2-2 2 2V9a6 6 0 0 0-6-6z"/><path d="M9.5 10h.01M14.5 10h.01"/></svg><span>Incognito chat</span></button>
+    <label class="chatsearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="chatSearch" type="search" placeholder="Search chats" autocomplete="off" spellcheck="false" aria-label="Search chats"></label>
+    <div class="seclbl">Recent</div>
+    <div id="sessions"></div>
+    <div class="railfoot">
+      <button class="sysbtn" id="railStatus" title="System status" aria-controls="sysDrawer" aria-expanded="false"><span class="dot"></span><span id="railText">Checking…</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+  </aside>
+
+  <header>
     <nav class="nav" id="nav" aria-label="Sections">
       <button id="mobileChats" class="navbtn" aria-expanded="false" aria-controls="leftPanel">Chats</button>
       <button class="navbtn on" data-view="chat">Chat</button>
@@ -74,16 +89,6 @@
     </div>
   </header>
 
-  <aside class="left" id="leftPanel">
-    <button class="newchat" id="newChat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span></button>
-    <button class="newchat ghost" id="newGhost" title="A chat that is never saved to this browser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0-6 6v11l2-2 2 2 2-2 2 2 2-2 2 2V9a6 6 0 0 0-6-6z"/><path d="M9.5 10h.01M14.5 10h.01"/></svg><span>Incognito chat</span></button>
-    <div class="seclbl">Recent</div>
-    <div id="sessions"></div>
-    <div class="railfoot">
-      <button class="sysbtn" id="railStatus" title="System status" aria-controls="sysDrawer" aria-expanded="false"><span class="dot"></span><span id="railText">Checking…</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
-    </div>
-  </aside>
-
   <section class="stage" aria-label="Assistant presence">
     <canvas id="core"></canvas>
     <div class="corestate" id="corestate"><span class="blip"></span><b>Ready</b></div>
@@ -133,11 +138,13 @@
       </div>
     </div>
     <div class="composer">
+      <div class="slash" id="slash" role="listbox" aria-label="Commands" hidden></div>
+      <div class="quick" id="quick" aria-label="Quick tools"></div>
       <div class="chips" id="chips"></div>
       <div class="box">
         <button class="iconbtn devonly" id="attachBtn" title="Attach a file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.05l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.65 5.65l-9.2 9.2a2 2 0 0 1-2.83-2.83l8.5-8.5"/></svg></button>
         <button class="iconbtn devonly" id="agentBtn" title="Agent mode — let J.A.R.V.I.S plan and act over multiple steps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg></button>
-        <textarea id="ta" rows="1" placeholder="Message J.A.R.V.I.S…  (drop a file, or tap the mic)"></textarea>
+        <textarea id="ta" rows="1" placeholder="Message J.A.R.V.I.S…  ( / for commands )"></textarea>
         <button class="iconbtn" id="micBtn" title="Dictate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <button class="voicetoggle" id="voiceBtn" title="Voice mode — talk to J.A.R.V.I.S hands-free (tap again to stop)">
           <span class="vico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></span>
