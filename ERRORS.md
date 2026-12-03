@@ -711,6 +711,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   re-navigate after the first redirect; future + deadline + cancel. (09-28)
 
 ### Page and UI
+- **CI's browser job: the page was 391px wide on a 390px phone** (chat view, and a personal account's
+  composer) → the new Code nav button left the phone header no spare room, and Linux's fonts are a
+  pixel wider than Windows', so it passed locally → the Code button is hidden at ≤520px (the
+  playground still opens with /code), freeing 54px. Run `test_browser_*.py`, not one file, before
+  pushing page changes. (12-03)
 - **Typing `/new` and Enter filled the composer with "latest news on "** → the slash menu kept
   `SLASH` order, and `/news` comes before `/new` while both start with "new", so the first item
   was News → an exact key match sorts first (`test_slash_menu_fills_the_composer_and_runs_actions`). (12-03)

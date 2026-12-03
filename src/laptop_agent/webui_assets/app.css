@@ -790,6 +790,8 @@
   @media(max-width:520px){
     .voicetoggle{width:40px;padding:0;justify-content:center}.voicetoggle .vlabel{display:none!important}
     .pill #healthText{display:none}.pill{padding:0 10px}
+    /* a phone header has no room for a fourth section; the playground still opens with /code */
+    .navbtn[data-view="code"]{display:none}
     /* two-row composer: the text field takes the full width, the actions sit beneath it */
     .box{flex-wrap:wrap;padding:6px 8px 8px}
     #ta{flex:1 0 100%;order:-1;min-height:36px;padding:8px 8px 4px}
