@@ -16,9 +16,14 @@ import test_orchestrator
 from test_document import SAMPLE
 
 import laptop_agent.webui as webui
+from laptop_agent import supervisor
+from laptop_agent.agents.chat_tiers import MAX_EXPLAIN_CHARS
 from laptop_agent.cancellation import cancel
 from laptop_agent.model_status import BROKEN, DEGRADED, ModelStatus
 from laptop_agent.planner import Planner
+from laptop_agent.planner.core import PlanDecision, Thought
+from laptop_agent.reasoning import AgentStep
+from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.document import DocumentTool
 from laptop_agent.tools.imagegen import ImageTool
 from laptop_agent.webui import _CONFIG, _compose_command, _image_path, _probe_llm
@@ -300,6 +305,149 @@ class SlowToolStatusTests(unittest.TestCase):
         events = self._stream("document a brief on rate limits as markdown", request_id="stop-mid-document")
         self.assertEqual([event["type"] for event in events], ["status"])
         self.assertEqual(list((self.root / "documents").glob("*")), [])
+
+
+class _Thinking:
+    """A chat tier that reasons before it answers, and records the prompts it was given."""
+
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    def plan(self, text, available_commands, memory_profile, history=None):
+        return PlanDecision(action="chat", confidence=0.5, explanation="fake tier")
+
+    def stream_answer(self, text, memory_profile, model=None, history=None, thoughts=False):
+        self.prompts.append(text)
+        if thoughts:
+            yield Thought("Light bends ")
+            yield Thought("in each drop.")
+        yield "Sunlight is refracted"
+        yield " by raindrops."
+
+
+class PageStreamTests(unittest.TestCase):
+    """The page's live thinking, team runs and code playground, through the real routes."""
+
+    build = test_orchestrator.OrchestratorTests.build
+    config = test_orchestrator.OrchestratorTests.config
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = ThreadingHTTPServer((webui.HOST, 0), webui.Handler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.base = f"http://{webui.HOST}:{cls.server.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.orchestrator = self.build(Path(tmp.name) / "data")
+        self.orchestrator.context.web.approval_gate._ask = lambda request: False
+        original = webui._orchestrator
+        webui._orchestrator = self.orchestrator
+        self.addCleanup(setattr, webui, "_orchestrator", original)
+
+    def post(self, route: str, body: dict) -> list[dict]:
+        req = urllib.request.Request(
+            self.base + route,
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "X-Jarvis-Token": webui._API_TOKEN},
+        )
+        text = urllib.request.urlopen(req, timeout=15).read().decode()
+        return [json.loads(block.strip()[5:]) for block in text.split("\n\n") if block.strip().startswith("data:")]
+
+    # --- live thinking
+    def test_the_models_reasoning_streams_as_its_own_event_before_the_answer(self) -> None:
+        self.orchestrator.planner = Planner(_Thinking())
+        events = self.post("/api/stream", {"command": "how do rainbows form", "history": []})
+        kinds = [event["type"] for event in events]
+        thoughts = [event["text"] for event in events if event["type"] == "reasoning"]
+        self.assertEqual(thoughts, ["Light bends ", "in each drop."], events)
+        self.assertLess(kinds.index("reasoning"), kinds.index("token"))
+        self.assertEqual(events[-1]["message"], "Sunlight is refracted by raindrops.")
+        self.assertNotIn("Light bends", "".join(event.get("text", "") for event in events if event["type"] == "token"))
+
+    def test_a_model_that_sends_no_reasoning_gets_no_reasoning_event(self) -> None:
+        class Plain(_Thinking):
+            def stream_answer(self, text, memory_profile, model=None, history=None, thoughts=False):
+                yield "Just the answer."
+
+        self.orchestrator.planner = Planner(Plain())
+        events = self.post("/api/stream", {"command": "how do rainbows form", "history": []})
+        self.assertNotIn("reasoning", [event["type"] for event in events])
+        self.assertEqual(events[-1]["message"], "Just the answer.")
+
+    # --- team runs from the page
+    def fake_run_agent(self, seen: list[dict]):
+        async def run_agent(goal, on_step=None, history=None, team=False):
+            seen.append({"goal": goal, "team": team})
+            on_step(AgentStep(0, "split it", "delegate fast weather in Paris", "ok", "Sunny", agent="", tier="ultra"))
+            on_step(AgentStep(0, "look", "weather in Paris", "ok", "Sunny", agent="a1", depth=1, tier="fast"))
+            return ToolResult.success("Paris is sunny.")
+
+        return run_agent
+
+    def test_the_team_flag_starts_a_team_run_and_each_step_names_its_agent(self) -> None:
+        seen: list[dict] = []
+        with patch.object(self.orchestrator, "run_agent", self.fake_run_agent(seen)):
+            events = self.post("/api/agent", {"goal": "compare the weather", "history": [], "team": True})
+            self.post("/api/agent", {"goal": "compare the weather", "history": []})
+            self.post("/api/agent", {"goal": "compare the weather", "history": [], "team": "yes"})
+        self.assertEqual([call["team"] for call in seen], [True, False, False])
+        self.assertEqual(events[0], {"type": "start", "goal": "compare the weather", "team": True})
+        steps = [event["step"] for event in events if event["type"] == "step"]
+        self.assertEqual([(s["agent"], s["depth"], s["tier"]) for s in steps], [("", 0, "ultra"), ("a1", 1, "fast")])
+        self.assertTrue(events[-1]["ok"])
+
+    def test_a_team_run_from_the_page_keeps_the_agent_limits(self) -> None:
+        team = {"goal": "compare the weather", "history": [], "team": True}
+        self.orchestrator.agent_ledger.set_off(True)
+        done = self.post("/api/agent", team)[-1]
+        self.assertFalse(done["ok"])
+        self.assertIn("turned off", done["message"])
+        self.orchestrator.agent_ledger.set_off(False)
+        self.orchestrator._agent_running.acquire()
+        try:
+            done = self.post("/api/agent", team)[-1]
+        finally:
+            self.orchestrator._agent_running.release()
+        self.assertIn("another agent run is going", done["message"])
+        for _ in range(supervisor.MAX_RUNS_PER_DAY):
+            self.orchestrator.agent_ledger.start_run()
+        done = self.post("/api/agent", team)[-1]
+        self.assertFalse(done["ok"])
+        self.assertIn("used up", done["message"])
+
+    # --- the code playground's Explain
+    def test_explain_asks_the_chat_model_and_never_routes_the_code(self) -> None:
+        tier = _Thinking()
+        self.orchestrator.smart_planner = Planner(tier)
+        code = 'open notepad\nconsole.log("delete file C:/x.txt")'
+
+        async def no_routing(*args, **kwargs):
+            raise AssertionError("the code went through handle()")
+
+        with patch.object(self.orchestrator, "handle", no_routing):
+            events = self.post(
+                "/api/explain", {"code": code, "error": "ReferenceError: notepad is not defined (line 1)"}
+            )
+        done = events[-1]
+        self.assertTrue(done["ok"], done)
+        self.assertEqual(done["message"], "Sunlight is refracted by raindrops.")
+        self.assertEqual(done["data"]["planner"]["model"], "smart")
+        self.assertIn(code, tier.prompts[0])
+        self.assertIn("ReferenceError: notepad is not defined", tier.prompts[0])
+        self.assertIn("reasoning", [event["type"] for event in events])
+
+    def test_explain_refuses_nothing_and_too_much(self) -> None:
+        self.assertFalse(self.post("/api/explain", {"code": "   "})[-1]["ok"])
+        long = self.post("/api/explain", {"code": "x;" * (MAX_EXPLAIN_CHARS // 2 + 1)})[-1]
+        self.assertFalse(long["ok"])
+        self.assertIn("explain up to", long["message"])
 
 
 if __name__ == "__main__":

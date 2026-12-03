@@ -71,6 +71,7 @@ class AgentStep:
     message: str
     agent: str = ""  # which agent of a team run took it ("" for the planner or a single run)
     depth: int = 0
+    tier: str = ""  # the model tier a team helper runs on, so the live trace can name its role
 
 
 # Another agent's answer is what a team's planner combines from, and a read's text is what the step was

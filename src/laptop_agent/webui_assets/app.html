@@ -33,6 +33,7 @@
       <button id="mobileChats" class="navbtn" aria-expanded="false" aria-controls="leftPanel">Chats</button>
       <button class="navbtn on" data-view="chat">Chat</button>
       <button class="navbtn" data-view="overview">Overview</button>
+      <button class="navbtn" data-view="code">Code</button>
       <!-- Jobs and Pipeline are off the nav for now. The pages, routes and APIs are all
            still here and reachable at #/jobs and #/pipeline; only the buttons are gone.
            The version with them in the nav is preserved on feature/jobs-pipeline-nav. -->
@@ -232,6 +233,28 @@
       <div class="t" id="pkgTitle">Tailored package</div>
       <div class="md" id="pkgBody" style="font-size:14px"></div>
     </div>
+  </section>
+
+  <section class="page" id="page-code">
+    <div class="pagehead"><h2>Code</h2><span class="sub">JavaScript, run in a sealed sandbox in this browser: no network, no access to the app.</span></div>
+    <div class="ide">
+      <div class="idebar">
+        <span class="idelang">JavaScript</span>
+        <button type="button" class="idebtn primary" id="ideRun" title="Run the code (Ctrl+Enter)">Run</button>
+        <button type="button" class="idebtn" id="ideStop" title="Stop the running code" hidden>Stop</button>
+        <button type="button" class="idebtn" id="ideExplain" title="Ask J.A.R.V.I.S to explain the code, or its error, line by line">Explain</button>
+        <button type="button" class="idebtn" id="ideClear" title="Clear the output">Clear</button>
+      </div>
+      <div class="ideed">
+        <pre class="idegut" id="ideGutter" aria-hidden="true">1</pre>
+        <textarea id="ideCode" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="Code editor. Tab indents; press Escape, then Tab, to leave."></textarea>
+      </div>
+      <div class="ideside">
+        <div class="idepane"><div class="t">Output</div><div class="ideout" id="ideOut" role="log" aria-live="polite" aria-label="Output"></div></div>
+        <div class="idepane"><div class="t">Explanation</div><div class="md ideexp" id="ideExplainOut" aria-live="polite"></div></div>
+      </div>
+    </div>
+    <div id="ideHost" hidden></div>
   </section>
 </div>
 

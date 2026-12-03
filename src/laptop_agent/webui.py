@@ -200,6 +200,8 @@ _PERSONAL_ROUTES = frozenset(
         "/api/cancel",
         "/api/command",
         "/api/stream",
+        # The code playground's Explain is a chat answer and runs nothing; the code runs in the page.
+        "/api/explain",
         "/api/map",
         "/api/trip",
         "/api/transcribe",
@@ -1720,7 +1722,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         try:
-            if self.path in {"/api/stream", "/api/agent", "/api/command"}:
+            if self.path in {"/api/stream", "/api/agent", "/api/command", "/api/explain"}:
                 request_id = self.headers.get("X-Jarvis-Request", secrets.token_hex(16))
                 if not re.fullmatch(r"[A-Za-z0-9-]{1,80}", request_id):
                     raise ValueError("Invalid request ID")
@@ -1769,6 +1771,8 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_stream()
         elif self.path == "/api/agent":
             self._handle_agent()
+        elif self.path == "/api/explain":
+            self._handle_explain()
         elif self.path == "/api/schedule":
             self._handle_schedule()
         elif self.path == "/api/diagnose":
@@ -1870,6 +1874,8 @@ class Handler(BaseHTTPRequestHandler):
             emit({"type": "reset"})
 
         on_token.reset = reset_tokens
+        # The model's reasoning, shown in the page's Thinking block and never spoken.
+        on_token.thoughts = lambda text: emit({"type": "reasoning", "text": text})
 
         # A risky action asks the user mid-turn: push the request down this stream so the
         # page can show it while the worker thread waits on the answer.
@@ -1950,6 +1956,9 @@ class Handler(BaseHTTPRequestHandler):
         if not goal:
             self._json(400, {"ok": False, "message": "no goal"})
             return
+        # A team run (`/team` on the page): run_agent applies the same limits, kill switch and
+        # one-run-at-a-time rule to it as to a single agent.
+        team = payload.get("team") is True
 
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -1964,13 +1973,16 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, OSError) as exc:
                 raise OperationCancelled("Client disconnected") from exc
 
-        emit({"type": "start", "goal": goal})
+        emit({"type": "start", "goal": goal, "team": team})
         history = payload.get("history") or []  # validated by _read_json
         try:
             with self._approval_bridge(emit):
                 result = asyncio.run(
                     _orchestrator.run_agent(
-                        goal, on_step=lambda step: emit({"type": "step", "step": step.__dict__}), history=history
+                        goal,
+                        on_step=lambda step: emit({"type": "step", "step": step.__dict__}),
+                        history=history,
+                        team=team,
                     )
                 )
             emit({"type": "done", "ok": result.ok, "message": result.message, "data": _json_safe(result.data)})
@@ -1982,6 +1994,48 @@ class Handler(BaseHTTPRequestHandler):
             emit({"type": "done", "ok": False, "message": f"Not approved — {exc}", "data": {}})
         except Exception as exc:
             record_failure("api/agent", exc, goal=goal[:120])
+            emit({"type": "done", "ok": False, "message": f"Error: {exc}", "data": {}})
+
+    def _handle_explain(self) -> None:
+        """The code playground's Explain: the chat model walks through the code, streamed over SSE.
+        Nothing here runs the code; it runs in the page's sandboxed frame."""
+        try:
+            payload = self._read_json()
+            code, error = payload.get("code", ""), payload.get("error", "")
+        except (ValueError, UnicodeDecodeError):
+            self._json(400, {"ok": False, "message": "bad request"})
+            return
+        if not isinstance(code, str) or not isinstance(error, str):
+            self._json(400, {"ok": False, "message": "bad request"})
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self._cache("private, no-cache")
+        self.end_headers()
+
+        def emit(obj: dict) -> None:
+            check_cancelled()
+            try:
+                self.wfile.write(("data: " + json.dumps(obj, default=str) + "\n\n").encode("utf-8"))
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+                raise OperationCancelled("Client disconnected") from exc
+
+        def on_token(token: str) -> None:
+            emit({"type": "token", "text": token})
+
+        on_token.reset = lambda: emit({"type": "reset"})
+        on_token.thoughts = lambda text: emit({"type": "reasoning", "text": text})
+        try:
+            result = _orchestrator.explain_code(code, error, on_token=on_token)
+            emit({"type": "done", "ok": result.ok, "message": result.message, "data": _json_safe(result.data)})
+        except SignedOut as exc:
+            emit({"type": "done", "ok": False, "message": str(exc), "data": {}})
+        except OperationCancelled:
+            return
+        except Exception as exc:
+            record_failure("api/explain", exc)
             emit({"type": "done", "ok": False, "message": f"Error: {exc}", "data": {}})
 
     def _handle_upload(self) -> None:

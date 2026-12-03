@@ -13,6 +13,14 @@ class CutOff(str):
     """
 
 
+class Thought(str):
+    """A piece of a model's reasoning (`reasoning_content`), not of its answer.
+
+    `stream_answer` yields these only when asked with ``thoughts=True``, so a caller that joins
+    the stream into the reply never receives one.
+    """
+
+
 @dataclass(frozen=True)
 class PlanDecision:
     action: str

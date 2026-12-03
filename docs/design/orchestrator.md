@@ -103,8 +103,10 @@ Moved unchanged from `CLAUDE.md` on 2026-10-06, when CLAUDE.md was cut to its co
   could start a fresh run with a clean supervisor. Audit: verdicts carry `run`/`parent`/`depth`,
   each hand-off is an `agent_message` (`direction` task or result), and the saved run has
   `agents`. Children run one at a time; their steps go to the same `on_step` callback, marked with
-  `agent` and `depth`, but no page path starts a team run yet (`agent team` typed in chat runs
-  through `handle`, with no live trace), so the steps are seen in the saved run.
+  `agent`, `depth` and `tier` (the planner's steps carry its tier too). The page starts a team
+  run with `/team`, which posts `team: true` to `/api/agent` and shows each step's agent live
+  (web-ui.md, "Team runs from the page"); `agent team` typed in chat still runs through
+  `handle`, with no live trace, so its steps are seen in the saved run.
 - **The agent trusts a reply only up to its first runnable ACTION** (`parse_agent_decision`).
   The model writes ACTION, an OBSERVATION it made up and a FINAL built on it, all in one
   reply, and FINAL used to win: runs ended on a README summary of a file that does not

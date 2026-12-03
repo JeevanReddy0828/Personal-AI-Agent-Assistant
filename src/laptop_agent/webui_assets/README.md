@@ -3,8 +3,8 @@
 ## Purpose
 
 The HTML, CSS and JavaScript of the J.A.R.V.I.S web app: the chat column and composer, the
-animated orb, voice mode, approval cards, the System status drawer, the Overview, Jobs and
-Pipeline pages, and the sign-in page. The same page runs in a browser tab, in the desktop
+animated orb, voice mode, approval cards, the System status drawer, the Overview, Jobs,
+Pipeline and Code (a sandboxed JavaScript playground) pages, and the sign-in page. The same page runs in a browser tab, in the desktop
 window and on a phone in LAN mode.
 
 ## How it connects

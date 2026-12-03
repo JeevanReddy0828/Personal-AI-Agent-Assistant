@@ -20,8 +20,11 @@ since the turn began, until the first token or the result replaces it. The text 
 the tool, never the user's words, the prompt or a path (`test_webui.py`
 `SlowToolStatusTests`). Stop ends the turn in the page at once, but the model call cannot
 see it, so `document` and `image` check for Stop when the answer arrives and save nothing,
-removing a document already rendered. The server also streams autonomous-agent traces
-via `/api/agent`, exposes `/api/health`, serves a
+removing a document already rendered. A chat model that reasons sends its reasoning as
+`reasoning` events, apart from the `token`s (web-ui.md, "Live thinking"). The server also
+streams autonomous-agent traces via `/api/agent` (with `team: true`, a team run), streams the
+code playground's explanations via `/api/explain` (chat tiers only, never routed), exposes
+`/api/health`, serves a
 Scheduled-jobs panel via `/api/schedule` (GET lists jobs; POST add/remove/enable/
 disable, routed through the same `schedule …` orchestrator commands), exposes
 read-only autonomous-agent run history via `/api/agent-runs`, serves a Map panel
