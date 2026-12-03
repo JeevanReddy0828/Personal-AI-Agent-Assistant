@@ -430,9 +430,9 @@ class ToolAccess:
             return ToolResult.failure("Use: extract text <path>")
         suffix = Path(target).suffix.lower()
         if suffix in IMAGE_EXTENSIONS:
-            return self.context.transcribe.ocr_image(target)
+            return self.context.transcribe.ocr_image(target, ask=True)
         if suffix in MEDIA_EXTENSIONS:
-            return self.context.transcribe.transcribe_media(target)
+            return self.context.transcribe.transcribe_media(target, ask=True)
         return self.context.files.extract_document_text(target)
 
     def _index_file(self, path: str) -> ToolResult:

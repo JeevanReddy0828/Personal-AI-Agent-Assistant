@@ -397,10 +397,10 @@ class CoreDispatch:
             return self._file_processor().process(target, intent)
 
         if lowered.startswith("ocr image "):
-            return self.context.transcribe.ocr_image(command[len("ocr image ") :].strip())
+            return self.context.transcribe.ocr_image(command[len("ocr image ") :].strip(), ask=True)
 
         if lowered.startswith("ocr "):
-            return self.context.transcribe.ocr_image(command[len("ocr ") :].strip())
+            return self.context.transcribe.ocr_image(command[len("ocr ") :].strip(), ask=True)
 
         if (result := forecast_command(command)) is not None:
             return result
@@ -424,7 +424,7 @@ class CoreDispatch:
             )
 
         if lowered.startswith("transcribe "):
-            return self.context.transcribe.transcribe_media(command[len("transcribe ") :].strip())
+            return self.context.transcribe.transcribe_media(command[len("transcribe ") :].strip(), ask=True)
         return None
 
     async def _dispatch_vision(self, command: str, lowered: str, history_turns) -> ToolResult | None:

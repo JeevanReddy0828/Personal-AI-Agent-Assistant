@@ -304,6 +304,14 @@ The switch is the ear button by Voice (`#wakeBtn`, saved in
 answered by the page itself. Without Whisper on the server the page switches itself off after
 the first clip. Two windows open both listen; the first to hear it answers.
 
+**Talking never asks; a named file does (2026-11-29).** `transcribe <file>` (and `extract text`,
+`index file`, `process file` on audio) used to upload the file to Riva with no card. Those
+commands now call `transcribe_media(path, ask=True)`, which raises a HIGH card just before Riva
+would get the file. The live voice input (`/api/transcribe`) and transcribing the page's own
+recording (`/api/recordings/transcribe`) call it without `ask`: that is speech said to
+J.A.R.V.I.S, and with no chat stream open a card would be denied, so every utterance would fail.
+Vosk and Whisper never ask. `test_talking_to_jarvis_never_raises_an_upload_card` holds it.
+
 ## Riva deadline (VOICE-03, 2026-09-28)
 
 `_riva_asr_backend` uses the SDK's `offline_recognize(..., future=True)` because its
