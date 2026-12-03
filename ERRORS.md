@@ -802,7 +802,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
 - **Reminders vanished after the file was briefly locked or permission-denied** (11-29) ->
   `ReminderStore._load` read an `OSError` as an empty list, recorded nothing, and the next add
   saved that list over the real one -> it records `reminders.load` and raises
-  `RemindersUnreadable`, so nothing is shown as "none" or saved (`test_reminders.py`).
+  `RemindersUnreadable`, so nothing is shown as "none" or saved (`test_reminders.py`). Its
+  callers answer it: `/api/reminders` returns 503 with the reason and the page shows it in the
+  reminder tray (it dropped the connection, and the poll's silence stopped due reminders), and
+  the briefing skips only its reminders section (`test_reminder_delivery.py`, `test_briefing.py`,
+  `test_browser_reminders.py`).
 - **"total revenue by region in sales.csv" said Revenue "is not a column of numbers"** because
   one cell read "N/A" → the column test demanded every cell be a number, so one odd cell made
   the whole column text and the reply blamed the column → a column is numbers when most of its
