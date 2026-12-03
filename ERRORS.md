@@ -706,6 +706,9 @@ guard, with the date), and a session entry only when the line cannot carry the l
   re-navigate after the first redirect; future + deadline + cancel. (09-28)
 
 ### Page and UI
+- **Typing `/new` and Enter filled the composer with "latest news on "** → the slash menu kept
+  `SLASH` order, and `/news` comes before `/new` while both start with "new", so the first item
+  was News → an exact key match sorts first (`test_slash_menu_fills_the_composer_and_runs_actions`). (12-03)
 - **Pressing Stop while a document or picture was being made still saved the file** → the
   page ended the turn at once, but the model or image request never sees Stop, so the tool
   wrote its file when the answer came back → `document` and `image` check for Stop after the

@@ -2813,7 +2813,8 @@
     const v=ta.value; const m=/^\/(\S*)$/.exec(v);
     if(!m){closeSlash();return;}
     const q=m[1].toLowerCase();
-    slashItems=SLASH.filter(allowed).filter(c=>!q||c.k.startsWith(q)||c.t.toLowerCase().includes(q));
+    // The command typed in full comes first: "/new" is New chat, not the /news listed before it.
+    slashItems=SLASH.filter(allowed).filter(c=>!q||c.k.startsWith(q)||c.t.toLowerCase().includes(q)).sort((a,b)=>(b.k===q)-(a.k===q));
     if(!slashItems.length){closeSlash();return;}
     slashAt=Math.min(slashAt,slashItems.length-1);slashEl.hidden=false;paintSlash();
   }
