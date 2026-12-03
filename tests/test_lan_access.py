@@ -309,6 +309,66 @@ class SocketTimeoutTests(unittest.TestCase):
                 server.server_close()
                 thread.join()
 
+    def _serve(self, webui, payload: bytes):
+        def do_GET(handler) -> None:
+            handler.send_response(200)
+            handler.send_header("Content-Length", str(len(payload)))
+            handler.end_headers()
+            handler.wfile.write(payload)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), webui.Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        return server, thread, do_GET
+
+    def test_a_response_write_is_not_bounded_by_the_request_timeout(self) -> None:
+        """The timeout bounded the response write too, and `sendall` counts it over the whole
+        buffer: a recording or document sent to a slow phone was dropped mid-download.
+        Windows loopback buffers more than 64 MB, so this reads the socket's timeout while
+        the response is written rather than starving a real download."""
+        import laptop_agent.webui as webui
+
+        seen: list[float | None] = []
+        with patch.object(webui.Handler, "timeout", 0.3):
+            server, thread, write = self._serve(webui, b"ok")
+
+            def do_GET(handler) -> None:
+                seen.append(handler.connection.gettimeout())
+                write(handler)
+
+            with patch.object(webui.Handler, "do_GET", do_GET):
+                thread.start()
+                try:
+                    with socket.create_connection(("127.0.0.1", server.server_port), timeout=10) as client:
+                        client.sendall(b"GET /big HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                        while client.recv(1024):
+                            pass
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    thread.join()
+        self.assertEqual(seen, [None])
+
+    def test_an_idle_keep_alive_connection_is_still_dropped(self) -> None:
+        import laptop_agent.webui as webui
+
+        with patch.object(webui.Handler, "timeout", 0.5), patch.object(webui.Handler, "protocol_version", "HTTP/1.1"):
+            server, thread, do_GET = self._serve(webui, b"ok")
+            with patch.object(webui.Handler, "do_GET", do_GET):
+                thread.start()
+                try:
+                    with socket.create_connection(("127.0.0.1", server.server_port), timeout=10) as client:
+                        client.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                        received = b""
+                        while not received.endswith(b"ok"):
+                            received += client.recv(1024)
+                        started = time.monotonic()
+                        self.assertEqual(client.recv(1024), b"", "the server should close an idle connection")
+                        self.assertLess(time.monotonic() - started, 5)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    thread.join()
+
 
 class ThisMachineTests(unittest.TestCase):
     """The laptop itself never sees the lock screen, LAN mode or not."""

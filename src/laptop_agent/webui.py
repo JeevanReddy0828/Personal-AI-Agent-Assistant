@@ -811,10 +811,9 @@ def _refuse_if_running() -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    # Applied to the socket in setup(), so a client that sends half a request cannot hold
-    # a thread forever. It bounds each blocking socket call, not a response: an SSE stream
-    # that waits on the model touches no socket meanwhile, and a write blocks only while the
-    # client stops reading. Body reads already narrow it to 15 s or 5 s.
+    # Bounds the wait for a request line and headers, so a client that sends half a request
+    # cannot hold a thread forever. parse_request lifts it once the headers are in, so a
+    # large response to a slow client is not cut off; body reads set their own 15 s or 5 s.
     timeout = 30
     # Set by a response that chooses its own caching. `end_headers` fills in `no-store`
     # for everything else, which is every dynamic API answer. It used to send that
@@ -1449,7 +1448,16 @@ class Handler(BaseHTTPRequestHandler):
     def handle_one_request(self) -> None:
         self._body_read = 0  # per request, so keep-alive re-arms the drain
         self._who_checked = False  # likewise: one connection can carry two users' requests
+        self.connection.settimeout(self.timeout)  # an idle keep-alive wait is bounded again
         super().handle_one_request()
+
+    def parse_request(self) -> bool:
+        parsed = super().parse_request()
+        if parsed:
+            # The request line and headers are in. `sendall` counts a timeout over the whole
+            # buffer, so leaving it set would cut a slow phone off mid-download.
+            self.connection.settimeout(None)
+        return parsed
 
     def _drain_request_body(self) -> None:
         """Read and discard a request body nobody read, before answering.

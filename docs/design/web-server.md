@@ -115,9 +115,12 @@ concurrent POSTs all read zero and each got a free guess (30 of 30 compared in
 `test_a_concurrent_burst_gets_at_most_ten_guesses`). A session ends **30 days after pairing,
 or after 7 days unused** (`_LAN_SESSION_LIFETIME`, `_LAN_SESSION_IDLE`; the cookie carries
 `Max-Age` for the 30 days), and at most 64 are held: pairing past that drops the least
-recently used one, since only a holder of the passcode can pair. Every handler socket has a
-30 s timeout (`Handler.timeout`), so half a request cannot hold a thread forever; it bounds
-each blocking socket call, not a response, so a stream waiting on the model is not cut.
+recently used one, since only a holder of the passcode can pair. Every handler socket waits
+**at most 30 s for a request line and headers** (`Handler.timeout`, re-armed before each
+keep-alive request), so half a request cannot hold a thread forever. `parse_request` lifts it
+once the headers are in: `sendall` counts a timeout over the whole buffer, so a large
+recording or document sent to a slow phone would otherwise be cut off mid-download. Body
+reads set their own 15 s or 5 s.
 `/api/pair` is the one endpoint that runs
 before the API-token check, since a new device cannot have the token until it has the page.
 In LAN mode the Host may be **an IP literal only, never a name** (`_is_address_literal`):
