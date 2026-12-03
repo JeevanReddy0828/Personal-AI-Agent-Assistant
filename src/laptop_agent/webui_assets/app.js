@@ -800,10 +800,6 @@
 
   /* messages */
   function clearEmpty(){const e=chat.querySelector('.empty');if(e)e.remove();}
-  function copyOut(text,btn){
-    const done=ok=>{if(btn){btn.textContent=ok?'✓ Copied':'Copy failed';setTimeout(()=>btn.textContent='⧉ Copy',1200);}};
-    copyText(text).then(done);
-  }
   // A replayed message must show when it was sent, not when the page was reloaded, so
   // the moment is stored with the message and passed back in here.
   function stampText(at){
@@ -2734,19 +2730,27 @@
     const qNode=userNodes[userNodes.length-1]; if(!qNode||qi<0)return;
     const q=s.msgs[qi].text;
     if(s.msgs[qi].atts&&s.msgs[qi].atts.length){hint.textContent='That question had an attachment; send it again to include the file.';return;}
+    // A turn the page answers itself (the wake word) is shown but never saved, so the last
+    // question on screen and the last one saved can differ; redoing either would be wrong.
+    if(qNode.querySelector('.md').innerText.trim()!==String(q).trim()){hint.textContent='That reply cannot be regenerated; send the question again.';return;}
     s.msgs.splice(qi);saveSessions();
     let n=qNode;while(n){const nx=n.nextElementSibling;n.remove();n=nx;}
-    send(q);
+    // Redo the turn the way it was answered, whatever the agent switch says now.
+    const was=agentMode;agentMode=!!m.querySelector('.trace');try{send(q);}finally{agentMode=was;}
   }
   // Read a reply aloud on its own, outside voice mode: server speech when the server has
   // it, the browser's voice otherwise. The orb talks along either way.
-  let readEpoch=0,readAudio=null,readBtn=null;
-  function stopReading(){readEpoch++;if(readAudio){readAudio.pause();URL.revokeObjectURL(readAudio.src);readAudio=null;}try{speechSynthesis.cancel();}catch(e){}
-    if(readBtn){readBtn.innerHTML=ICON.speak;readBtn.classList.remove('on');readBtn.title='Read aloud';readBtn=null;}
+  let readEpoch=0,readAudio=null,readBtn=null,readDone=null;
+  function stopReading(){readEpoch++;if(readAudio){readAudio.pause();URL.revokeObjectURL(readAudio.src);readAudio=null;}
+    if(readDone){readDone();readDone=null;}
+    if(!readBtn)return;   // speech this feature did not start (voice mode's) is not ours to cancel
+    try{speechSynthesis.cancel();}catch(e){}
+    readBtn.innerHTML=ICON.speak;readBtn.classList.remove('on');readBtn.title='Read aloud';readBtn=null;
     if(!busy&&!voiceActive)setCore('idle');talkAudio=null;}
   async function readAloud(text,btn){
     if(readBtn===btn){stopReading();return;}
-    stopReading(); if(voiceActive){hint.textContent='End voice mode to read a reply aloud.';return;}
+    if(voiceActive){hint.textContent='End voice mode to read a reply aloud.';return;}
+    stopReading();
     const parts=(speakable(text)||'').match(/[^.!?\n]+[.!?]*\s*/g)||[];
     if(!parts.length)return;
     const my=++readEpoch; readBtn=btn; btn.innerHTML=ICON.stop; btn.classList.add('on'); btn.title='Stop reading';
@@ -2758,10 +2762,11 @@
       if(useServerTts()){try{bytes=await fetchTTS(c.trim());}catch(e){bytes=null;}}
       if(my!==readEpoch)return;
       if(bytes){
-        await new Promise(res=>{const a=readAudio=new Audio(URL.createObjectURL(new Blob([bytes],{type:'audio/wav'})));
-          talkEnv=wavEnvelope(bytes);talkAudio=a;a.onended=a.onerror=()=>res();a.play().catch(()=>res());});
+        await new Promise(res=>{readDone=res;const url=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'})),a=readAudio=new Audio(url);
+          talkEnv=wavEnvelope(bytes);talkAudio=a;
+          a.onended=a.onerror=()=>{URL.revokeObjectURL(url);if(readAudio===a)readAudio=null;readDone=null;res();};a.play().catch(()=>a.onended());});
       }else if(window.speechSynthesis){
-        await new Promise(res=>{const u=new SpeechSynthesisUtterance(c);if(ttsVoice)u.voice=ttsVoice;talkEnv=null;talkAudio=null;
+        await new Promise(res=>{readDone=res;const u=new SpeechSynthesisUtterance(c);if(ttsVoice)u.voice=ttsVoice;talkEnv=null;talkAudio=null;
           u.onboundary=()=>{talkKick=1;};u.onend=u.onerror=()=>res();speechSynthesis.speak(u);});
       }else{hint.textContent='No voice is available to read this aloud.';break;}
     }
@@ -2822,7 +2827,7 @@
   ta.addEventListener('blur',()=>setTimeout(closeSlash,120));
   // capture: runs before the composer's own Enter-to-send handler
   ta.addEventListener('keydown',e=>{
-    if(slashEl.hidden||!slashItems.length)return;
+    if(slashEl.hidden||!slashItems.length||e.isComposing)return;   // Enter that commits an IME word is not a pick
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();slashAt=(slashAt+(e.key==='ArrowDown'?1:-1)+slashItems.length)%slashItems.length;paintSlash();}
     else if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();e.stopImmediatePropagation();pickSlash(slashItems[slashAt]);}
     else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();closeSlash();}
