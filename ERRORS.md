@@ -23,6 +23,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   lookup answered with Despacito's id → importing the harness switches them off
   (`desktop_guard.py`, held by `test_desktop_guard.py` in a fresh interpreter), and the fake id
   is `testvideo01`. Never run `handle()` with a live desktop. (10-09, 09-27)
+- **The desktop guard left the Edge/Chrome app window live** (review, 12-03) → `make_desktop_inert`
+  covered the browser, `os.startfile`, keys and system controls but not `webui._launch_app_window`
+  (`subprocess.Popen` of `msedge --app=`), and two test files `importlib.reload(webui)`, which would
+  undo a plain patch → the guard stubs it, and a `sys.meta_path` hook re-applies the stub after every
+  import or reload (`test_desktop_guard.AppWindowTests`).
 - **The Magpie-tab browser test failed on CI at "817 not less than 800"** with every sentence
   in order → a speed bound standing in for a cause → the next sentence's synthesis is held
   open, so the first can only play if playback does not wait for it; a page that waits
