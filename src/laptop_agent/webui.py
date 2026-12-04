@@ -125,11 +125,43 @@ def _exposure_problem(
 _PROBLEM = _exposure_problem(HOST, LAN_PASSCODE, ACCOUNTS.exists(), hosted(), _allowed_hosts())
 if _PROBLEM:
     raise ValueError(_PROBLEM)
-# Sessions that have presented the passcode. Per process, so restarting asks again.
-_LAN_SESSIONS: set[str] = set()
+# Sessions that have presented the passcode, as token -> (created, last seen) on the
+# monotonic clock. Per process, so restarting asks again.
+_LAN_SESSIONS: dict[str, tuple[float, float]] = {}
+_LAN_SESSION_LIFETIME = 30 * 24 * 3600
+_LAN_SESSION_IDLE = 7 * 24 * 3600
+_LAN_MAX_SESSIONS = 64
 _LAN_FAILURES: dict[str, int] = {}
 _LAN_LOCK = threading.Lock()
 _LAN_MAX_TRACKED = 256
+
+
+def _lan_session_valid(token: str) -> bool:
+    """Whether a passcode session still stands, refreshing its last-seen time if it does."""
+    now = time.monotonic()
+    with _LAN_LOCK:
+        stamps = _LAN_SESSIONS.get(token)
+        if stamps is None:
+            return False
+        created, seen = stamps
+        if now - created > _LAN_SESSION_LIFETIME or now - seen > _LAN_SESSION_IDLE:
+            del _LAN_SESSIONS[token]
+            return False
+        _LAN_SESSIONS[token] = (created, now)
+        return True
+
+
+def _add_lan_session(token: str) -> None:
+    now = time.monotonic()
+    with _LAN_LOCK:
+        for old, (created, seen) in list(_LAN_SESSIONS.items()):
+            if now - created > _LAN_SESSION_LIFETIME or now - seen > _LAN_SESSION_IDLE:
+                del _LAN_SESSIONS[old]
+        # Pairing needs the passcode, so a full table evicts the least recently used device
+        # rather than refusing the one holding it.
+        while len(_LAN_SESSIONS) >= _LAN_MAX_SESSIONS:
+            del _LAN_SESSIONS[min(_LAN_SESSIONS, key=lambda t: _LAN_SESSIONS[t][1])]
+        _LAN_SESSIONS[token] = (now, now)
 
 
 class _SignInLimit:
@@ -779,6 +811,10 @@ def _refuse_if_running() -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
+    # Bounds the wait for a request line and headers, so a client that sends half a request
+    # cannot hold a thread forever. parse_request lifts it once the headers are in, so a
+    # large response to a slow client is not cut off; body reads set their own 15 s or 5 s.
+    timeout = 30
     # Set by a response that chooses its own caching. `end_headers` fills in `no-store`
     # for everything else, which is every dynamic API answer. It used to send that
     # unconditionally, so it landed on top of the deliberate choices too and a response
@@ -894,7 +930,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._principal() is not None
         if not LAN_MODE or self._client_is_local():
             return True
-        return self._lan_session() in _LAN_SESSIONS
+        return _lan_session_valid(self._lan_session())
 
     def _may_use(self, route: str) -> bool:
         if not ACCOUNTS.exists():
@@ -1366,7 +1402,13 @@ class Handler(BaseHTTPRequestHandler):
             # a flood from spoofed sources could otherwise use this dict as free memory.
             crowded = len(_LAN_FAILURES) >= _LAN_MAX_TRACKED and client not in _LAN_FAILURES
             attempts = _LAN_FAILURES.get(client, 0)
-        if crowded or attempts >= 10:
+            allowed = not crowded and attempts < 10
+            # Count the guess before comparing it, in the same critical section as the
+            # check: counted only after a failure, a concurrent burst all read zero and
+            # each got a free guess past the limit.
+            if allowed:
+                _LAN_FAILURES[client] = attempts + 1
+        if not allowed:
             self._json(429, {"ok": False, "message": "Too many attempts. Restart J.A.R.V.I.S to try again."})
             return
         try:
@@ -1379,20 +1421,21 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, UnicodeError):
             supplied = ""
         if not LAN_PASSCODE or not _same_secret(supplied, LAN_PASSCODE):
-            with _LAN_LOCK:  # read-modify-write from several handler threads
-                _LAN_FAILURES[client] = _LAN_FAILURES.get(client, 0) + 1
             time.sleep(1)  # a passcode is short: make guessing it cost real time
             self._json(403, {"ok": False, "message": "Wrong passcode."})
             return
         with _LAN_LOCK:
             _LAN_FAILURES.pop(client, None)
         session = secrets.token_urlsafe(32)
-        _LAN_SESSIONS.add(session)
+        _add_lan_session(session)
         body = b'{"ok": true}'
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Set-Cookie", f"jarvis_lan={session}; Path=/; HttpOnly; SameSite=Strict")
+        self.send_header(
+            "Set-Cookie",
+            f"jarvis_lan={session}; Path=/; Max-Age={_LAN_SESSION_LIFETIME}; HttpOnly; SameSite=Strict",
+        )
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -1405,7 +1448,16 @@ class Handler(BaseHTTPRequestHandler):
     def handle_one_request(self) -> None:
         self._body_read = 0  # per request, so keep-alive re-arms the drain
         self._who_checked = False  # likewise: one connection can carry two users' requests
+        self.connection.settimeout(self.timeout)  # an idle keep-alive wait is bounded again
         super().handle_one_request()
+
+    def parse_request(self) -> bool:
+        parsed = super().parse_request()
+        if parsed:
+            # The request line and headers are in. `sendall` counts a timeout over the whole
+            # buffer, so leaving it set would cut a slow phone off mid-download.
+            self.connection.settimeout(None)
+        return parsed
 
     def _drain_request_body(self) -> None:
         """Read and discard a request body nobody read, before answering.

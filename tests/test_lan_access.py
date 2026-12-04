@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import os
+import socket
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -177,6 +180,194 @@ class LanGateTests(unittest.TestCase):
         status, body, _ = self.request("/api/pair", method="POST", body={"passcode": PASSCODE})
         self.assertEqual(status, 429, "a correct passcode after 10 failures should still be locked out")
         self.assertIn(b"Too many attempts", body)
+
+    def _paired_token(self) -> tuple[str, str]:
+        _s, _b, headers = self.request("/api/pair", method="POST", body={"passcode": PASSCODE})
+        cookie = headers.get("Set-Cookie", "").split(";")[0]
+        return cookie, cookie.partition("=")[2]
+
+    def test_the_session_cookie_says_how_long_it_lasts(self) -> None:
+        _s, _b, headers = self.request("/api/pair", method="POST", body={"passcode": PASSCODE})
+        self.assertIn(f"Max-Age={self.webui._LAN_SESSION_LIFETIME}", headers.get("Set-Cookie", ""))
+
+    def test_a_session_ends_after_its_lifetime(self) -> None:
+        cookie, token = self._paired_token()
+        now = time.monotonic()
+        self.webui._LAN_SESSIONS[token] = (now - self.webui._LAN_SESSION_LIFETIME - 1, now)
+        status, _body, _ = self.request("/api/health", cookie=cookie)
+        self.assertEqual(status, 401, "a month-old session is still in use daily, yet it must end")
+        self.assertNotIn(token, self.webui._LAN_SESSIONS)
+
+    def test_an_idle_session_ends(self) -> None:
+        cookie, token = self._paired_token()
+        now = time.monotonic()
+        self.webui._LAN_SESSIONS[token] = (now, now - self.webui._LAN_SESSION_IDLE - 1)
+        status, _body, _ = self.request("/api/health", cookie=cookie)
+        self.assertEqual(status, 401)
+
+    def test_using_a_session_keeps_it_alive(self) -> None:
+        cookie, token = self._paired_token()
+        now = time.monotonic()
+        self.webui._LAN_SESSIONS[token] = (now, now - self.webui._LAN_SESSION_IDLE + 60)
+        status, _body, _ = self.request("/api/health", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(self.webui._LAN_SESSIONS[token][1], now)
+
+    def test_sessions_are_capped(self) -> None:
+        now = time.monotonic()
+        for n in range(self.webui._LAN_MAX_SESSIONS):
+            self.webui._LAN_SESSIONS[f"old-{n}"] = (now, now - 1000 + n)
+        cookie, token = self._paired_token()
+        self.assertLessEqual(len(self.webui._LAN_SESSIONS), self.webui._LAN_MAX_SESSIONS)
+        self.assertNotIn("old-0", self.webui._LAN_SESSIONS, "the least recently used one goes")
+        status, _body, _ = self.request("/api/health", cookie=cookie)
+        self.assertEqual(status, 200)
+
+
+class PairBurstTests(unittest.TestCase):
+    """Every guess must be counted before it is compared. The count used to be checked and
+    only raised after a failed compare, so a burst of concurrent POSTs all read zero and each
+    got a free guess past the limit of 10."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.webui = _reload_webui(LAPTOP_AGENT_HOST="0.0.0.0", LAPTOP_AGENT_LAN_PASSCODE=PASSCODE)
+
+    @classmethod
+    def tearDownClass(cls):
+        _reload_webui()
+
+    def test_a_concurrent_burst_gets_at_most_ten_guesses(self) -> None:
+        webui = self.webui
+        webui._LAN_FAILURES.clear()
+        burst = 30
+        barrier = threading.Barrier(burst)
+        compares: list[int] = []
+        statuses: list[int] = []
+        lock = threading.Lock()
+        real_same_secret = webui._same_secret
+
+        def slow_compare(supplied: str, expected: str) -> bool:
+            with lock:
+                compares.append(1)
+            time.sleep(0.3)  # widen the window between the check and the count
+            return real_same_secret(supplied, expected)
+
+        def guess() -> None:
+            handler = webui.Handler.__new__(webui.Handler)
+            handler.client_address = ("192.168.4.99", 5555)
+            body = json.dumps({"passcode": "wrong-guess"}).encode("utf-8")
+            handler.headers = {"Content-Length": str(len(body))}
+            handler.rfile = io.BytesIO(body)
+            handler._body_read = 0
+
+            def record(status: int, _payload: dict, **_kw: object) -> None:
+                with lock:
+                    statuses.append(status)
+
+            handler._json = record
+            barrier.wait()
+            handler._pair()
+
+        with patch.object(webui, "_same_secret", slow_compare):
+            threads = [threading.Thread(target=guess) for _ in range(burst)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(30)
+        self.assertLessEqual(len(compares), 10, f"{len(compares)} guesses were compared")
+        self.assertEqual(statuses.count(403), len(compares))
+        self.assertEqual(statuses.count(429), burst - len(compares))
+        self.assertEqual(webui._LAN_FAILURES["192.168.4.99"], 10)
+
+
+class SocketTimeoutTests(unittest.TestCase):
+    """A client that sends half a request held a handler thread forever: the handler had no
+    socket timeout, so the request line was waited for without end."""
+
+    def test_the_handler_has_a_socket_timeout(self) -> None:
+        import laptop_agent.webui as webui
+
+        self.assertIsNotNone(webui.Handler.timeout)
+        self.assertLessEqual(webui.Handler.timeout, 60)
+
+    def test_a_partial_request_is_dropped(self) -> None:
+        import laptop_agent.webui as webui
+
+        with patch.object(webui.Handler, "timeout", 0.5):
+            server = ThreadingHTTPServer(("127.0.0.1", 0), webui.Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with socket.create_connection(("127.0.0.1", server.server_port), timeout=10) as client:
+                    client.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+                    started = time.monotonic()
+                    self.assertEqual(client.recv(1024), b"", "the server should close the connection")
+                    self.assertLess(time.monotonic() - started, 5)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join()
+
+    def _serve(self, webui, payload: bytes):
+        def do_GET(handler) -> None:
+            handler.send_response(200)
+            handler.send_header("Content-Length", str(len(payload)))
+            handler.end_headers()
+            handler.wfile.write(payload)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), webui.Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        return server, thread, do_GET
+
+    def test_a_response_write_is_not_bounded_by_the_request_timeout(self) -> None:
+        """The timeout bounded the response write too, and `sendall` counts it over the whole
+        buffer: a recording or document sent to a slow phone was dropped mid-download.
+        Windows loopback buffers more than 64 MB, so this reads the socket's timeout while
+        the response is written rather than starving a real download."""
+        import laptop_agent.webui as webui
+
+        seen: list[float | None] = []
+        with patch.object(webui.Handler, "timeout", 0.3):
+            server, thread, write = self._serve(webui, b"ok")
+
+            def do_GET(handler) -> None:
+                seen.append(handler.connection.gettimeout())
+                write(handler)
+
+            with patch.object(webui.Handler, "do_GET", do_GET):
+                thread.start()
+                try:
+                    with socket.create_connection(("127.0.0.1", server.server_port), timeout=10) as client:
+                        client.sendall(b"GET /big HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                        while client.recv(1024):
+                            pass
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    thread.join()
+        self.assertEqual(seen, [None])
+
+    def test_an_idle_keep_alive_connection_is_still_dropped(self) -> None:
+        import laptop_agent.webui as webui
+
+        with patch.object(webui.Handler, "timeout", 0.5), patch.object(webui.Handler, "protocol_version", "HTTP/1.1"):
+            server, thread, do_GET = self._serve(webui, b"ok")
+            with patch.object(webui.Handler, "do_GET", do_GET):
+                thread.start()
+                try:
+                    with socket.create_connection(("127.0.0.1", server.server_port), timeout=10) as client:
+                        client.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                        received = b""
+                        while not received.endswith(b"ok"):
+                            received += client.recv(1024)
+                        started = time.monotonic()
+                        self.assertEqual(client.recv(1024), b"", "the server should close an idle connection")
+                        self.assertLess(time.monotonic() - started, 5)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    thread.join()
 
 
 class ThisMachineTests(unittest.TestCase):
