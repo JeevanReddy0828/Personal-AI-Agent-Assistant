@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from laptop_agent import nvcf
-from laptop_agent.access import is_personal
+from laptop_agent.access import is_own_upload, is_personal
 from laptop_agent.cancellation import check_cancelled
 from laptop_agent.failures import record_failure
 from laptop_agent.safety import ApprovalDenied, ApprovalGate, ApprovalRequest, RiskLevel
@@ -90,9 +90,10 @@ class TranscribeTool:
             return
         gate = self._gate
         preview = f"{target.name} ({target.stat().st_size // 1024} KB)"
-        # Everyday: a personal account may have its own file read (the owner's call), but only
-        # with a card, so it asks here whichever engine reads it, and once.
-        if is_personal():
+        # Everyday: a personal account may have a file on this laptop read (the owner's call), but
+        # only with a card, so it asks here whichever engine reads it, and once. A file it attached
+        # itself is already its own: only a hosted engine asks, below.
+        if is_personal() and not is_own_upload(target):
             gate.require(
                 ApprovalRequest(
                     action=f"Read {what}: {target.name}",

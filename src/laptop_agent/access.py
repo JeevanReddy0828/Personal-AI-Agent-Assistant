@@ -106,6 +106,15 @@ def _attached_by_me(target: Path, root: Path) -> bool:
         return False
 
 
+def is_own_upload(target: Path) -> bool:
+    """Whether `target` is a file the current account attached through the page."""
+    try:
+        return _attached_by_me(target.resolve(), UPLOAD_DIR.resolve())
+    except (OSError, RuntimeError, ValueError) as error:
+        record_failure("access.is_own_upload", error)
+        return False
+
+
 def refused_path(lowered: str, command: str) -> str | None:
     """Hosted, a personal account may send only a file it attached, never a path on the server
     nor another account's upload. Resolved first, so `..` and links cannot step out of it."""

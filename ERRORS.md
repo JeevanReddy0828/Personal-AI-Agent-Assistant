@@ -650,7 +650,9 @@ guard, with the date), and a session entry only when the line cannot carry the l
   path would swallow; the voice input passes no `ask` (`HostedUploadAsksFirstTests`,
   `test_talking_to_jarvis_never_raises_an_upload_card`). The card is everyday (the owner's call,
   12-03): a personal account may `ocr`/`transcribe` its own file, and is asked whichever engine
-  reads it, once.
+  reads it, once. Then its own attachment carded a local read too (12-04): a file under its own
+  `.owner` asks only before an upload (`access.is_own_upload`,
+  `test_a_personal_accounts_own_attachment_asks_only_before_an_upload`).
 - **`open url file://server/share/x.exe` reached the Windows shell with no card** (audit, 11-11) →
   a link was anything with a host-like netloc, `open url` is MEDIUM (no card in the web app) and
   `os.startfile` starts whatever handles the scheme (`file:`, `ms-msdt:`, `search-ms:`) → only

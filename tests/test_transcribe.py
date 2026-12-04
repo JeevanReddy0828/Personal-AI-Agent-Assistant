@@ -628,6 +628,40 @@ class HostedUploadAsksFirstTests(unittest.TestCase):
             self.assertTrue(self.tool.transcribe_media(self.file("memo.mp3"), ask=True).ok)
         self.assertEqual(len(self.asked), 1)
 
+    def test_a_personal_accounts_own_attachment_asks_only_before_an_upload(self) -> None:
+        # Its own attachment is already its own, so a local engine reads it with no card; a
+        # hosted engine still asks, and anyone else's upload, or one with no owner, still asks.
+        from laptop_agent import access
+        from laptop_agent.access import acting_as
+        from laptop_agent.accounts import Principal
+
+        self.answer = True
+        patcher = patch.object(access, "UPLOAD_DIR", self.folder)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name, owner in (("upload_mine", "p1"), ("upload_theirs", "p2"), ("upload_unowned", None)):
+            (self.folder / name).mkdir()
+            if owner:
+                (self.folder / name / access.UPLOAD_OWNER).write_text(owner, encoding="utf-8")
+        personal = Principal("p1", "family", "personal")
+
+        def read(folder: str, engine: str) -> list[str]:
+            os.environ["LAPTOP_AGENT_OCR"] = engine
+            self.asked.clear()
+            with acting_as(personal):
+                self.assertTrue(self.tool.ocr_image(self.file(f"{folder}/scan.png"), ask=True).ok)
+            return [request.action for request in self.asked]
+
+        self.assertEqual(read("upload_mine", "tesseract"), [])
+        self.assertEqual(read("upload_mine", "auto"), ["Send an image to NVIDIA's hosted document reader: scan.png"])
+        self.assertEqual(read("upload_theirs", "tesseract"), ["Read an image: scan.png"])
+        self.assertEqual(read("upload_unowned", "tesseract"), ["Read an image: scan.png"])
+        os.environ["LAPTOP_AGENT_OCR"] = "tesseract"
+        self.asked.clear()
+        with acting_as(personal):
+            self.assertTrue(self.tool.transcribe_media(self.file("upload_mine/memo.mp3"), ask=True).ok)
+        self.assertEqual(self.asked, [])
+
     def test_the_live_voice_input_does_not_ask(self) -> None:
         # The voice path calls with no `ask`: every utterance must not raise a card.
         self.assertTrue(self.tool.transcribe_media(self.file("voice.wav")).ok)
