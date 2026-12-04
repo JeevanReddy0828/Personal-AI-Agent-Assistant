@@ -100,6 +100,9 @@ task runner). Four checks, because each covers a path the others miss:
   asked even when a local engine (Tesseract, Vosk, Whisper) would read the file, since it
   reads nothing on the laptop without a card; `describe image` refuses a file that is not a
   picture before any card. `extract text`, `index file` and `process file` stay a developer's.
+  On a hosted copy (`LAPTOP_AGENT_HOSTED`) these forms take only a file under the uploads
+  folder (`access.refused_path`, in `_account_limits`): a path there names someone else's
+  server, and each upload has a folder with a random name that only its uploader is told.
 - **The orchestrator** checks the command *about to be dispatched* (`_account_limits`),
   inside the branch that dispatches. The first draft checked the top of `_handle` and was
   wrong twice. `_follow_up` rebuilds the command afterwards from history the *client* sends,

@@ -107,9 +107,10 @@ def main() -> int:
         try:
             os.chdir(scratch)
             os.environ["LAPTOP_AGENT_DATA_DIR"] = str(Path(scratch) / "data")
+            import laptop_agent.access as access
             import laptop_agent.webui as webui
 
-            webui.UPLOAD_DIR = Path(scratch) / "uploads"
+            webui.UPLOAD_DIR = access.UPLOAD_DIR = Path(scratch) / "uploads"
             pattern = sys.argv[1] if len(sys.argv) > 1 else "test_*.py"
             suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"), pattern=pattern)
             result = unittest.TextTestRunner(verbosity=1).run(suite)

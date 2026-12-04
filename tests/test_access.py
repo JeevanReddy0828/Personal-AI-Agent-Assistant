@@ -444,6 +444,37 @@ class ThroughTheAssistantTests(unittest.TestCase):
         self.assertIn("needs a developer account", result.message)
         self.assertTrue(self.say(DEV, "latency")[0].ok)
 
+    def test_hosted_a_personal_account_sends_only_a_file_it_attached(self) -> None:
+        # Hosted, a path names a file on someone else's server: only an upload may be sent.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        uploads = root / "uploads"
+        attached = uploads / "upload_x" / "a.png"
+        attached.parent.mkdir(parents=True)
+        attached.write_bytes(b"png")
+        elsewhere = root / "b.png"
+        elsewhere.write_bytes(b"png")
+        escape = f"{uploads}/upload_x/../../b.png"
+        with patch.dict("os.environ", {"LAPTOP_AGENT_HOSTED": "1"}), patch("laptop_agent.access.UPLOAD_DIR", uploads):
+            for command in (
+                f"describe image {elsewhere}",
+                f"look at image {escape}",
+                f"describe video {elsewhere} :: what happens?",
+                f"watch video {elsewhere}",
+                f"ocr {elsewhere}",
+                f"ocr image {elsewhere}",
+                f'transcribe "{elsewhere}"',
+            ):
+                with self.subTest(command):
+                    result, _ran = self.say(PERSONAL, command)
+                    self.assertEqual(result.data.get("refused"), "path", result.message)
+                    self.assertEqual(self.everyday.approvals, [])
+            result, _ran = self.say(PERSONAL, f"describe image {attached}")
+            self.assertNotEqual(result.data.get("refused"), "path", result.message)
+        result, _ran = self.say(PERSONAL, f"ocr {elsewhere}")
+        self.assertNotEqual(result.data.get("refused"), "path", "on the laptop, the owner's own files")
+
     def test_a_risky_action_is_refused_without_an_approval_card(self) -> None:
         self.assertEqual(self.say(PERSONAL, "run command dir")[0].data.get("refused"), "run command")
         self.assertEqual(self.everyday.approvals, [], "a personal account was offered the approval card")

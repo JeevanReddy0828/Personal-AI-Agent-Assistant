@@ -25,12 +25,15 @@ and of every step of one, so that work now stops at its next step as Stop would 
 from __future__ import annotations
 
 import os
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 
 from laptop_agent.accounts import Principal
 from laptop_agent.cancellation import OperationCancelled
+from laptop_agent.failures import record_failure
 
 _current: ContextVar[Principal | None] = ContextVar("principal", default=None)
 _still_signed_in: ContextVar[Callable[[], bool] | None] = ContextVar("still_signed_in", default=None)
@@ -72,6 +75,40 @@ def hosted() -> bool:
     reads as "not hosted", which is the old loopback-only behaviour and the stricter bind
     rule, never a looser one."""
     return os.environ.get("LAPTOP_AGENT_HOSTED", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+# Where the web app saves an attached file, each in a folder of its own with a random name.
+UPLOAD_DIR = Path(tempfile.gettempdir()) / "laptop_agent_uploads"
+# The forms that send one named file to a hosted model (`EVERYDAY_PREFIX`).
+_FILE_FORMS = (
+    "describe image ",
+    "look at image ",
+    "describe video ",
+    "watch video ",
+    "ocr image ",
+    "ocr ",
+    "transcribe ",
+)
+
+
+def refused_path(lowered: str, command: str) -> str | None:
+    """Hosted, a personal account may send only a file it attached, never a path on the server.
+
+    Each upload sits in a folder with a random name that only the uploader is told, so a path
+    under `UPLOAD_DIR` is one this account attached or was shown. Resolved first, so `..` and
+    links cannot step out of it."""
+    if not (hosted() and is_personal()):
+        return None
+    form = next((form for form in _FILE_FORMS if lowered.startswith(form)), None)
+    if form is None:
+        return None
+    target = command[len(form) :].partition("::")[0].strip().strip("'\"")
+    try:
+        if Path(target).expanduser().resolve().is_relative_to(UPLOAD_DIR.resolve()):
+            return None
+    except (OSError, RuntimeError, ValueError) as error:
+        record_failure("access.refused_path", error)
+    return "On a hosted copy, attach the file first: only a file you attached can be sent."
 
 
 def developer_only() -> str:
