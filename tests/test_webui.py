@@ -46,6 +46,12 @@ class ComposeCommandTests(unittest.TestCase):
         self.assertEqual(_compose_command("", ["/tmp/dl back.jpeg"]), "describe image /tmp/dl back.jpeg")
         self.assertEqual(_compose_command("", ["/tmp/shot.PNG"]), "describe image /tmp/shot.PNG")
 
+    def test_a_personal_accounts_bare_clip_goes_to_the_video_model(self) -> None:
+        # `process file` is a developer's, so a personal account's clip would only be refused.
+        self.assertEqual(_compose_command("", ["/tmp/a.mp4"], personal=True), "describe video /tmp/a.mp4")
+        self.assertEqual(_compose_command("", ["/tmp/a.jpg"], personal=True), "describe image /tmp/a.jpg")
+        self.assertEqual(_compose_command("", ["/tmp/a.mp4"]), "process file /tmp/a.mp4")
+
     def test_bare_mixed_upload_routes_each_by_type(self) -> None:
         result = _compose_command("", ["/tmp/pic.jpg", "/tmp/data.csv"])
         self.assertEqual(result, "multi describe image /tmp/pic.jpg ;; process file /tmp/data.csv")

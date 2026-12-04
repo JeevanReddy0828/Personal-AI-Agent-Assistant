@@ -79,6 +79,9 @@ def hosted() -> bool:
 
 # Where the web app saves an attached file, each in a folder of its own with a random name.
 UPLOAD_DIR = Path(tempfile.gettempdir()) / "laptop_agent_uploads"
+# Beside each upload, the id of the account that attached it. A typed name loses its leading
+# dots, so no upload can be called this.
+UPLOAD_OWNER = ".owner"
 # The forms that send one named file to a hosted model (`EVERYDAY_PREFIX`).
 _FILE_FORMS = (
     "describe image ",
@@ -91,12 +94,21 @@ _FILE_FORMS = (
 )
 
 
-def refused_path(lowered: str, command: str) -> str | None:
-    """Hosted, a personal account may send only a file it attached, never a path on the server.
+def _attached_by_me(target: Path, root: Path) -> bool:
+    """Whether `target` is in an upload folder whose owner file names the current account."""
+    principal = _current.get()
+    if principal is None or not target.is_relative_to(root) or target == root:
+        return False
+    owner = root / target.relative_to(root).parts[0] / UPLOAD_OWNER
+    try:
+        return owner.read_text(encoding="utf-8").strip() == principal.account_id
+    except FileNotFoundError:
+        return False
 
-    Each upload sits in a folder with a random name that only the uploader is told, so a path
-    under `UPLOAD_DIR` is one this account attached or was shown. Resolved first, so `..` and
-    links cannot step out of it."""
+
+def refused_path(lowered: str, command: str) -> str | None:
+    """Hosted, a personal account may send only a file it attached, never a path on the server
+    nor another account's upload. Resolved first, so `..` and links cannot step out of it."""
     if not (hosted() and is_personal()):
         return None
     form = next((form for form in _FILE_FORMS if lowered.startswith(form)), None)
@@ -104,7 +116,7 @@ def refused_path(lowered: str, command: str) -> str | None:
         return None
     target = command[len(form) :].partition("::")[0].strip().strip("'\"")
     try:
-        if Path(target).expanduser().resolve().is_relative_to(UPLOAD_DIR.resolve()):
+        if _attached_by_me(Path(target).expanduser().resolve(), UPLOAD_DIR.resolve()):
             return None
     except (OSError, RuntimeError, ValueError) as error:
         record_failure("access.refused_path", error)

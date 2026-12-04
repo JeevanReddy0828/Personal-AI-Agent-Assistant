@@ -96,8 +96,12 @@ class AccountsInTheBrowser(unittest.TestCase):
         loads: list[str] = []
         page.on("load", lambda: loads.append(page.url))
         self.assertEqual(page.inner_text("#empty h1"), "How can I help, Family?")
-        for selector in ("#attachBtn", "#agentBtn", ".scard[title=Summarize]"):
+        for selector in ("#agentBtn", ".scard[title=Summarize]"):
             self.assertFalse(self.on_screen(page, selector), f"{selector} is offered to a personal account")
+        # A picture or a clip only, sent after an everyday card (the owner's decision, 12-04).
+        self.assertTrue(self.on_screen(page, "#attachBtn"))
+        self.assertEqual(page.get_attribute("#file", "accept"), "image/*,video/*")
+        self.assertFalse(page.evaluate("document.getElementById('file').multiple"))
         self.assertTrue(self.on_screen(page, ".scard[title=Research]"))
         page.click("#healthPill")
         page.wait_for_timeout(400)
@@ -229,11 +233,12 @@ class AccountsInTheBrowser(unittest.TestCase):
         self.assertEqual(page.inner_text("#empty h1"), "How can I help, Jeevan?")
         for selector in ("#attachBtn", "#agentBtn", ".scard[title=Summarize]"):
             self.assertTrue(self.on_screen(page, selector), f"{selector} is missing for a developer")
+        self.assertFalse(page.get_attribute("#file", "accept"))
         self.assertNotIn("developer account", self.ask(page, "latency"))
 
     def test_a_personal_account_on_a_phone_keeps_a_working_composer(self):
         page = self.open_as("personal", 390, 844)
-        self.assertFalse(self.on_screen(page, "#attachBtn"))
+        self.assertTrue(self.on_screen(page, "#attachBtn"))
         self.assertTrue(self.on_screen(page, "#ta"))
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= 390"))
 

@@ -1053,7 +1053,8 @@
   async function uploadFile(file){
     const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.onerror=()=>r('');fr.readAsDataURL(file);});
     const res=await fetch('/api/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:file.name,data})});
-    const d=await res.json(); if(d.ok){attachments.push(d);renderChips();}else{hint.textContent=d.message||'Upload failed';}
+    // One file at a time for a personal account: several run as `multi`, which is a developer's.
+    const d=await res.json(); if(d.ok){if(document.body.dataset.role==='personal')attachments=[];attachments.push(d);renderChips();}else{hint.textContent=d.message||'Upload failed';}
   }
   function renderChips(){chips.innerHTML='';attachments.forEach((a,i)=>{const c=document.createElement('div');c.className='chip';c.innerHTML='<span class="ic">&#128196;</span>'+esc(a.name)+' <button class="rm" aria-label="Remove attachment">&times;</button>';c.querySelector('.rm').onclick=()=>{attachments.splice(i,1);renderChips();};chips.appendChild(c);});}
   attachBtn.onclick=()=>fileIn.click();
@@ -1502,6 +1503,8 @@
       seenId=d.user?d.user.id:(d.accounts?null:'');
       if(seenId!==null)loadChats(seenId,!!(d.user&&d.user.role==='dev'));
       if(d.user){box.hidden=false;who.textContent='Signed in as '+d.user.username;document.body.dataset.role=d.user.role;
+        // A personal account may attach only a picture or a clip; the server refuses anything else.
+        fileIn.accept=d.user.role==='dev'?'':'image/*,video/*';fileIn.multiple=d.user.role==='dev';attachBtn.title=d.user.role==='dev'?'Attach a file':'Attach a picture or a video';
         // Accounts are managed on this computer only, and only by a developer: the server says so too.
         const admin=d.user.role==='dev'&&d.local;manage.hidden=panel.hidden=!admin;
         const hi=document.querySelector('#empty h1');if(hi)hi.textContent='How can I help, '+d.user.username.charAt(0).toUpperCase()+d.user.username.slice(1)+'?';
