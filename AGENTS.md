@@ -95,4 +95,4 @@ the file for the area you are about to edit (map below) before you change it. Ke
   `foreach ($n in 1,2) { gh pr merge $n --merge; if ($LASTEXITCODE -ne 0) { break } }`,
   never a bash `for` loop or `||`.
 - Durable project notes live in his Obsidian vault, root
-  `F:\obsidian\Claude mem-Obsidian main memory\Claude Mem` (this project: `Personal AI Agent\`).
+  `F:\Obsidian Vaults\Claude Mem` (this project: `Personal AI Agent\`).

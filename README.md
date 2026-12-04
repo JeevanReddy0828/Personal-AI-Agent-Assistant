@@ -847,7 +847,7 @@ Everything is optional — **System status → Setup** says which of these a cap
 | **Texts (SMS)** | `SURGE_API_KEY`, `SURGE_ACCOUNT_ID` | Surge, through the optional `surge` extra: `sms <number> :: <text>`, `sms code <number>`, `sms verify <code>`. Every send asks first; codes need only the key. |
 | **Google sign-in** | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | A Desktop OAuth client. `GOOGLE_REDIRECT_URI` belongs to the older email OAuth only. |
 | **Memory** | `OBSIDIAN_VAULT` | The vault root (where `.obsidian` lives). |
-| **Job search** | `JOBRIGHT_EMAIL`, `JOBRIGHT_PASSWORD`, `JOBRIGHT_MAX_YEARS`, `JOBRIGHT_MIN_MATCH`, `BROWSER_USER_DATA_DIR` | Jobright login (session-cached) and lead filtering. |
+| **Job search** | `JOBRIGHT_EMAIL`, `JOBRIGHT_PASSWORD`, `JOBRIGHT_MAX_YEARS`, `JOBRIGHT_MIN_MATCH` | Jobright login (session-cached) and lead filtering. |
 | **Server** | `LAPTOP_AGENT_HOST`, `LAPTOP_AGENT_PORT` (8770), `LAPTOP_AGENT_LAN_PASSCODE`, `LAPTOP_AGENT_DATA_DIR` | Loopback by default; a non-loopback bind needs a passcode. |
 | **Tier choice** | `LAYA_URL`, `LAYA_API_KEY`, `LAYA_DEADLINE_MS`, `LAYA_TIER_CONTEXT` | Optional local difficulty scorer; loopback http(s) only. Unset keeps the built-in rule. |
 | **Model trust** | `LAPTOP_AGENT_UNTRUSTED_MODELS` | Any of `fast`, `smart`, `ultra`, `fallback`. Unset: only the backup is untrusted; empty trusts every tier. |
