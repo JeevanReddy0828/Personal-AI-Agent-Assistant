@@ -98,7 +98,9 @@ task runner). Four checks, because each covers a path the others miss:
   named picture, clip or recording to a hosted model (`describe image`, `describe video`,
   `ocr`, `transcribe`; the owner's decision, 2026-12-03). For those a personal account is
   asked even when a local engine (Tesseract, Vosk, Whisper) would read the file, since it
-  reads nothing on the laptop without a card; `describe image` refuses a file that is not a
+  reads nothing on the laptop without a card. A file it attached itself (its own `.owner`,
+  `access.is_own_upload`) is the exception: a local engine reads that with no card, and only
+  a hosted engine asks (2026-12-04). `describe image` refuses a file that is not a
   picture before any card. `extract text`, `index file` and `process file` stay a developer's.
   On a hosted copy (`LAPTOP_AGENT_HOSTED`) these forms take only a file this account
   attached (`access.refused_path`, in `_account_limits`): a path there names someone else's
