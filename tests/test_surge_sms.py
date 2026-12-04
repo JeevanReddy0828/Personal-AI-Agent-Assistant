@@ -15,11 +15,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import test_orchestrator
+
 from laptop_agent.safety import ApprovalDenied, ApprovalGate, RiskLevel
 from laptop_agent.tools import surge_sms
 from laptop_agent.tools.surge_sms import MAX_TEXT, SurgeSMSTool, phone_number
-
-import test_orchestrator
 
 
 class _Messages:
@@ -119,7 +119,7 @@ class SurgeSMSToolTests(unittest.TestCase):
 
     def test_a_missing_key_asks_for_it_before_any_card(self) -> None:
         with patch.dict(os.environ, {"SURGE_API_KEY": ""}):
-            tool = SurgeSMSTool(self.gate)      # the real factory reads the environment
+            tool = SurgeSMSTool(self.gate)  # the real factory reads the environment
             result = tool.send("+18015551234", "hi")
         self.assertFalse(result.ok)
         self.assertIn("SURGE_API_KEY", result.message)

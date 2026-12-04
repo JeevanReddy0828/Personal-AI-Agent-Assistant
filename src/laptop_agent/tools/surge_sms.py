@@ -13,6 +13,7 @@ from `SURGE_API_KEY`; a text also names the account it is sent from (`SURGE_ACCO
 while a code is sent from Surge's own numbers and needs no account. Nothing is sent until
 the approval gate says yes, and a denied card sends nothing.
 """
+
 from __future__ import annotations
 
 import os
@@ -46,11 +47,9 @@ def surge_client() -> Any:
     """
     key = (os.environ.get(API_KEY_ENV) or "").strip()
     if not key:
-        raise SurgeNotConfigured(
-            f"Set {API_KEY_ENV} to a Surge API key first (Surge dashboard > API Keys)."
-        )
+        raise SurgeNotConfigured(f"Set {API_KEY_ENV} to a Surge API key first (Surge dashboard > API Keys).")
     try:
-        from surge import Surge      # optional extra: surge-sdk
+        from surge import Surge  # optional extra: surge-sdk
     except ImportError as exc:
         raise SurgeNotConfigured(f"The Surge SDK is not installed: {INSTALL_HINT}.") from exc
     return Surge(api_key=key)
@@ -59,9 +58,7 @@ def surge_client() -> Any:
 def _account_id() -> str:
     account = (os.environ.get(ACCOUNT_ID_ENV) or "").strip()
     if not account:
-        raise SurgeNotConfigured(
-            f"Set {ACCOUNT_ID_ENV} to the account ID shown at the top of the Surge dashboard."
-        )
+        raise SurgeNotConfigured(f"Set {ACCOUNT_ID_ENV} to the account ID shown at the top of the Surge dashboard.")
     return account
 
 
@@ -101,24 +98,28 @@ class SurgeSMSTool:
         client, refused = self._ready()
         if refused is not None:
             return refused
-        self._gate.require(ApprovalRequest(
-            action=f"Send a text to {number} through Surge",
-            risk=RiskLevel.HIGH,
-            reason="The message leaves this laptop to a phone through Surge.",
-            preview=body,
-        ))
+        self._gate.require(
+            ApprovalRequest(
+                action=f"Send a text to {number} through Surge",
+                risk=RiskLevel.HIGH,
+                reason="The message leaves this laptop to a phone through Surge.",
+                preview=body,
+            )
+        )
         try:
             message = client.messages.create(account_id=_account_id(), to=number, body=body)
         except SurgeNotConfigured as exc:
             return ToolResult.failure(str(exc))
-        except Exception as exc:                      # network, auth, opted out, demo limit
+        except Exception as exc:  # network, auth, opted out, demo limit
             record_failure("surge_sms.send", exc, to=number)
             return ToolResult.failure(f"Surge couldn't send that text: {_detail(exc)}")
         message_id = str(getattr(message, "id", "") or "")
         status = str(getattr(message, "status", "") or "")
         return ToolResult.success(
             f"Sent a text to {number} through Surge" + (f" ({message_id})" if message_id else "") + ".",
-            message_id=message_id, status=status, to=number,
+            message_id=message_id,
+            status=status,
+            to=number,
         )
 
     def start_verification(self, to: str) -> ToolResult:
@@ -126,20 +127,21 @@ class SurgeSMSTool:
         number = phone_number(to)
         if not number:
             return ToolResult.failure(
-                "Surge needs the number in E.164 form, starting with + and the country code: "
-                "sms code +18015551234."
+                "Surge needs the number in E.164 form, starting with + and the country code: sms code +18015551234."
             )
         client, refused = self._ready()
         if refused is not None:
             return refused
-        self._gate.require(ApprovalRequest(
-            action=f"Send a login code to {number} through Surge",
-            risk=RiskLevel.HIGH,
-            reason="Surge sends a one-time code to that phone; it leaves this laptop.",
-        ))
+        self._gate.require(
+            ApprovalRequest(
+                action=f"Send a login code to {number} through Surge",
+                risk=RiskLevel.HIGH,
+                reason="Surge sends a one-time code to that phone; it leaves this laptop.",
+            )
+        )
         try:
             verification = client.verifications.create(phone_number=number)
-        except Exception as exc:                      # network, auth, rate limited, opted out
+        except Exception as exc:  # network, auth, rate limited, opted out
             record_failure("surge_sms.start_verification", exc, to=number)
             return ToolResult.failure(f"Surge couldn't send a code to {number}: {_detail(exc)}")
         verification_id = str(getattr(verification, "id", "") or "")
@@ -147,7 +149,8 @@ class SurgeSMSTool:
             self._pending[number] = verification_id
         return ToolResult.success(
             f"Sent a six-digit code to {number}. Read it back with `sms verify <code>`.",
-            verification_id=verification_id, to=number,
+            verification_id=verification_id,
+            to=number,
             status=str(getattr(verification, "status", "") or ""),
         )
 
@@ -164,20 +167,20 @@ class SurgeSMSTool:
         else:
             verification_id = ""
         if not verification_id:
-            return ToolResult.failure(
-                "I don't have a code waiting. Ask for one first: sms code +18015551234."
-            )
+            return ToolResult.failure("I don't have a code waiting. Ask for one first: sms code +18015551234.")
         client, refused = self._ready()
         if refused is not None:
             return refused
-        self._gate.require(ApprovalRequest(
-            action=f"Check the Surge code for {number}",
-            risk=RiskLevel.MEDIUM,
-            reason="Checks one code with Surge; nothing is sent.",
-        ))
+        self._gate.require(
+            ApprovalRequest(
+                action=f"Check the Surge code for {number}",
+                risk=RiskLevel.MEDIUM,
+                reason="Checks one code with Surge; nothing is sent.",
+            )
+        )
         try:
             check = client.verifications.check(verification_id, code=code)
-        except Exception as exc:                      # network, auth, a 409/422 from Surge
+        except Exception as exc:  # network, auth, a 409/422 from Surge
             record_failure("surge_sms.check_verification", exc, to=number)
             return ToolResult.failure(f"Surge couldn't check that code: {_detail(exc)}")
         result = str(getattr(check, "result", "") or "")

@@ -59,9 +59,9 @@ from laptop_agent.tools.imagegen import ImageTool
 from laptop_agent.tools.learn import LearnTool
 from laptop_agent.tools.mcp import McpTool
 from laptop_agent.tools.messaging import MessagingTool
-from laptop_agent.tools.surge_sms import SurgeSMSTool
 from laptop_agent.tools.news import NewsTool
 from laptop_agent.tools.plugins import PluginTool
+from laptop_agent.tools.surge_sms import SurgeSMSTool
 from laptop_agent.tools.translate import TranslateTool
 from laptop_agent.tools.travel import TravelTool
 from laptop_agent.tools.watch import Watches

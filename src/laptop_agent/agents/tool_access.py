@@ -72,7 +72,7 @@ class ToolAccess:
         Not an instant route on purpose: a spoken "text john saying ..." stays chat, and an
         SMS only ever goes to a number the user typed with the command.
         """
-        rest = command[len("sms"):].strip()
+        rest = command[len("sms") :].strip()
         wanted = re.match(r"code\s+(.+)$", rest, re.IGNORECASE | re.DOTALL)
         if wanted:
             return self._sms().start_verification(wanted.group(1).strip())
