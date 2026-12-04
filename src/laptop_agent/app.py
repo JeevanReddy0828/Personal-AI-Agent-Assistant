@@ -14,6 +14,7 @@ from laptop_agent.failures import record_failure
 from laptop_agent.jobs import JobTracker
 from laptop_agent.knowledge import KnowledgeBase
 from laptop_agent.memory import MemoryStore
+from laptop_agent.model_pool import POOL_RETRY_STATUSES, Member, ModelPool, QuotaLedger
 from laptop_agent.planner import HeuristicPlannerProvider, OpenAICompatiblePlannerProvider, Planner
 from laptop_agent.reasoning import AgentRunTracker
 from laptop_agent.reminders import ReminderStore
@@ -240,10 +241,40 @@ def _build_tier_decider(config: AppConfig) -> TierDecider | None:
     )
 
 
+def _build_backup_pool(config: AppConfig) -> ModelPool | None:
+    """The providers LAPTOP_AGENT_BACKUP_POOL names, in order. One without a key, model or base
+    URL is left out and recorded, never a crash; None when none is complete."""
+    members: list[Member] = []
+    for entry in getattr(config, "backup_pool", ()):
+        missing = [
+            label
+            for label, value in (("API_KEY", entry.api_key), ("MODEL", entry.model), ("BASE_URL", entry.base_url))
+            if not value
+        ]
+        if missing:
+            prefix = entry.name.upper()
+            record_failure(
+                "llm/pool",
+                f"{entry.name} left out of the backup pool: set " + ", ".join(f"{prefix}_{label}" for label in missing),
+            )
+            continue
+        provider = OpenAICompatiblePlannerProvider(
+            entry.api_key, entry.model, entry.base_url, timeout=90, retry_statuses=POOL_RETRY_STATUSES
+        )
+        members.append(Member(entry.name, provider, entry.daily_requests))
+    if not members:
+        return None
+    return ModelPool(members, QuotaLedger(config.data_dir / "model_pool.json"))
+
+
 def _build_openrouter_planner(config: AppConfig) -> Planner | None:
     # Cross-provider fallback (OpenRouter, OpenAI-compatible). Independent of the
     # primary provider so it can answer even when NVIDIA's tiers are all congested.
-    # Opt-in via OPENROUTER_API_KEY; needs a model (defaulted in config).
+    # Opt-in via OPENROUTER_API_KEY; needs a model (defaulted in config). With
+    # LAPTOP_AGENT_BACKUP_POOL set it is a pool of free providers instead.
+    pool = _build_backup_pool(config)
+    if pool is not None:
+        return Planner(pool)
     if not config.openrouter_api_key or not config.openrouter_model:
         return None
     return Planner(

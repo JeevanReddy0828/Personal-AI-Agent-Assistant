@@ -19,7 +19,7 @@ from laptop_agent.tools.clock import prompt_stamp
 
 # Transient statuses the free hosted endpoints actually return. A 400/401/404 is the
 # request being wrong, so retrying it only makes the user wait twice for the same answer.
-_RETRY_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
+_RETRY_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
 _HTTP_ATTEMPTS = 3
 _RETRY_DELAY = 0.8
 # Measured: an 8MB clip answered in 34s, so a video call gets longer than a chat turn.
@@ -261,6 +261,7 @@ class OpenAICompatiblePlannerProvider:
         reasoning_budget: int = 16384,
         top_p: float = 0.95,
         max_output_tokens: int | None = None,
+        retry_statuses: frozenset[int] | None = None,
     ) -> None:
         self.api_key = api_key
         self.model = model
@@ -286,6 +287,10 @@ class OpenAICompatiblePlannerProvider:
         self.max_output_tokens = max_output_tokens
         self._stream_tokens = max_output_tokens or 2048
         self._answer_tokens = min(4096, max_output_tokens) if max_output_tokens else 900
+        # The statuses `_http_transport` tries again. A backup pool member leaves out 429: a free
+        # daily allowance that has run out does not come back in a second, every retry is counted
+        # against it by the provider, and the next member should be asked instead.
+        self.retry_statuses = _RETRY_STATUS if retry_statuses is None else retry_statuses
         self._transport = transport or self._http_transport
         # An injected transport takes the payload alone (tests pass `lambda payload: ...`),
         # so a per-call deadline can only be applied to the one we own.
@@ -710,7 +715,7 @@ class OpenAICompatiblePlannerProvider:
                     attempt=attempt + 1,
                     detail=detail,
                 )
-                if exc.code not in _RETRY_STATUS or attempt == _HTTP_ATTEMPTS - 1:
+                if exc.code not in self.retry_statuses or attempt == _HTTP_ATTEMPTS - 1:
                     raise
             except (TimeoutError, urllib.error.URLError) as exc:
                 last = exc

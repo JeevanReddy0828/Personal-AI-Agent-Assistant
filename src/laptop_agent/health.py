@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from laptop_agent.model_pool import ModelPool
 from laptop_agent.planner.openai_compatible import _PERMANENT_ADVICE
 from laptop_agent.storage import storage_warnings
 from laptop_agent.tools.websearch import _API_BACKENDS
@@ -49,6 +50,7 @@ def system_health(orchestrator: Any, llm_reachable: bool | None, config: Any) ->
         status.snapshot() if status is not None else {"tiers": {}, "degraded": False, "broken": [], "reasons": {}}
     )
     tier_decider = getattr(orchestrator, "tier_decider", None)
+    backup = getattr(getattr(orchestrator, "fallback_planner", None), "provider", None)
 
     return {
         "overall": overall,
@@ -65,6 +67,9 @@ def system_health(orchestrator: Any, llm_reachable: bool | None, config: Any) ->
             # back - see ERRORS.md, twice.
             "broken_tiers": tier_status.get("broken", []),
             "tier_reasons": tier_status.get("reasons", {}),
+            # Each backup provider's state and today's count, so a used-up free allowance is
+            # told apart from a busy one. Names and numbers only.
+            "backup_pool": backup.snapshot() if isinstance(backup, ModelPool) else [],
         },
         # Health is served without a chat token, so expose connection state only;
         # model identifiers and local vault paths belong in local configuration.
@@ -490,13 +495,12 @@ def setup_report(
             "On: devices on this network can reach it." if lan_mode else "This computer only.",
         )
     )
-    backup = bool(getattr(config, "openrouter_api_key", None))
-    rows.append(
-        _row(
-            "backup",
-            "Backup model",
-            "ready" if backup else "off",
-            "Answers when the main models are busy." if backup else "No backup provider.",
-        )
-    )
+    pool = getattr(getattr(orchestrator, "fallback_planner", None), "provider", None)
+    backup = isinstance(pool, ModelPool) or bool(getattr(config, "openrouter_api_key", None))
+    if isinstance(pool, ModelPool):
+        names = ", ".join(member.name for member in pool.members)
+        detail = f"Answers when the main models are busy, from free providers in turn: {names}."
+    else:
+        detail = "Answers when the main models are busy." if backup else "No backup provider."
+    rows.append(_row("backup", "Backup model", "ready" if backup else "off", detail))
     return rows

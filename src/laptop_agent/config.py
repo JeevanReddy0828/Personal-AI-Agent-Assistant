@@ -1,12 +1,37 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from laptop_agent.embeddings import DEFAULT_MODEL as DEFAULT_EMBED_MODEL
 from laptop_agent.tools.imagegen import BASE_URL as IMAGE_BASE_URL
 from laptop_agent.tools.imagegen import DEFAULT_MODEL as DEFAULT_IMAGE_MODEL
+
+# Free providers the backup may draw on, by name, when LAPTOP_AGENT_BACKUP_POOL lists them:
+# (base URL, default model, published free requests per UTC day). Cloudflare meters compute
+# ("Neurons", 10,000 a day free), not requests; 70 is that allowance at about 3,000 tokens in
+# and 500 out per call. "{account}" is CLOUDFLARE_ACCOUNT_ID.
+KNOWN_POOL_PROVIDERS: dict[str, tuple[str, str, int]] = {
+    "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b", 1000),
+    "cloudflare": ("https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1", "@cf/openai/gpt-oss-120b", 70),
+}
+# OpenRouter's free models allow 50 requests a day, or 1,000 once $10 of credit was ever bought.
+OPENROUTER_FREE_DAILY_REQUESTS = 50
+_POOL_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+@dataclass(frozen=True)
+class PoolMemberConfig:
+    """One provider in the backup pool. A blank key, model or base URL leaves it out (app.py
+    records why); `daily_requests` None means no daily cap is counted."""
+
+    name: str
+    api_key: str | None
+    model: str | None
+    base_url: str | None
+    daily_requests: int | None
 
 
 @dataclass(frozen=True)
@@ -56,6 +81,9 @@ class AppConfig:
     openrouter_api_key: str | None = None
     openrouter_model: str | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    # LAPTOP_AGENT_BACKUP_POOL: the backup becomes a pool of free providers tried in order, each
+    # with its own daily allowance (model_pool.py). Empty keeps the single OpenRouter backup.
+    backup_pool: tuple[PoolMemberConfig, ...] = ()
     # Optional Jobright.ai credentials for the daily lead pull. Prefer a saved browser
     # session (stored under data_dir); these are the fallback when no session exists.
     jobright_email: str | None = None
@@ -117,6 +145,62 @@ def _env_float(name: str, default: float) -> float:
         return float(os.environ.get(name, default))
     except (TypeError, ValueError):
         return default
+
+
+def _env_text(name: str) -> str | None:
+    return os.environ.get(name, "").strip() or None
+
+
+def _daily_requests(name: str, default: int | None) -> int | None:
+    """A member's daily allowance: the variable when it is a whole number, 0 or less meaning no
+    cap is counted, else the published default."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else None
+
+
+def _backup_pool() -> tuple[PoolMemberConfig, ...]:
+    """The providers named in LAPTOP_AGENT_BACKUP_POOL, in order, each read from its own
+    `<NAME>_API_KEY`, `<NAME>_MODEL`, `<NAME>_BASE_URL` and `<NAME>_DAILY_REQUESTS`. OpenRouter
+    keeps its existing variables. A name that is not a plain word, or repeats, is dropped."""
+    members: list[PoolMemberConfig] = []
+    seen: set[str] = set()
+    for raw in os.environ.get("LAPTOP_AGENT_BACKUP_POOL", "").split(","):
+        name = raw.strip().lower()
+        if not _POOL_NAME.match(name) or name in seen:
+            continue
+        seen.add(name)
+        prefix = name.upper()
+        if name == "openrouter":
+            members.append(
+                PoolMemberConfig(
+                    name,
+                    _env_text("OPENROUTER_API_KEY"),
+                    _env_text("OPENROUTER_MODEL") or "openai/gpt-oss-120b:free",
+                    _env_text("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1",
+                    _daily_requests("OPENROUTER_DAILY_REQUESTS", OPENROUTER_FREE_DAILY_REQUESTS),
+                )
+            )
+            continue
+        base_url, model, daily = KNOWN_POOL_PROVIDERS.get(name, (None, None, None))
+        if base_url and "{account}" in base_url:
+            account = _env_text(f"{prefix}_ACCOUNT_ID")
+            base_url = base_url.format(account=account) if account else None
+        members.append(
+            PoolMemberConfig(
+                name,
+                _env_text(f"{prefix}_API_KEY"),
+                _env_text(f"{prefix}_MODEL") or model,
+                _env_text(f"{prefix}_BASE_URL") or base_url,
+                _daily_requests(f"{prefix}_DAILY_REQUESTS", daily),
+            )
+        )
+    return tuple(members)
 
 
 def load_config() -> AppConfig:
@@ -201,6 +285,7 @@ def load_config() -> AppConfig:
         # A capable, clean-output free model by default; override with OPENROUTER_MODEL.
         openrouter_model=os.environ.get("OPENROUTER_MODEL", "openai/gpt-oss-120b:free"),
         openrouter_base_url=os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+        backup_pool=_backup_pool(),
         jobright_email=os.environ.get("JOBRIGHT_EMAIL"),
         jobright_password=os.environ.get("JOBRIGHT_PASSWORD"),
         jobright_max_years=_env_int("JOBRIGHT_MAX_YEARS", 4),
