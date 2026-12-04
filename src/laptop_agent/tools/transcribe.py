@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import math
 import os
+import re
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -189,24 +190,18 @@ class TranscribeTool:
         )
 
 
-# nemotron-parse reads a page rather than a line of characters: it returns typed,
-# positioned regions, so a heading stays a heading. Measured on a 453KB screenshot:
-# 2.6s, 54 regions, types Page-header/Title/Section-header/Text/Table/Picture/Caption.
-_PARSE_MODEL = "nvidia/nemotron-parse"
+# Nemotron Parse reads a page rather than a line of characters: it returns typed,
+# positioned regions, so a heading stays a heading. `nvidia/nemotron-parse` reached its end
+# of life on 2026-11-16 (HTTP 410); its successor answers on its own multipart endpoint
+# rather than chat completions. Measured 2026-12-04: a three-line PNG page, 1.0s.
+_PARSE_MODEL = "nvidia/nemotron-3.5-parse"
+_PARSE_URL = f"https://ai.api.nvidia.com/v1/retrieval/{_PARSE_MODEL}/parse"
 _PARSE_PROVIDER = "NVIDIA's hosted document reader"
-# Base64 inflates by 4/3 and the endpoint rejects very large bodies; a page scan is
-# comfortably under this.
+# A rendered page is far under this; anything bigger is not one page.
 _PARSE_MAX_BYTES = 6_000_000
-_PARSE_MIME = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".bmp": "image/bmp",
-    ".webp": "image/webp",
-    ".tif": "image/tiff",
-    ".tiff": "image/tiff",
-}
+# The endpoint takes a PNG or JPEG page and nothing else: a WebP was refused (HTTP 422,
+# measured 2026-12-04), so another format goes to the local engine without being sent.
+_PARSE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 # How a region type becomes Markdown. Anything unlisted is emitted as a plain line.
 _PARSE_PREFIX = {"Title": "# ", "Section-header": "## ", "List-item": "- "}
 # Furniture that repeats on every page and adds nothing to the extracted text.
@@ -216,10 +211,24 @@ _PARSE_PREFIX = {"Title": "# ", "Section-header": "## ", "List-item": "- "}
 # pattern..." - fabricated from a paper it was trained on. A caption without its
 # figure adds nothing here even when it is real.
 _PARSE_SKIP = {"Page-header", "Page-footer", "Picture", "Caption"}
+# One region: `<x_0.05><y_0.09>text<x_0.37><y_0.19><class_Title>`, regions apart by a blank line.
+_PARSE_REGION = re.compile(r"<x_[\d.]+><y_[\d.]+>(.*?)<x_[\d.]+><y_[\d.]+><class_([\w-]+)>", re.DOTALL)
+_PARSE_TOKEN = re.compile(r"<(?:x|y)_[\d.]+>|<class_[\w-]+>")
+_PARSE_HTTP = {
+    401: "refused the API key (HTTP 401); check OPENAI_API_KEY",
+    403: "refused the API key (HTTP 403); check OPENAI_API_KEY",
+    404: "no longer has this model (HTTP 404)",
+    410: "no longer has this model (HTTP 410)",
+    429: "is rate-limiting this key (HTTP 429); try again in a minute",
+}
 
 
 def _parse_available() -> bool:
     return bool(_riva_key())
+
+
+def _parse_accepts(target: Path) -> bool:
+    return target.suffix.lower() in _PARSE_MIME
 
 
 def _nemotron_parse_ocr_backend(target: Path) -> str:
@@ -229,109 +238,145 @@ def _nemotron_parse_ocr_backend(target: Path) -> str:
     extracted document readable afterwards. It needs the network, so the caller falls
     back to the local engine - losing the network should cost quality, not the feature.
     """
-    import base64
     import json
-    import urllib.error
     import urllib.request
+    import uuid
 
     key = _riva_key()
     if not key:
         raise MissingDependencyError("Hosted OCR needs an NVIDIA API key (OPENAI_API_KEY in .env).")
+    if not _parse_accepts(target):
+        raise MissingDependencyError(f"Hosted OCR reads PNG or JPEG pages, not {target.suffix or 'this file'}.")
     raw = target.read_bytes()
     if len(raw) > _PARSE_MAX_BYTES:
         raise MissingDependencyError(
             f"{target.name} is {len(raw) // 1_000_000}MB; hosted OCR takes images under "
             f"{_PARSE_MAX_BYTES // 1_000_000}MB."
         )
-    mime = _PARSE_MIME.get(target.suffix.lower(), "image/png")
-    encoded = base64.b64encode(raw).decode("ascii")
-    base = "https://integrate.api.nvidia.com/v1"
-    try:
-        from laptop_agent.config import load_config
-
-        base = (load_config().llm_base_url or base).rstrip("/")
-    except Exception:  # pragma: no cover - config is optional for this tool
-        pass
-    body = {
-        "model": _PARSE_MODEL,
-        # The model takes an image and nothing else: a text part is rejected outright
-        # with "The model does not support text input".
-        "messages": [
-            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}}]}
-        ],
-        "max_tokens": 4000,
-        "stream": False,
-    }
+    boundary = uuid.uuid4().hex
+    options = json.dumps({"decoding": {"max_output_tokens": 4000}}).encode("utf-8")
+    body = b"".join(
+        (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="page{target.suffix.lower()}"\r\n'
+            f"Content-Type: {_PARSE_MIME[target.suffix.lower()]}\r\n\r\n".encode("ascii"),
+            raw,
+            f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="options"\r\n'
+            "Content-Type: application/json\r\n\r\n".encode("ascii"),
+            options,
+            f"\r\n--{boundary}--\r\n".encode("ascii"),
+        )
+    )
     request = urllib.request.Request(
-        base + "/chat/completions",
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        _PARSE_URL,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Accept": "application/json",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+        },
     )
     with urllib.request.urlopen(request, timeout=90) as response:
         payload = json.load(response)
     return _parse_regions_to_markdown(payload)
 
 
+def _parse_table(latex: str) -> str:
+    """A `tabular` block as one line per row, cells apart by a bar."""
+    inner = re.sub(r"\\(?:begin|end)\{tabular\}(?:\{[^}]*\})?", "", latex)
+    rows = [" | ".join(cell.strip() for cell in row.split("&")) for row in inner.split("\\\\")]
+    return NL.join(row for row in rows if row.strip(" |"))
+
+
 def _parse_regions_to_markdown(payload: dict) -> str:
-    """Turn the model's regions into Markdown, top to bottom.
+    """Turn the model's regions into Markdown, in the reading order it gives them.
 
-    The result arrives as a `markdown_bbox` tool call rather than message content -
-    content is null - and each region carries a normalised bbox and a type.
+    The result is one `content` string of regions, each wrapped in its normalised
+    coordinates and closed by its type.
     """
-    import json
-
-    message = (payload.get("choices") or [{}])[0].get("message") or {}
-    calls = message.get("tool_calls") or []
-    if not calls:
-        return str(message.get("content") or "")
-    try:
-        regions = json.loads(calls[0]["function"]["arguments"])
-    except (KeyError, ValueError, TypeError):
-        return ""
-    # The arguments are a list holding one list of regions.
-    if regions and isinstance(regions[0], list):
-        regions = regions[0]
-
-    def position(region: object) -> tuple[float, float]:
-        box = region.get("bbox") or {} if isinstance(region, dict) else {}
-        return (float(box.get("ymin", 0.0) or 0.0), float(box.get("xmin", 0.0) or 0.0))
-
+    content = str(payload.get("content") or "")
     lines: list[str] = []
-    for region in sorted((r for r in regions if isinstance(r, dict)), key=position):
-        kind = str(region.get("type") or "")
+    for chunk in content.split(NL + NL):
+        match = _PARSE_REGION.fullmatch(chunk.strip())
+        if match is None:
+            text = " ".join(_PARSE_TOKEN.sub(" ", chunk).split())
+            if text:
+                lines.append(text)
+            continue
+        text, kind = match.group(1), match.group(2)
         if kind in _PARSE_SKIP:
             continue
-        text = " ".join(str(region.get("text") or "").split())
+        if kind == "Table":
+            text = _parse_table(text)
+        else:
+            text = " ".join(text.split())
+            if kind in _PARSE_PREFIX:
+                text = _PARSE_PREFIX[kind] + text.strip("*").strip()
         if text:
-            lines.append(_PARSE_PREFIX.get(kind, "") + text)
-    return "\n\n".join(lines)
+            lines.append(text)
+    return (NL + NL).join(lines)
+
+
+def _hosted_ocr_reason(error: object) -> str:
+    """Why the hosted reader gave nothing, as a sentence. The HTTP body is not shown: an
+    NVIDIA error can carry account details, and `failures` keeps the whole error."""
+    import urllib.error
+
+    if isinstance(error, urllib.error.HTTPError):
+        what = _PARSE_HTTP.get(error.code)
+        if what is None:
+            what = (
+                f"is unavailable right now (HTTP {error.code})"
+                if error.code >= 500
+                else f"refused the image (HTTP {error.code})"
+            )
+    elif isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError)):
+        what = "could not be reached"
+    elif isinstance(error, MissingDependencyError):
+        return str(error)
+    elif isinstance(error, str):
+        what = error
+    else:
+        what = f"failed ({type(error).__name__})"
+    return f"{_PARSE_PROVIDER} {what}."
 
 
 def _default_ocr_backend(target: Path) -> str:
     """Hosted parsing when a key is present, the local engine otherwise.
 
     Same shape as the speech path: prefer the accurate hosted engine, fall through to
-    local on any failure so an offline laptop still reads its own screenshots.
+    local on any failure so an offline laptop still reads its own screenshots. When both
+    fail, the error names both reasons: a retired hosted model behind a missing Tesseract
+    used to read as "Tesseract OCR binary not found" alone.
     """
     engine = os.environ.get("LAPTOP_AGENT_OCR", "auto").strip().lower()
     if engine == "tesseract":
         return _builtin_ocr_backend(target)
     if engine == "parse":
+        if not _parse_accepts(target):
+            raise MissingDependencyError(f"Hosted OCR reads PNG or JPEG pages, not {target.suffix or 'this file'}.")
         _confirm_upload(target, _PARSE_PROVIDER)
         return _nemotron_parse_ocr_backend(target)
-    if _parse_available():
+    hosted_failure: object = None
+    if _parse_available() and _parse_accepts(target):
         # Outside the try: "no" ends the reading here rather than becoming a fallback.
         _confirm_upload(target, _PARSE_PROVIDER)
         try:
             text = _nemotron_parse_ocr_backend(target)
             if text.strip():
                 return text
+            hosted_failure = "found no text"
             record_failure("ocr/hosted", "empty extraction", file=target.name)
         except Exception as exc:
             # Falling back is right; falling back silently means a persistently broken
             # hosted engine looks exactly like Tesseract being the configured choice.
+            hosted_failure = exc
             record_failure("ocr/hosted", exc, file=target.name)
-    return _builtin_ocr_backend(target)
+    if hosted_failure is None:
+        return _builtin_ocr_backend(target)
+    try:
+        return _builtin_ocr_backend(target)
+    except Exception as exc:
+        raise MissingDependencyError(f"{_hosted_ocr_reason(hosted_failure)} {exc}") from exc
 
 
 def ocr_engine_name() -> str | None:

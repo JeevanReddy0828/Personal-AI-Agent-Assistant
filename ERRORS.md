@@ -427,6 +427,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   (`test_messaging.py`). Developer-only. (10-14)
 
 ### Models and providers
+- **`ocr <image>` answered only "Tesseract OCR binary not found"** with a key set (12-04) → NVIDIA
+  retired `nvidia/nemotron-parse` on 11-16 (HTTP 410), the chooser recorded that and fell back,
+  and the reply carried only the fallback's error → OCR reads with `nvidia/nemotron-3.5-parse`
+  (its own multipart `/parse` endpoint, PNG/JPEG only), and when both engines fail the error
+  names both (`test_when_both_engines_fail_the_reply_names_both_reasons`).
 - **Everyday questions waited for the smart or reasoning model** ("explain how DNS works", "compare
   X and Y", "prove that...") → `_complexity` treated topic words as difficulty, so 81 of 257 requests
   the fast model answered well went up (outcome labels, 2026-11-21) → those cues are gone from
