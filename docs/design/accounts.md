@@ -100,9 +100,10 @@ task runner). Four checks, because each covers a path the others miss:
   asked even when a local engine (Tesseract, Vosk, Whisper) would read the file, since it
   reads nothing on the laptop without a card; `describe image` refuses a file that is not a
   picture before any card. `extract text`, `index file` and `process file` stay a developer's.
-  On a hosted copy (`LAPTOP_AGENT_HOSTED`) these forms take only a file under the uploads
-  folder (`access.refused_path`, in `_account_limits`): a path there names someone else's
-  server, and each upload has a folder with a random name that only its uploader is told.
+  On a hosted copy (`LAPTOP_AGENT_HOSTED`) these forms take only a file this account
+  attached (`access.refused_path`, in `_account_limits`): a path there names someone else's
+  server. `_handle_upload` writes the account's id to `.owner` in each upload's own folder,
+  and a file in a folder without one, or with another account's, is refused.
 - **The orchestrator** checks the command *about to be dispatched* (`_account_limits`),
   inside the branch that dispatches. The first draft checked the top of `_handle` and was
   wrong twice. `_follow_up` rebuilds the command afterwards from history the *client* sends,
@@ -142,7 +143,9 @@ its own name; the server is the enforcement. Known limits: the gate's prompt loc
 approvals across accounts, and a personal account may attach only a picture or a clip
 (`_handle_upload` refuses anything else before writing it), because a bare picture runs
 `describe image` and any other file could only reach a developer's command. The attach
-button is still `.devonly`; a picture reaches it by paste or drop.
+button is offered to a personal account (12-04) for one picture or clip at a time
+(`accept="image/*,video/*"`, not `multiple`, since several run as `multi`); a bare clip runs
+`describe video` for it, as `process file` is a developer's.
 
 **Accounts are managed from this computer** (`GET`/`POST /api/accounts`, the Accounts panel in
 the System status drawer, "Manage accounts" in the settings popover). Developer-only by the

@@ -631,6 +631,7 @@ guard, with the date), and a session entry only when the line cannot carry the l
   (12-03, review) -> the everyday card asked about the file but not whose it was -> on a hosted copy
   those forms take only a file under the uploads folder, resolved first (`access.refused_path`,
   `test_hosted_a_personal_account_sends_only_a_file_it_attached`).
+  Then any upload's path would do (12-04): each upload folder now records its account in `.owner`.
 - **The audit log held a password typed into the sign-in username box, and keys in approval
   previews and agent commands** (11-29) -> `AuditLogger.record` wrote every value as given ->
   `audit.redact` replaces key prefixes, `Bearer`, `password=`/`passcode=` values and long random

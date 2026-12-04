@@ -42,7 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from laptop_agent.access import UPLOAD_DIR, SignedOut, acting_as, developer_only, hosted
+from laptop_agent.access import UPLOAD_DIR, UPLOAD_OWNER, SignedOut, acting_as, developer_only, hosted
 from laptop_agent.accounts import MAX_PASSWORD, Account, AccountError, AccountStore, HashingBusy, Principal
 from laptop_agent.app import build_orchestrator
 from laptop_agent.approvals import ApprovalBroker
@@ -420,7 +420,7 @@ def _rendered_page() -> tuple[bytes, str]:
         return _PAGE_RENDERED
 
 
-def _compose_command(command: str, attachments: object) -> str:
+def _compose_command(command: str, attachments: object, *, personal: bool = False) -> str:
     """Fold uploaded file paths into the command the orchestrator runs.
 
     A bare upload (no typed message) goes straight through the universal file
@@ -434,8 +434,8 @@ def _compose_command(command: str, attachments: object) -> str:
         return command
     if not command:
         if len(paths) == 1:
-            return _bare_attachment_command(paths[0])
-        return "multi " + " ;; ".join(_bare_attachment_command(path) for path in paths)
+            return _bare_attachment_command(paths[0], personal)
+        return "multi " + " ;; ".join(_bare_attachment_command(path, personal) for path in paths)
     listing = "; ".join(paths)
     return (
         f"{command}\n\n[The user attached file(s) saved at: {listing}. "
@@ -443,15 +443,19 @@ def _compose_command(command: str, attachments: object) -> str:
     )
 
 
-def _bare_attachment_command(path: str) -> str:
+def _bare_attachment_command(path: str, personal: bool = False) -> str:
     """Best default command for a bare (no-message) upload. Images go through the
     vision-first ``describe image`` path (which itself falls back to OCR) so an attached
     photo is read by the configured vision model instead of dead-ending when the optional
     Tesseract binary is absent."""
-    from laptop_agent.tools.transcribe import IMAGE_EXTENSIONS
+    from laptop_agent.tools.transcribe import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 
-    if Path(path).suffix.lower() in IMAGE_EXTENSIONS:
+    suffix = Path(path).suffix.lower()
+    if suffix in IMAGE_EXTENSIONS:
         return f"describe image {path}"
+    # `process file` is a developer's; a personal account's clip goes to the video model.
+    if personal and suffix in VIDEO_EXTENSIONS:
+        return f"describe video {path}"
     return f"process file {path}"
 
 
@@ -927,6 +931,10 @@ class Handler(BaseHTTPRequestHandler):
             account = self._signed_in_account()
             self._who = Principal(account.id, account.username, _effective_role(account)) if account else None
         return self._who
+
+    def _personal(self) -> bool:
+        principal = self._principal()
+        return principal is not None and principal.role != "dev"
 
     def _authorized(self) -> bool:
         """Whether this request may be served anything. With accounts, only a signed-in
@@ -1877,7 +1885,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def _command_with_attachments(self, payload: dict) -> tuple[str, list]:
-        command = _compose_command(str(payload.get("command", "")), payload.get("attachments") or [])
+        command = _compose_command(
+            str(payload.get("command", "")), payload.get("attachments") or [], personal=self._personal()
+        )
         history = payload.get("history") or []
         return command, history if isinstance(history, list) else []
 
@@ -2129,6 +2139,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         dest = Path(tempfile.mkdtemp(prefix="upload_", dir=UPLOAD_DIR)) / name
+        if principal is not None:
+            (dest.parent / UPLOAD_OWNER).write_text(principal.account_id, encoding="utf-8")
         dest.write_bytes(raw)
         self._json(200, {"ok": True, "path": str(dest), "name": name, "size": len(raw)})
 
@@ -2636,7 +2648,9 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_command(self) -> None:
         try:
             payload = self._read_json()
-            command = _compose_command(str(payload.get("command", "")), payload.get("attachments") or [])
+            command = _compose_command(
+                str(payload.get("command", "")), payload.get("attachments") or [], personal=self._personal()
+            )
             history = payload.get("history") or []
             if not isinstance(history, list):
                 history = []

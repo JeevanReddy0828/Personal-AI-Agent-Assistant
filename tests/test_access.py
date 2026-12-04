@@ -453,6 +453,14 @@ class ThroughTheAssistantTests(unittest.TestCase):
         attached = uploads / "upload_x" / "a.png"
         attached.parent.mkdir(parents=True)
         attached.write_bytes(b"png")
+        (attached.parent / access.UPLOAD_OWNER).write_text(PERSONAL.account_id, encoding="utf-8")
+        theirs = uploads / "upload_y" / "c.png"
+        theirs.parent.mkdir(parents=True)
+        theirs.write_bytes(b"png")
+        (theirs.parent / access.UPLOAD_OWNER).write_text(OTHER.account_id, encoding="utf-8")
+        unowned = uploads / "upload_z" / "d.png"
+        unowned.parent.mkdir(parents=True)
+        unowned.write_bytes(b"png")
         elsewhere = root / "b.png"
         elsewhere.write_bytes(b"png")
         escape = f"{uploads}/upload_x/../../b.png"
@@ -465,6 +473,8 @@ class ThroughTheAssistantTests(unittest.TestCase):
                 f"ocr {elsewhere}",
                 f"ocr image {elsewhere}",
                 f'transcribe "{elsewhere}"',
+                f"describe image {theirs}",
+                f"ocr {unowned}",
             ):
                 with self.subTest(command):
                     result, _ran = self.say(PERSONAL, command)
@@ -787,11 +797,17 @@ class OverTheWebTests(unittest.TestCase):
                     status, body, _ = self.call("personal", "/api/upload", {"name": name, "data": data})
                     self.assertEqual(status, 200, body)
                     self.assertTrue(Path(body["path"]).is_file())
+                    # Beside it, who attached it: hosted, only that account may send it on.
+                    owner = Path(body["path"]).parent / access.UPLOAD_OWNER
+                    self.assertEqual(owner.read_text(encoding="utf-8"), self.webui.ACCOUNTS.find("family").id)
             for name in ("notes.txt", "id_ed25519", "upload.bin"):
                 with self.subTest(name):
                     status, body, headers = self.call("personal", "/api/upload", {"name": name, "data": data})
                     self.assertEqual((status, headers.get("X-Jarvis-Denied")), (403, "role"), body)
-            self.assertEqual(len([path for path in Path(tmp.name).rglob("*") if path.is_file()]), 2)
+            uploaded = [
+                path for path in Path(tmp.name).rglob("*") if path.is_file() and path.name != access.UPLOAD_OWNER
+            ]
+            self.assertEqual(len(uploaded), 2)
             self.assertEqual(self.call("dev", "/api/upload", {"name": "notes.txt", "data": data})[0], 200)
 
     def test_one_account_cannot_see_or_answer_anothers_approval(self) -> None:
