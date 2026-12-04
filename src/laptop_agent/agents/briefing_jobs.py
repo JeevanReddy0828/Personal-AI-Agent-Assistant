@@ -36,6 +36,7 @@ from laptop_agent.copilot import JobCopilot, ats_score, extract_keywords
 from laptop_agent.failures import record_failure
 from laptop_agent.jobs import normalize_stage
 from laptop_agent.metrics import system_metrics
+from laptop_agent.reminders import RemindersUnreadable
 from laptop_agent.safety import ApprovalDenied
 from laptop_agent.timeparse import describe, on_laptop_clock
 from laptop_agent.tools.base import ToolResult
@@ -139,11 +140,15 @@ class BriefingJobs:
                 pool.shutdown(wait=False, cancel_futures=True)  # a stalled feed ends on its own timeout
 
         lines = [f"## {greeting(now.hour)}", f"_Your briefing for {now.strftime('%A, %B')} {now.day}._", ""]
-        due_reminders = self.context.reminders.due()
+        try:
+            due_reminders = self.context.reminders.due()
+            readable = True
+        except RemindersUnreadable:  # recorded as reminders.load by the store
+            due_reminders, readable = [], False
         metrics: dict[str, object] | None = None
         for section in sections:
             if section.kind == "reminders":
-                lines += self._briefing_reminders(now)
+                lines += self._briefing_reminders(now) if readable else ["**Reminders** — could not be read just now."]
             elif section.kind == "laptop":
                 metrics = system_metrics(force=True)
                 lines.append(self._briefing_laptop(metrics))

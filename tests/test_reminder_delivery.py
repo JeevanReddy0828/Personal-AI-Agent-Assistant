@@ -485,6 +485,27 @@ class DeliveryApiTests(unittest.TestCase):
         self.assertTrue(deleted["ok"], deleted)
         self.assertEqual(deleted["upcoming"], [])
 
+    def test_an_unreadable_reminders_file_is_answered_not_dropped(self) -> None:
+        # Nothing caught RemindersUnreadable: the request thread died with a traceback, the
+        # page got no answer, its poll swallowed that, and due reminders silently stopped.
+        now = datetime.now(UTC)
+        stretch = self.store.add((now - timedelta(minutes=1)).isoformat(), "stretch")["reminder"]
+        with (
+            patch("laptop_agent.reminders.read_json", side_effect=PermissionError("locked")),
+            patch("laptop_agent.reminders.record_failure"),
+        ):
+            with self.assertRaises(urllib.error.HTTPError) as polled:
+                self.get()
+            with self.assertRaises(urllib.error.HTTPError) as acted:
+                self.post({"action": "done", "id": stretch["id"]})
+        for caught in (polled, acted):
+            self.assertEqual(caught.exception.code, 503)
+            answer = json.loads(caught.exception.read())
+            self.assertFalse(answer["ok"])
+            self.assertIn("could not be read", answer["message"])
+            self.assertEqual(answer["due"], [])
+        self.assertEqual([item["message"] for item in self.get()["due"]], ["stretch"])
+
     def test_a_bad_request_is_refused(self) -> None:
         for payload in ({"action": "explode", "id": 1}, {"action": "done", "id": "1"}, {"action": "done", "id": True}):
             with self.assertRaises(urllib.error.HTTPError) as caught:

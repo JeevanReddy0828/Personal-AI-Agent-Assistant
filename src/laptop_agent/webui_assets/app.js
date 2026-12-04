@@ -943,6 +943,18 @@
     dismiss.onclick=()=>card.remove();
     row.append(dismiss);card.append(head,msg,row);remTray().appendChild(card);
   }
+  // A reminders file that could not be read answered nothing, the poll swallowed that, and
+  // due reminders silently stopped. The server's reason shows until a poll reads it again.
+  function remNotice(text){
+    const old=document.querySelector('#remtray [data-rem-notice]');
+    if(old&&old.dataset.remNotice===text)return;
+    if(old)old.remove();
+    if(!text)return;
+    const card=document.createElement('div');card.className='remcard';card.dataset.remNotice=text;card.setAttribute('role','alert');
+    const head=document.createElement('h4');head.textContent='Reminders';
+    const msg=document.createElement('div');msg.className='remmsg';msg.textContent=text;
+    card.append(head,msg);remTray().appendChild(card);
+  }
   function showReminder(r){
     const host=remTray();
     if(host.querySelector('[data-rem="'+r.id+'"]'))return false;
@@ -976,6 +988,7 @@
     clearTimeout(remTimer);
     let d=null;
     try{d=await (await fetch('/api/reminders')).json();}catch(e){}
+    if(d)remNotice(d.ok?'':(d.message||'Your reminders could not be read.'));
     const fresh=[];
     if(d&&d.ok)(d.due||[]).forEach(r=>{
       const key=r.id+'@'+r.due_at;

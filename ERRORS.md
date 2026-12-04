@@ -622,6 +622,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   "hand in" (Codex, #252). (10-08)
 
 ### Web server, sessions, security
+- **The audit log held a password typed into the sign-in username box, and keys in approval
+  previews and agent commands** (11-29) -> `AuditLogger.record` wrote every value as given ->
+  `audit.redact` replaces key prefixes, `Bearer`, `password=`/`passcode=` values and long random
+  tokens with `[redacted]`, and a `signin_failed` `username` keeps two characters and its length
+  (`AuditRedactionTests` in `test_retention.py`).
 - **The mail password crossed the network on TLS that verified nothing** (audit, 11-12) →
   `imaplib.IMAP4_SSL` and `smtplib.SMTP.starttls`, given no context, use
   `ssl._create_stdlib_context` (CERT_NONE, no hostname check; measured on 3.14), unlike urllib →
@@ -841,6 +846,14 @@ guard, with the date), and a session entry only when the line cannot carry the l
   message, a non-JSON reply shows its status (`RecordingCardAssetTests`, `RecordingBrowserTests`). (11-07)
 
 ### Data and state
+- **Reminders vanished after the file was briefly locked or permission-denied** (11-29) ->
+  `ReminderStore._load` read an `OSError` as an empty list, recorded nothing, and the next add
+  saved that list over the real one -> it records `reminders.load` and raises
+  `RemindersUnreadable`, so nothing is shown as "none" or saved (`test_reminders.py`). Its
+  callers answer it: `/api/reminders` returns 503 with the reason and the page shows it in the
+  reminder tray (it dropped the connection, and the poll's silence stopped due reminders), and
+  the briefing skips only its reminders section (`test_reminder_delivery.py`, `test_briefing.py`,
+  `test_browser_reminders.py`).
 - **"total revenue by region in sales.csv" said Revenue "is not a column of numbers"** because
   one cell read "N/A" → the column test demanded every cell be a number, so one odd cell made
   the whole column text and the reply blamed the column → a column is numbers when most of its

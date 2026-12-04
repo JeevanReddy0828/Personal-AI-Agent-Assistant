@@ -56,6 +56,7 @@ from laptop_agent.health import setup_report, system_health
 from laptop_agent.hotkey import GlobalHotkey
 from laptop_agent.metrics import system_metrics
 from laptop_agent.progress import progress_listener
+from laptop_agent.reminders import RemindersUnreadable
 from laptop_agent.retention import sweep, sweep_uploads
 from laptop_agent.safety import ApprovalDenied, ApprovalRequest, RiskLevel
 from laptop_agent.sessions import ABSOLUTE_SECONDS, SessionStore
@@ -540,7 +541,11 @@ def _reminders_snapshot() -> dict:
     now = datetime.now().astimezone()
     due: list[dict] = []
     upcoming: list[dict] = []
-    for item in _orchestrator.context.reminders.list():
+    try:
+        active = _orchestrator.context.reminders.list()
+    except RemindersUnreadable as exc:  # recorded as reminders.load by the store
+        return {"ok": False, "message": str(exc), "now": now.isoformat(), "due": [], "upcoming": [], "next_in": None}
+    for item in active:
         try:
             at = datetime.fromisoformat(str(item.get("due_at", "")))
         except ValueError:
@@ -1663,7 +1668,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/schedule":
             self._json(200, _schedule_snapshot())
         elif path == "/api/reminders":
-            self._json(200, _reminders_snapshot())
+            snapshot = _reminders_snapshot()
+            self._json(200 if snapshot["ok"] else 503, snapshot)
         elif path == "/api/failures":
             self._json(200, {"ok": True, "summary": FAILURES.summary(), "recent": FAILURES.recent(40)})
         elif path == "/api/approvals":
@@ -2419,7 +2425,11 @@ class Handler(BaseHTTPRequestHandler):
             minutes = minutes if isinstance(minutes, int) and not isinstance(minutes, bool) else 10
             command += f" {max(1, min(minutes, 1440))}m"
         result = asyncio.run(_orchestrator.handle(command))
-        self._json(200, {**_reminders_snapshot(), "ok": result.ok, "message": result.message})
+        snapshot = _reminders_snapshot()
+        if not snapshot["ok"]:
+            self._json(503, snapshot)
+            return
+        self._json(200, {**snapshot, "ok": result.ok, "message": result.message})
 
     def _handle_schedule(self) -> None:
         """Add / remove / toggle a scheduled job, then return the refreshed list.
