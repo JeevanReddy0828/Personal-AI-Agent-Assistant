@@ -106,6 +106,9 @@ task runner). Four checks, because each covers a path the others miss:
   attached (`access.refused_path`, in `_account_limits`): a path there names someone else's
   server. `_handle_upload` writes the account's id to `.owner` in each upload's own folder,
   and a file in a folder without one, or with another account's, is refused.
+  A personal account's typed question about its one attached picture or clip runs
+  `describe image|video <path> :: <question>` directly (`_compose_command`): routed, it could
+  land on a developer's command such as `extract text` and be refused.
 - **The orchestrator** checks the command *about to be dispatched* (`_account_limits`),
   inside the branch that dispatches. The first draft checked the top of `_handle` and was
   wrong twice. `_follow_up` rebuilds the command afterwards from history the *client* sends,

@@ -653,6 +653,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   reads it, once. Then its own attachment carded a local read too (12-04): a file under its own
   `.owner` asks only before an upload (`access.is_own_upload`,
   `test_a_personal_accounts_own_attachment_asks_only_before_an_upload`).
+- **A personal account's question about its attached picture was refused** (live run, 12-04) ->
+  a typed message with an attachment went through the router, which picked `extract text` (a
+  developer's) for "what is the total" -> one picture or clip with text now runs
+  `describe image|video <path> :: <text>`, and `describe image` reads the `::` question
+  (`test_a_personal_accounts_question_goes_to_the_model_that_looks`,
+  `test_a_question_after_the_path_is_what_the_vision_model_is_asked`).
 - **`open url file://server/share/x.exe` reached the Windows shell with no card** (audit, 11-11) →
   a link was anything with a host-like netloc, `open url` is MEDIUM (no card in the web app) and
   `os.startfile` starts whatever handles the scheme (`file:`, `ms-msdt:`, `search-ms:`) → only
