@@ -391,6 +391,50 @@ class OrchestratorTests(unittest.TestCase):
             self.assertEqual(result.data["text"], "transcript::memo.mp3")
             self.assertEqual(result.data["kind"], "audio")
 
+    def test_every_command_that_reads_a_named_file_asks_before_a_hosted_engine_gets_it(self) -> None:
+        """The app's own wiring, so a TranscribeTool built without the gate fails here too.
+        Each of these used to send the file to NVIDIA with no card."""
+        from unittest.mock import patch
+
+        import laptop_agent.tools.transcribe as transcribe_module
+        from laptop_agent.safety import ApprovalDenied, RiskLevel
+
+        sent: list[str] = []
+        stubs = {
+            "_riva_available": lambda: True,
+            "_riva_asr_backend": lambda t: sent.append(t.name) or {"text": "x"},
+            "_parse_available": lambda: True,
+            "_nemotron_parse_ocr_backend": lambda t: sent.append(t.name) or "x",
+        }
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / "memo.wav").write_bytes(b"RIFF")
+            (root / "scan.png").write_bytes(b"\x89PNG")
+            asked: list = []
+            context = build_context(self.config(root / "data"), lambda request: asked.append(request) or False)
+            orchestrator = AgentOrchestrator(context, Planner(HeuristicPlannerProvider()), data_dir=root / "data")
+            commands = [
+                f"transcribe {root / 'memo.wav'}",
+                f"ocr {root / 'scan.png'}",
+                f"ocr image {root / 'scan.png'}",
+                f"extract text {root / 'memo.wav'}",
+                f"extract text {root / 'scan.png'}",
+                f"index file {root / 'scan.png'}",
+                f"process file {root / 'scan.png'}",
+                f"process file {root / 'memo.wav'}",
+            ]
+            with patch.dict("os.environ", {"LAPTOP_AGENT_STT": "auto", "LAPTOP_AGENT_OCR": "auto"}):
+                with patch.multiple(transcribe_module, **stubs):
+                    for command in commands:
+                        with self.subTest(command=command):
+                            before = len(asked)
+                            with self.assertRaises(ApprovalDenied):
+                                asyncio.run(orchestrator.handle(command))
+                            self.assertEqual(len(asked), before + 1)
+                            self.assertEqual(asked[-1].risk, RiskLevel.HIGH)
+                            self.assertTrue(asked[-1].action.startswith("Send "), asked[-1].action)
+            self.assertEqual(sent, [], "a file was uploaded although the card was declined")
+
     def test_transcribe_rejects_non_media(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

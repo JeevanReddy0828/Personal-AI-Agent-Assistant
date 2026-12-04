@@ -177,6 +177,69 @@ class AuditRotationTests(unittest.TestCase):
             self.assertEqual(len(logger.tail(kept + 50)), kept, "invented events beyond the log")
 
 
+class AuditRedactionTests(unittest.TestCase):
+    """The audit log kept every value as given: a password typed into the username box,
+    a key in an approval preview, a token in an agent's command - all on disk for good."""
+
+    def _recorded(self, event_type: str, **payload: object) -> tuple[dict, str]:
+        from laptop_agent.audit import AuditLogger
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "audit.jsonl"
+            logger = AuditLogger(path)
+            logger.record(event_type, **payload)
+            raw = path.read_text(encoding="utf-8")
+            return logger.tail(1)[0]["payload"], raw
+
+    def test_secrets_in_values_are_redacted(self) -> None:
+        secrets = [
+            "nvapi-" + "Ab3dE" * 8,
+            "sk-" + "proj" + "Q9x" * 10,
+            "ghp_" + "A1b2C3d4E5" * 4,
+            "github_pat_" + "11AB" * 10,
+            "Bearer eyJhbGciOiJIUzI1NiJ9.abc",
+            "s3cr3tPassw0rd!",
+            "7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88",
+            "Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWp",
+        ]
+        payload, raw = self._recorded(
+            "approval",
+            preview=f"curl -H 'Authorization: {secrets[4]}' -d key={secrets[0]} {secrets[6]}",
+            command=f"set OPENAI={secrets[1]} && git clone https://{secrets[2]}@github.com/x/y",
+            reason=f"login password={secrets[5]} and {secrets[3]}",
+            nested={"items": [f"passcode: {secrets[5]}", secrets[7]]},
+        )
+        for secret in secrets:
+            self.assertNotIn(secret, raw)
+        self.assertNotIn("eyJhbGciOiJIUzI1NiJ9", raw)
+        self.assertIn("[redacted]", payload["preview"])
+        self.assertIn("password=[redacted]", payload["reason"])
+
+    def test_ordinary_values_are_kept(self) -> None:
+        kept = {
+            "action": "write_file",
+            "preview": "C:/Users/someone/Documents/projects/quarterly-report-2026/summary_notes.txt",
+            "command": "run_tests_for_the_reminders_module_and_the_audit_logger",
+            "reason": "the task-list and desk-lamp notes",
+            "file": "quarterly-financial-report-2026-final-draft-v2",
+            "job": "job00000000000000000000000000000000000042",
+        }
+        payload, _ = self._recorded("approval", approved=True, **kept)
+        for key, value in kept.items():
+            self.assertEqual(payload[key], value)
+        self.assertIs(payload["approved"], True)
+
+    def test_a_failed_sign_in_keeps_only_a_prefix_of_what_was_typed(self) -> None:
+        typed = "hunter2-correct-horse"
+        payload, raw = self._recorded("signin_failed", client="127.0.0.1", username=typed)
+        self.assertNotIn(typed, raw)
+        self.assertNotIn("correct-horse", raw)
+        self.assertTrue(str(payload["username"]).startswith("hu"))
+        self.assertEqual(payload["client"], "127.0.0.1")
+        signed_in, _ = self._recorded("signin", username="jeevan")
+        self.assertEqual(signed_in["username"], "jeevan")
+
+
 class CommandLengthTests(unittest.TestCase):
     """A 300,000-character message was accepted and spent 41.5s in the advisor."""
 

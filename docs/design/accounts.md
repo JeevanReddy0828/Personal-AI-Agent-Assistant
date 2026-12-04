@@ -93,8 +93,13 @@ the internals, and never starts anything that acts on its own. The web server se
 principal per request (`acting_as`, a ContextVar, which `asyncio.to_thread` carries into the
 task runner). Four checks, because each covers a path the others miss:
 - **The gate** refuses it HIGH and CRITICAL before anyone is asked: an approval card it could
-  click through is no control. `ApprovalRequest(everyday=True)` marks the one HIGH action it
-  may still take (clearing several reminders at once), asked as for anyone.
+  click through is no control. `ApprovalRequest(everyday=True)` marks the HIGH actions it
+  may still take, asked as for anyone: clearing several reminders at once, and sending one
+  named picture, clip or recording to a hosted model (`describe image`, `describe video`,
+  `ocr`, `transcribe`; the owner's decision, 2026-12-03). For those a personal account is
+  asked even when a local engine (Tesseract, Vosk, Whisper) would read the file, since it
+  reads nothing on the laptop without a card; `describe image` refuses a file that is not a
+  picture before any card. `extract text`, `index file` and `process file` stay a developer's.
 - **The orchestrator** checks the command *about to be dispatched* (`_account_limits`),
   inside the branch that dispatches. The first draft checked the top of `_handle` and was
   wrong twice. `_follow_up` rebuilds the command afterwards from history the *client* sends,
@@ -131,8 +136,10 @@ generated pictures and documents stay one store, the chat prompt carries the own
 and per-account data is not planned; what it is refused limits scope, not privacy. The
 page hides `.devonly` controls under `body[data-role="personal"]` and greets the account by
 its own name; the server is the enforcement. Known limits: the gate's prompt lock serialises
-approvals across accounts, and attachments are developer-only, because every use of one is a
-file command.
+approvals across accounts, and a personal account may attach only a picture or a clip
+(`_handle_upload` refuses anything else before writing it), because a bare picture runs
+`describe image` and any other file could only reach a developer's command. The attach
+button is still `.devonly`; a picture reaches it by paste or drop.
 
 **Accounts are managed from this computer** (`GET`/`POST /api/accounts`, the Accounts panel in
 the System status drawer, "Manage accounts" in the settings popover). Developer-only by the

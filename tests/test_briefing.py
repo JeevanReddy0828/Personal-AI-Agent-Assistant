@@ -378,6 +378,22 @@ class ReviewOf296Tests(BriefingTests):
             finally:
                 release.set()
 
+    def test_an_unreadable_reminders_file_skips_only_its_section(self) -> None:
+        # One locked reminders file raised out of the whole briefing.
+        self.say("remember my city is Austin")
+        self.orchestrator.context.reminders.add(datetime.now().astimezone().isoformat(), "Call Alex")
+        with (
+            patch("laptop_agent.reminders.read_json", side_effect=PermissionError("locked")),
+            patch("laptop_agent.reminders.record_failure") as record,
+        ):
+            result = self.orchestrator._briefing()
+        self.assertTrue(result.ok, result.message)
+        self.assertIn("**Reminders** — could not be read just now.", result.message)
+        self.assertIn("**Weather** — Austin", result.message)
+        self.assertIn("**News**\n1.", result.message)
+        self.assertEqual(result.data["due_reminders"], [])
+        self.assertTrue(record.called, "the store records the failure itself")
+
     def test_a_mail_failure_is_not_read_out_as_an_exception(self) -> None:
         email = self.orchestrator.context.email
         broken = ToolResult.failure("Could not reach the email server (imap.gmail.com): [Errno 111] Connection refused")

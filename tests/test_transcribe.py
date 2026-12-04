@@ -512,3 +512,123 @@ class ExtractionMessageTests(unittest.TestCase):
             tool = TranscribeTool(asr_backend=lambda p: {"text": "the meeting starts at nine"})
             message = tool.transcribe_media(str(clip)).message
             self.assertIn("meeting starts at nine", message)
+
+
+class HostedUploadAsksFirstTests(unittest.TestCase):
+    """`transcribe <file>` and `ocr <file>` uploaded the file to NVIDIA with no card: MEDIUM
+    runs straight through in the web app, and nothing asked at all. A named file now asks at
+    HIGH just before a hosted engine would get it; a local engine never asks, and "no" ends
+    the reading without bytes sent or a quiet local fallback."""
+
+    def setUp(self) -> None:
+        from laptop_agent.safety import ApprovalGate
+
+        self.asked: list = []
+        self.calls: list[str] = []
+        self.answer = False
+        self.gate = ApprovalGate(lambda request: (self.asked.append(request), self.answer)[1])
+        self.tool = TranscribeTool(approval_gate=self.gate)
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.folder, True)
+        for name, value in (
+            ("_riva_available", lambda: True),
+            ("_riva_asr_backend", lambda t: self.calls.append("riva") or {"text": "hosted words"}),
+            ("_vosk_available", lambda: True),
+            ("_vosk_asr_backend", lambda t: self.calls.append("vosk") or {"text": "local words"}),
+            ("_builtin_asr_backend", lambda t: self.calls.append("whisper") or {"text": "local words"}),
+            ("_parse_available", lambda: True),
+            ("_nemotron_parse_ocr_backend", lambda t: self.calls.append("parse") or "hosted text"),
+            ("_builtin_ocr_backend", lambda t: self.calls.append("tesseract") or "local text"),
+        ):
+            patcher = patch.object(transcribe_module, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for var in ("LAPTOP_AGENT_STT", "LAPTOP_AGENT_OCR"):
+            patcher = patch.dict(os.environ, {var: "auto"})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def file(self, name: str) -> str:
+        path = self.folder / name
+        path.write_bytes(b"x" * 3000)
+        return str(path)
+
+    def test_a_named_recording_asks_before_it_reaches_riva(self) -> None:
+        from laptop_agent.safety import ApprovalDenied, RiskLevel
+
+        with self.assertRaises(ApprovalDenied):
+            self.tool.transcribe_media(self.file("memo.wav"), ask=True)
+        self.assertEqual(self.calls, [], "a denied upload was sent, or fell back to a local engine")
+        (request,) = self.asked
+        self.assertEqual(request.risk, RiskLevel.HIGH)
+        self.assertEqual(request.action, "Send an audio file to NVIDIA's hosted speech recognition: memo.wav")
+        self.assertEqual(request.preview, "memo.wav (2 KB)")
+        # Everyday: a personal account may send its own file, with this card (the owner's call).
+        self.assertTrue(request.everyday)
+
+    def test_an_approved_recording_is_transcribed_by_riva(self) -> None:
+        self.answer = True
+        result = self.tool.transcribe_media(self.file("memo.wav"), ask=True)
+        self.assertTrue(result.ok)
+        self.assertEqual(self.calls, ["riva"])
+
+    def test_a_pinned_riva_engine_asks_too(self) -> None:
+        from laptop_agent.safety import ApprovalDenied
+
+        os.environ["LAPTOP_AGENT_STT"] = "riva"
+        with self.assertRaises(ApprovalDenied):
+            self.tool.transcribe_media(self.file("memo.wav"), ask=True)
+        self.assertEqual(self.calls, [])
+
+    def test_a_local_speech_engine_never_asks(self) -> None:
+        # Riva only takes WAV, so an MP3 goes to the local engine and stays on the laptop.
+        result = self.tool.transcribe_media(self.file("memo.mp3"), ask=True)
+        self.assertTrue(result.ok)
+        self.assertEqual((self.asked, self.calls), ([], ["vosk"]))
+
+    def test_a_named_image_asks_before_it_reaches_the_hosted_reader(self) -> None:
+        from laptop_agent.safety import ApprovalDenied, RiskLevel
+
+        with self.assertRaises(ApprovalDenied):
+            self.tool.ocr_image(self.file("scan.png"), ask=True)
+        self.assertEqual(self.calls, [], "a denied upload was sent, or fell back to Tesseract")
+        (request,) = self.asked
+        self.assertEqual(request.risk, RiskLevel.HIGH)
+        self.assertEqual(request.action, "Send an image to NVIDIA's hosted document reader: scan.png")
+        os.environ["LAPTOP_AGENT_OCR"] = "parse"
+        with self.assertRaises(ApprovalDenied):
+            self.tool.ocr_image(self.file("scan.png"), ask=True)
+        self.assertEqual(self.calls, [])
+
+    def test_tesseract_never_asks(self) -> None:
+        os.environ["LAPTOP_AGENT_OCR"] = "tesseract"
+        self.assertTrue(self.tool.ocr_image(self.file("scan.png"), ask=True).ok)
+        self.assertEqual((self.asked, self.calls), ([], ["tesseract"]))
+
+    def test_a_personal_account_gets_one_card_whichever_engine_reads(self) -> None:
+        # A local engine never asks the owner, but a personal account reads a file on this
+        # laptop only with a card; a hosted engine then does not ask a second time.
+        from laptop_agent.access import acting_as
+        from laptop_agent.accounts import Principal
+        from laptop_agent.safety import RiskLevel
+
+        self.answer = True
+        personal = Principal("p1", "family", "personal")
+        for engine, expected in (("tesseract", "tesseract"), ("auto", "parse")):
+            os.environ["LAPTOP_AGENT_OCR"] = engine
+            self.asked.clear()
+            self.calls.clear()
+            with self.subTest(engine), acting_as(personal):
+                self.assertTrue(self.tool.ocr_image(self.file("scan.png"), ask=True).ok)
+                (request,) = self.asked
+                self.assertEqual((request.risk, request.everyday), (RiskLevel.HIGH, True))
+                self.assertEqual(self.calls, [expected])
+        self.asked.clear()
+        with acting_as(personal):
+            self.assertTrue(self.tool.transcribe_media(self.file("memo.mp3"), ask=True).ok)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_the_live_voice_input_does_not_ask(self) -> None:
+        # The voice path calls with no `ask`: every utterance must not raise a card.
+        self.assertTrue(self.tool.transcribe_media(self.file("voice.wav")).ok)
+        self.assertEqual((self.asked, self.calls), ([], ["riva"]))

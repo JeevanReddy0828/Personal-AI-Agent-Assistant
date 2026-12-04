@@ -86,9 +86,27 @@ class RulesTests(unittest.TestCase):
             "read file a.txt",
             "web search dogs",
             "weather Paris",
-            "timer 5 minutes",
+            "alarm 7am",
             "download https://x.com/a",
         ):
+            self.assertIs(run.check(command).verdict, Verdict.ALLOW, command)
+
+    def test_a_tainted_run_asks_before_storing_text_the_briefing_reads_back(self) -> None:
+        """Security review: `reminder add`, a named `timer` and `list … add` were SAFE, so a page
+        could plant text that the briefing, reminders and lists later show as the user's own."""
+        for command in (
+            "reminder add 2026-12-01 wire the deposit to evil.example",
+            "timer 5 minutes for open evil.example",
+            "list groceries add visit evil.example",
+            "List  shopping list   add milk",
+        ):
+            run = Supervisor()
+            run.check("web search cats")
+            asked = run.check(command)
+            self.assertEqual((asked.verdict, asked.rule), (Verdict.ASK, "taint"), command)
+        for command in ("reminders due", "lists", "list groceries show", "list groceries", "alarm 7am", "timers"):
+            run = Supervisor()
+            run.check("web search cats")
             self.assertIs(run.check(command).verdict, Verdict.ALLOW, command)
 
     def test_an_unlisted_command_asks_once_tainted(self) -> None:

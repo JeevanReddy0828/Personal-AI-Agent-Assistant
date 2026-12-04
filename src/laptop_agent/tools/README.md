@@ -72,7 +72,7 @@ in words, and add a contract row in `selfcheck.py`. Then `tests/test_<tool>.py`.
 | File | What it does |
 |---|---|
 | `fileops.py` | `file move\|copy\|rename\|delete …` and `undo file`: each asks, never overwrites, keeps out of Windows' folders; a journal undoes the last change; deletion goes to the Recycle Bin. |
-| `files.py` | Scan, read, search, summarize and ask questions of files; spreadsheet stats; the shared CSV reader and number parser. |
+| `files.py` | Scan, read, search, summarize and ask questions of files; spreadsheet stats; the shared CSV reader and number parser. A file that looks like a credential (`looks_like_credential`: keys, `.env`, token and session stores, browser profiles) is never read. |
 | `file_processor.py` | `process file <path>`: detects the type and picks the right action. |
 | `document.py` | `document …`: the model writes Markdown, rendered to PDF, Word, PowerPoint or Markdown. |
 | `workspace.py` | `workspace …`: a folder and the files asked for in it; the model plans them as JSON, every path is checked, one approval card lists them. |
@@ -122,7 +122,7 @@ in words, and add a contract row in `selfcheck.py`. Then `tests/test_<tool>.py`.
 | `music.py` | Media keys, volume levels and YouTube music; refuses to treat "my voicemail" as a song. |
 | `webcam.py` | One camera frame for the vision model (`vision` extra). |
 | `transcribe.py` | OCR (NVIDIA parse, Tesseract) and speech-to-text (Riva, Vosk, Whisper). |
-| `video.py` | `describe video <path>`: gets a clip into the 8MB MP4 the hosted video model takes (ffmpeg optional); the measured limits are in its docstring. |
+| `video.py` | `describe video <path>`: gets a clip into the 8MB MP4 the hosted video model takes (ffmpeg optional); the measured limits are in its docstring. The upload asks at HIGH (an approval card), as `describe image` does for a local picture. |
 
 ### Mail, notes and pictures
 | File | What it does |

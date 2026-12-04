@@ -4,6 +4,7 @@ import csv
 import heapq
 import math
 import mimetypes
+import os
 import re
 import shutil
 from collections import Counter
@@ -107,6 +108,55 @@ TEXT_EXTENSIONS = {
 }
 
 CONVERT_TARGET_EXTENSIONS = {".txt", ".md", ".markdown"}
+
+# Files that hold credentials, never read by any tool here, for the user's own request too: what is
+# read goes into the conversation the hosted model sees, and a run told by a page to `read file` a key
+# asked nothing (security review). Judged on the resolved path, in lower case for Windows.
+_SECRET_DIRS = {".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"}
+_SECRET_NAMES = {".netrc", "_netrc", ".git-credentials", ".npmrc", ".pypirc", ".pgpass"}
+_SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".ppk", ".jks", ".keystore", ".kdbx"}
+_SECRET_NAME = re.compile(
+    r"\.env(?:\.(?!(?:example|sample|template)$)[^.]+)*|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?"
+    r"|(?:credentials|client_secret)[^/\\]*\.json"
+)
+# The browsers' profile folders: passwords, cookies and tokens, whatever the file is called.
+_BROWSER_PROFILES = (("chrome", "user data"), ("chromium", "user data"), ("edge", "user data"))
+_BROWSER_PROFILES += (("bravesoftware", "user data"), ("firefox", "profiles"))
+# The app's own stores of password hashes, sessions and tokens, and its window's browser profile.
+_APP_SECRET_STORES = {"accounts.json", "sessions.json", "email_tokens.json", "jobright_session.json", "webview"}
+
+
+def _app_data_dir() -> Path:
+    """Where `config.load_config` keeps the app's data, read the same way at each check."""
+    return Path(os.environ.get("LAPTOP_AGENT_DATA_DIR", ".agent_data")).resolve()
+
+
+def looks_like_credential(target: Path) -> bool:
+    """Whether a resolved path is a credential file this module refuses to read."""
+    parts = [part.lower() for part in target.parts]
+    name = parts[-1] if parts else ""
+    if _SECRET_DIRS.intersection(parts[:-1]) or name in _SECRET_NAMES or target.suffix.lower() in _SECRET_SUFFIXES:
+        return True
+    if _SECRET_NAME.fullmatch(name):
+        return True
+    for vendor, folder in _BROWSER_PROFILES:
+        if vendor in parts and folder in parts[parts.index(vendor) + 1 : -1]:
+            return True
+    try:
+        inside = target.relative_to(_app_data_dir())
+    except ValueError:
+        return False
+    return bool(inside.parts) and inside.parts[0].lower() in _APP_SECRET_STORES
+
+
+def _credential_refusal(target: Path) -> ToolResult:
+    return ToolResult.failure(
+        f"{target.name} looks like a credential (a key, token, password or session store), so I don't read it. "
+        "Open it yourself if you need what is in it.",
+        path=str(target),
+        reason="credential",
+    )
+
 
 CATEGORY_BY_EXTENSION = {
     "documents": {".pdf", ".docx", ".doc", ".txt", ".md", ".markdown", ".tex", ".rtf", ".odt"},
@@ -359,12 +409,14 @@ class FileTool:
         base = Path(root).expanduser().resolve()
         if not base.exists():
             return ToolResult.failure(f"Path does not exist: {base}")
+        if base.is_file() and looks_like_credential(base):
+            return _credential_refusal(base)
 
         matches: list[dict[str, object]] = []
         files = (base,) if base.is_file() else (p for p in base.rglob("*") if p.is_file())
         lowered = query.lower()
         for path in files:
-            if path.suffix.lower() not in TEXT_EXTENSIONS:
+            if path.suffix.lower() not in TEXT_EXTENSIONS or looks_like_credential(path):
                 continue
             try:
                 handle = path.open("r", encoding="utf-8", errors="replace")
@@ -526,6 +578,8 @@ class FileTool:
         target = Path(path).expanduser().resolve()
         if not target.exists() or not target.is_file():
             return ToolResult.failure(f"File does not exist: {target}")
+        if looks_like_credential(target):
+            return _credential_refusal(target)
         suffix = target.suffix.lower()
         if suffix in {".csv", ".tsv"}:
             tables = self._extract_delimited_tables(target, "\t" if suffix == ".tsv" else ",", max_rows)
@@ -551,6 +605,8 @@ class FileTool:
         target = Path(path).expanduser().resolve()
         if not target.exists() or not target.is_file():
             return ToolResult.failure(f"File does not exist: {target}")
+        if looks_like_credential(target):
+            return _credential_refusal(target)
         suffix = target.suffix.lower()
         if suffix not in {".csv", ".tsv"}:
             return ToolResult.failure(
@@ -736,6 +792,8 @@ class FileTool:
     def _load_text(self, target: Path) -> tuple[str, ToolResult | None, dict[str, object]]:
         if not target.exists() or not target.is_file():
             return "", ToolResult.failure(f"File does not exist: {target}"), {}
+        if looks_like_credential(target):
+            return "", _credential_refusal(target), {}
 
         suffix = target.suffix.lower()
         if suffix in TEXT_EXTENSIONS:

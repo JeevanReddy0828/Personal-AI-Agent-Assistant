@@ -28,6 +28,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   lookup answered with Despacito's id → importing the harness switches them off
   (`desktop_guard.py`, held by `test_desktop_guard.py` in a fresh interpreter), and the fake id
   is `testvideo01`. Never run `handle()` with a live desktop. (10-09, 09-27)
+- **The desktop guard left the Edge/Chrome app window live** (review, 12-03) → `make_desktop_inert`
+  covered the browser, `os.startfile`, keys and system controls but not `webui._launch_app_window`
+  (`subprocess.Popen` of `msedge --app=`), and two test files `importlib.reload(webui)`, which would
+  undo a plain patch → the guard stubs it, and a `sys.meta_path` hook re-applies the stub after every
+  import or reload (`test_desktop_guard.AppWindowTests`).
 - **The Magpie-tab browser test failed on CI at "817 not less than 800"** with every sentence
   in order → a speed bound standing in for a cause → the next sentence's synthesis is held
   open, so the first can only play if playback does not wait for it; a page that waits
@@ -483,6 +488,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   (`test_image_prompts.py`). The hosted Klein cannot edit an uploaded picture. (11-11)
 
 ### Retrieval: knowledge, files, context
+- **`read file` of an SSH key, a token store or `credentials.json` would be read unasked, in an agent
+  run too, and sent to the hosted model** (security review, 11-29) → READS never ask and `FileTool`
+  read any text-suffixed path → `files.looks_like_credential` (`.env*` but not `.env.example`, `.ssh/`
+  and other key folders, `*.pem`/`*.key`, `id_rsa*`, `.netrc`, `credentials*.json`, browser profiles,
+  the data dir's accounts/sessions/token stores and `webview/`) refuses every read path, for the user's
+  own request too, and `search files` skips them (`CredentialFileTests`, `test_file_intelligence.py`).
 - **"summarize what I copied" and "copy that" had nowhere to go** → no tool could read or write the
   clipboard, so the model answered from nothing → `clipboard`, `clipboard copy <text|that>`,
   `clipboard ask <request>` (`tools/clipboard.py`, no extra package), developer-only, and
@@ -616,22 +627,49 @@ guard, with the date), and a session entry only when the line cannot carry the l
   "hand in" (Codex, #252). (10-08)
 
 ### Web server, sessions, security
+- **The audit log held a password typed into the sign-in username box, and keys in approval
+  previews and agent commands** (11-29) -> `AuditLogger.record` wrote every value as given ->
+  `audit.redact` replaces key prefixes, `Bearer`, `password=`/`passcode=` values and long random
+  tokens with `[redacted]`, and a `signin_failed` `username` keeps two characters and its length
+  (`AuditRedactionTests` in `test_retention.py`).
 - **The mail password crossed the network on TLS that verified nothing** (audit, 11-12) →
   `imaplib.IMAP4_SSL` and `smtplib.SMTP.starttls`, given no context, use
   `ssl._create_stdlib_context` (CERT_NONE, no hostname check; measured on 3.14), unlike urllib →
   both get `ssl.create_default_context()` and a 30 s timeout (`email._verified_tls`,
   `test_the_mail_password_only_goes_over_verified_tls`). A stdlib client's TLS default is not
   urllib's: check it before trusting it with a credential.
+- **`transcribe <file>` and `ocr <file>` sent the file to NVIDIA with no card** (audit, 11-29) →
+  `TranscribeTool` had no gate and the hosted engines (Riva, nemotron-parse) were picked silently
+  → a named file asks at HIGH just before upload (`ask=True` from the dispatchers); a denial
+  raises outside the fallback `try`, since `ApprovalDenied` is a RuntimeError the hosted-failure
+  path would swallow; the voice input passes no `ask` (`HostedUploadAsksFirstTests`,
+  `test_talking_to_jarvis_never_raises_an_upload_card`). The card is everyday (the owner's call,
+  12-03): a personal account may `ocr`/`transcribe` its own file, and is asked whichever engine
+  reads it, once.
 - **`open url file://server/share/x.exe` reached the Windows shell with no card** (audit, 11-11) →
   a link was anything with a host-like netloc, `open url` is MEDIUM (no card in the web app) and
   `os.startfile` starts whatever handles the scheme (`file:`, `ms-msdt:`, `search-ms:`) → only
   `http`/`https` is an address (`web.WEB_SCHEMES`), in `open url`, `download`, the browser tool
   and `fetch_page_text`; a download's redirect stays on the web, is capped, never overwrites, and
   its filename is a bare name (`test_web_targets.py`).
+- **`describe image` / `describe video` sent a local file to the hosted model with no card**
+  (11-29) → the video upload asked at MEDIUM (which the web app runs without a card) under a comment
+  saying it was asked about first, and `describe image` asked nothing → both ask at HIGH before
+  any byte leaves, a refusal skips the OCR fallback too (`DescribeImageAsksFirstTests`,
+  `test_video.py`). The screen and webcam keep their own capture-time level. Review (12-03): with
+  no vision model the OCR fallback still sent the picture to NVIDIA's reader with no card, and
+  `describe image ~/.ssh/id_ed25519` uploaded the key after one card → the fallback asks unless
+  the vision card was shown (one card a request), and a non-image is refused before any card.
+  The cards are everyday: a personal account may describe its own picture or clip, and upload
+  only a picture or a clip (`_handle_upload`).
 - **A passcode guess with an accent, or a `[]` body, got no answer and was not counted** (audit,
   11-11) → `secrets.compare_digest` raises TypeError on a non-ASCII `str`, and `[].get` raises
   AttributeError, both outside `_pair`'s `except` → secrets are compared as bytes
   (`webui._same_secret`, and the Google ticket and state), and a non-object body is a wrong guess.
+- **A burst of concurrent passcode guesses got past the 10-attempt limit** (11-29) → `_pair` checked
+  the count under the lock but raised it only after a failed compare, so every request in flight
+  read zero → the guess is counted before the compare, in the same critical section
+  (`test_a_concurrent_burst_gets_at_most_ten_guesses`).
 - **"Command timed out after 1s" arrived after 30 s** (audit, 11-11) → `subprocess.run`'s timeout
   kills the shell alone; its child keeps the pipes open → the whole tree is ended
   (`TerminalTool._end_tree`, `test_a_timeout_ends_what_the_shell_started`).
@@ -645,6 +683,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   them, and `agent run` built a fresh `Supervisor()` with no taint, refusals or repeats → they are
   `DIRECT`, and the one way an agent starts another is `delegate`, which shares the run's
   `RunTree` (`test_a_run_cannot_start_another_run`, `test_a_child_cannot_act_on_what_its_planner_read`).
+- **A run that had read a page could plant text the briefing and lists later show as the user's own**
+  (security review, 11-29) → `reminder add`, `timer` (it keeps the name it is given) and `list … add`
+  were SAFE, so a tainted run stored them unasked → they are `GUARDED`; `list <name> add` is found by
+  `_list_command`'s own regex in `group_of`, `alarm` stays SAFE (always labelled "Alarm")
+  (`test_a_tainted_run_asks_before_storing_text_the_briefing_reads_back`, `test_supervisor_matrix.py`).
 - **A team run's helpers wrote three documents and tried to save a note instead of answering**
   (live test of #319, 11-20) → a child was offered every command, and its prompt asked it to choose
   one; `document` is SAFE, so nothing stopped it → a helper is offered and allowed only reads,
@@ -823,6 +866,14 @@ guard, with the date), and a session entry only when the line cannot carry the l
   message, a non-JSON reply shows its status (`RecordingCardAssetTests`, `RecordingBrowserTests`). (11-07)
 
 ### Data and state
+- **Reminders vanished after the file was briefly locked or permission-denied** (11-29) ->
+  `ReminderStore._load` read an `OSError` as an empty list, recorded nothing, and the next add
+  saved that list over the real one -> it records `reminders.load` and raises
+  `RemindersUnreadable`, so nothing is shown as "none" or saved (`test_reminders.py`). Its
+  callers answer it: `/api/reminders` returns 503 with the reason and the page shows it in the
+  reminder tray (it dropped the connection, and the poll's silence stopped due reminders), and
+  the briefing skips only its reminders section (`test_reminder_delivery.py`, `test_briefing.py`,
+  `test_browser_reminders.py`).
 - **"total revenue by region in sales.csv" said Revenue "is not a column of numbers"** because
   one cell read "N/A" → the column test demanded every cell be a number, so one odd cell made
   the whole column text and the reply blamed the column → a column is numbers when most of its

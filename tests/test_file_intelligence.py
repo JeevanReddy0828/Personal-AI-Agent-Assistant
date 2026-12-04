@@ -288,6 +288,81 @@ class OrganizeTests(unittest.TestCase):
             self.assertFalse((root / "report.pdf").exists())
 
 
+class CredentialFileTests(unittest.TestCase):
+    """Security review: `read file` never asks, so a run told by a page to read an SSH key or a token
+    store would hand it to the hosted model. A file that looks like a credential is not read."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+
+    def write(self, relative: str, text: str = "token = abc123\nneedle\n") -> Path:
+        path = self.base / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def assertRefused(self, result) -> None:
+        self.assertFalse(result.ok, result.message)
+        self.assertIn("looks like a credential", result.message)
+        self.assertNotIn("abc123", result.message + str(result.data))
+
+    def test_credential_files_are_not_read(self) -> None:
+        tool = FileTool()
+        for relative in (
+            ".env",
+            ".env.local",
+            "credentials.json",
+            "Credentials-prod.json",
+            "client_secret_123.apps.json",
+            ".ssh/notes.txt",
+            "keys/server.pem",
+            "keys/tls.key",
+            "id_rsa",
+            "id_ed25519.pub",
+            ".netrc",
+            ".aws/config.yaml",
+            "Google/Chrome/User Data/Default/Preferences.json",
+            "Mozilla/Firefox/Profiles/x.default/logins.json",
+        ):
+            path = str(self.write(relative))
+            for result in (
+                tool.read_text(path),
+                tool.extract_document_text(path),
+                tool.summarize(path),
+                tool.answer_question(path, "what is the token?"),
+                tool.extract_tables(path),
+                tool.analyze_spreadsheet(path),
+            ):
+                self.assertRefused(result)
+
+    def test_the_apps_own_account_and_token_stores_are_not_read(self) -> None:
+        from unittest.mock import patch
+
+        data = self.base / "data"
+        with patch.dict("os.environ", {"LAPTOP_AGENT_DATA_DIR": str(data)}):
+            for name in ("accounts.json", "sessions.json", "email_tokens.json", "jobright_session.json"):
+                self.assertRefused(FileTool().read_text(str(self.write(f"data/{name}"))))
+            self.assertRefused(FileTool().read_text(str(self.write("data/webview/Default/Cookies.json"))))
+            self.assertTrue(FileTool().read_text(str(self.write("data/memory.json", "{}"))).ok)
+            self.assertTrue(FileTool().read_text(str(self.write("work/accounts.json", "{}"))).ok)
+
+    def test_search_skips_credential_files(self) -> None:
+        self.write("credentials.json")
+        self.write(".ssh/notes.txt")
+        self.write("plan.md", "needle in the plan\n")
+        result = FileTool().search_text("needle", str(self.base))
+        self.assertEqual([Path(str(m["path"])).name for m in result.data["matches"]], ["plan.md"])
+        self.assertRefused(FileTool().search_text("needle", str(self.base / "credentials.json")))
+
+    def test_ordinary_files_with_similar_names_are_read(self) -> None:
+        tool = FileTool()
+        for relative in ("environment.md", "notes/keys-to-success.txt", "credentials-guide.md", "env/setup.txt"):
+            self.assertTrue(tool.read_text(str(self.write(relative, "fine\n"))).ok, relative)
+        self.assertNotIn("credential", tool.read_text(str(self.write(".env.example", "A=1\n"))).message)
+
+
 if __name__ == "__main__":
     unittest.main()
 

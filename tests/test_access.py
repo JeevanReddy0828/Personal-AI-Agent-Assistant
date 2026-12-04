@@ -124,6 +124,30 @@ class CommandTests(unittest.TestCase):
                 with self.subTest(command):
                     self.assertIsNone(refused_command(command))
 
+    def test_a_personal_account_may_send_its_own_picture_or_recording_with_a_card(self) -> None:
+        # The owner's decision: these upload one named file after an everyday card. The rest of
+        # what reads a file (extract text, index file, process file) stays a developer's.
+        with acting_as(PERSONAL):
+            for command in (
+                "describe image C:/pics/a.png",
+                "look at image C:/pics/a.png",
+                "describe video C:/clips/a.mp4",
+                "watch video C:/clips/a.mp4",
+                "ocr C:/pics/a.png",
+                "ocr image C:/pics/a.png",
+                "transcribe C:/memo.wav",
+            ):
+                with self.subTest(command):
+                    self.assertIsNone(refused_command(command))
+                    self.assertTrue(everyday_form(command.lower()))
+            for command, form in (
+                ("extract text C:/pics/a.png", "extract text"),
+                ("index file C:/pics/a.png", "index file"),
+                ("process file C:/pics/a.png", "process file"),
+            ):
+                with self.subTest(command):
+                    self.assertEqual(refused_command(command), form)
+
     def test_nobody_else_is_refused_anything(self) -> None:
         for principal in (DEV, None):
             with acting_as(principal):
@@ -717,6 +741,27 @@ class OverTheWebTests(unittest.TestCase):
             with self.subTest(route):
                 status, _body, headers = self.call("personal", route, {} if route in posts else None)
                 self.assertEqual((status, headers.get("X-Jarvis-Denied")), (403, "role"))
+
+    def test_a_personal_account_may_upload_a_picture_or_a_clip_and_nothing_else(self) -> None:
+        # A bare picture in the web app runs `describe image`, which asks with a card; any other
+        # file would only reach a developer's command, so it is refused before it is written.
+        import base64
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(self.webui, "UPLOAD_DIR", Path(tmp.name)):
+            data = base64.b64encode(b"\xff\xd8\xff\xe0").decode()
+            for name in ("photo.jpg", "clip.mp4"):
+                with self.subTest(name):
+                    status, body, _ = self.call("personal", "/api/upload", {"name": name, "data": data})
+                    self.assertEqual(status, 200, body)
+                    self.assertTrue(Path(body["path"]).is_file())
+            for name in ("notes.txt", "id_ed25519", "upload.bin"):
+                with self.subTest(name):
+                    status, body, headers = self.call("personal", "/api/upload", {"name": name, "data": data})
+                    self.assertEqual((status, headers.get("X-Jarvis-Denied")), (403, "role"), body)
+            self.assertEqual(len([path for path in Path(tmp.name).rglob("*") if path.is_file()]), 2)
+            self.assertEqual(self.call("dev", "/api/upload", {"name": "notes.txt", "data": data})[0], 200)
 
     def test_one_account_cannot_see_or_answer_anothers_approval(self) -> None:
         broker = self.webui._APPROVALS

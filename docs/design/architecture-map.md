@@ -286,7 +286,13 @@ Tools (tools/): files (`scan files <path> by size` lists the largest across the 
             S-color image of the alpha-ray diffraction pattern...", fabricated from training
             data — dropping them took the extraction from 2121 characters to 901, all real.
             Any failure, including a blank extraction, falls through to Tesseract.
-            **STT**: Vosk lightweight or Whisper, see voice.md), webcam (vision extra),
+            **STT**: Vosk lightweight or Whisper, see voice.md. **A file the request names
+            asks first** (`ask=True` from `transcribe`, `ocr`, `extract text`, `index file`,
+            `process file`): just before nemotron-parse or Riva would receive it, a HIGH card
+            "Send an image/an audio file to <provider>: <name>". Tesseract, Vosk and Whisper
+            never ask. A "no" raises `ApprovalDenied` before any bytes go and does not fall
+            back to a local engine. The live voice input (`/api/transcribe`) and the page's
+            own recordings (`/api/recordings/transcribe`) leave `ask` off), webcam (vision extra),
         obsidian (vault memory: metadata-weighted search [title/alias/summary > body],
             alias-aware resolve, link-aware `context_for` for `ask vault`, and `audit`
             for orphans/broken-links/missing-summary — Obsidian best-practice patterns)
@@ -415,7 +421,8 @@ Subsystems: decisions.py (the chat tier choice as a fixed pipeline of steps - co
         list. `jobright pull` command → `import_leads` at the `lead` stage; schedule daily
         via `schedule command "jobright pull"`),
         tools/resume_pdf.py (renders the tailored HTML resume to a Letter PDF via the
-        `browser` Chromium — no LaTeX toolchain needed), reminders.py, metrics.py, health.py,
+        `browser` Chromium — no LaTeX toolchain needed), reminders.py (a file that exists but
+        cannot be read raises `RemindersUnreadable`, never reads as empty), metrics.py, health.py,
         briefing.py (the daily briefing in the user's own format: `briefing set weather in Boston,
             AI news, my shopping list and reminders`, `briefing add|remove …`, `briefing format`,
             `briefing reset`, and said naturally: "set my briefing to …", "take the news out of my
@@ -438,7 +445,8 @@ Subsystems: decisions.py (the chat tier choice as a fixed pipeline of steps - co
             recorded; OperationCancelled still ends the turn. Still developer-only, as the old
             status briefing was: widening it to a personal account is a decision not yet made.
             Schedule it with `schedule daily at 07:30 :: briefing`),
-        agents/control_room.py (specialist roster), safety.py, audit.py,
+        agents/control_room.py (specialist roster), safety.py, audit.py (rotated; `redact`
+        strips keys, tokens and `password=` values, and a failed sign-in keeps two characters),
         failures.py (FailureLog: every `except` that swallows also records here -
             `failures` command, `/api/failures`. This exists because graceful
             degradation hid two outages: a tier returning HTTP 400 on every request

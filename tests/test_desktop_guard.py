@@ -46,5 +46,28 @@ class HarnessImportTests(unittest.TestCase):
                 self.assertEqual(result.stdout.strip(), "inert", result.stderr[-2000:])
 
 
+class AppWindowTests(unittest.TestCase):
+    """`run_desktop` opens Edge or Chrome with `subprocess.Popen` when pywebview is missing, and
+    the guard left that live: a test that called it without patching would open a window here.
+    Identity is asserted before any call, so a live launcher fails the test without running."""
+
+    def test_the_app_window_is_inert_after_a_reload_too(self) -> None:
+        import importlib
+
+        import desktop_guard
+
+        import laptop_agent.webui as webui
+
+        self.assertIs(webui._launch_app_window, desktop_guard.app_window)
+        # Tests reload webui, which redefines the launcher; the guard must survive that.
+        importlib.reload(webui)
+        self.assertIs(webui._launch_app_window, desktop_guard.app_window)
+        before = len(desktop_guard.LAUNCHED)
+        window = webui._launch_app_window("http://127.0.0.1:1/")
+        self.assertEqual(window.wait(), 0)
+        self.assertEqual(window.poll(), 0)
+        self.assertEqual(desktop_guard.LAUNCHED[before:], ["http://127.0.0.1:1/"])
+
+
 if __name__ == "__main__":
     unittest.main()

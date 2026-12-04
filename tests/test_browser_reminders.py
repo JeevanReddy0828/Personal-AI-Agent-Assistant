@@ -231,6 +231,22 @@ class ReminderDeliveryInTheBrowser(unittest.TestCase):
         }""")
         self.assertTrue(on_top, "a reminder covers the settings the user just opened")
 
+    def test_an_unreadable_reminders_file_is_said_on_screen(self):
+        # The poll swallowed the failure, so due reminders stopped and nothing said why.
+        self.store.add((datetime.now(UTC) - timedelta(minutes=1)).isoformat(), "call mom")
+        with (
+            patch("laptop_agent.reminders.read_json", side_effect=PermissionError("locked")),
+            patch("laptop_agent.reminders.record_failure"),
+        ):
+            self.page.goto(self.url)
+            self.assertIsNotNone(self.card_box())
+            notice = self.page.locator("#remtray [data-rem-notice]")
+            self.assertIn("could not be read", notice.inner_text())
+            self.assertEqual(self.page.locator("#remtray [data-rem]").count(), 0)
+        self.page.evaluate("checkReminders()")
+        self.page.wait_for_selector("#remtray [data-rem]")
+        self.assertEqual(self.page.locator("#remtray [data-rem-notice]").count(), 0)
+
     def test_reminder_text_is_text_not_markup(self):
         self.store.add((datetime.now(UTC) - timedelta(minutes=1)).isoformat(), "<img src=x onerror=alert(1)>")
         self.page.goto(self.url)

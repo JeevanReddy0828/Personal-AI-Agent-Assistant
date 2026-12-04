@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from collections import Counter, deque
@@ -108,6 +109,10 @@ GUARDED = (
     "unwatch",
     "briefing set",
     "job add",
+    # Stored text the briefing, reminders and lists show back as the user's own: a page could plant it
+    # (security review). A timer keeps the name it is given; an alarm is only ever labelled "Alarm".
+    "reminder add",
+    "timer",
     "screenshot",
     "play music",
     "window",
@@ -174,8 +179,6 @@ SAFE = (
     "jobs",
     "tasks",
     "reminders due",
-    "reminder add",
-    "timer",
     "alarm",
     "timers",
     "alarms",
@@ -278,6 +281,12 @@ def group_of(command: str) -> tuple[str, str]:
         for form in forms:
             if _matches(lowered, form) and len(form) > len(best[1]):
                 best = (name, form)
+    if best[1] == "list":
+        # `list <name> add <items>` stores text like `remember` does; the name between keeps it out of a
+        # fixed form. Read with the regex `_list_command` uses, so the verb it runs is the verb judged here.
+        verb = re.match(r"list (?P<name>.+?)\s+(?P<verb>show|add|remove|clear|has)\b", lowered)
+        if verb and verb.group("verb") == "add":
+            return ("guarded", "list add")
     return best
 
 
