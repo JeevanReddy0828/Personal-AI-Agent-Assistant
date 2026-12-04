@@ -451,7 +451,7 @@
     // A JavaScript block in a reply opens in the code playground, ready to run.
     if(root.closest&&root.closest('.msg'))root.querySelectorAll('pre>code:not([data-dec])').forEach(code=>{
       code.dataset.dec='1';
-      if(!ideRunnable(code.dataset.lang||''))return;
+      if(!ideRunnable(code.dataset.lang||'',code.textContent))return;
       const bar=document.createElement('div');bar.className='oactions codeacts';
       bar.appendChild(actionBtn('Open in IDE','Open this code in the code playground',()=>openInIde(code.textContent)));
       code.parentNode.after(bar);
@@ -1083,11 +1083,12 @@
     const showStatus=(text)=>{stopStatus();md.innerHTML='<span class="think" role="status" aria-label="Working"><i></i></span><span class="tiernote toolstatus"></span>';const note=md.querySelector('.toolstatus');const paint=()=>{note.textContent=text+'… '+Math.floor((performance.now()-t0)/1000)+'s';};paint();statusTimer=setInterval(paint,1000);};
     // The model's reasoning, live: a Thinking block above the reply, open while it thinks and
     // folded once the answer starts. Only a model that sends reasoning ever gets one.
-    let thinkBox=null, thinkText='', thinkT0=0, thinkFolded=false;
+    let thinkBox=null, thinkT0=0, thinkFolded=false;
     const showThought=(text)=>{
       if(!thinkBox){thinkBox=document.createElement('details');thinkBox.className='thinkblk live';thinkBox.open=true;
         thinkBox.innerHTML='<summary>Thinking…</summary><div class="thinktext"></div>';md.before(thinkBox);thinkT0=performance.now();}
-      thinkText+=text;const box=thinkBox.querySelector('.thinktext');box.textContent=thinkText;box.scrollTop=box.scrollHeight;chat.scrollTop=chat.scrollHeight;};
+      const box=thinkBox.querySelector('.thinktext');box.append(text);   // appended, not rewritten: a long think is thousands of pieces
+      box.scrollTop=box.scrollHeight;chat.scrollTop=chat.scrollHeight;};
     const foldThought=()=>{if(!thinkBox||thinkFolded)return;thinkFolded=true;thinkBox.open=false;thinkBox.classList.remove('live');
       thinkBox.querySelector('summary').textContent='Thought for '+Math.max(1,Math.round((performance.now()-thinkT0)/1000))+'s';};
     currentAbort=new AbortController();currentRequest=uuid();
@@ -1107,7 +1108,7 @@
           let ev; try{ev=JSON.parse(line.slice(5).trim());}catch(e){continue;}
           if(ev.type==='token'){stopStatus();foldThought();if(!tFirst)tFirst=performance.now();if(speakStream&&!streamed)vmark('reply');streamed+=ev.text;md.innerHTML=mdToHtml(streamed);chat.scrollTop=chat.scrollHeight;}
           else if(ev.type==='reasoning'){if(typeof ev.text==='string'&&ev.text&&!thinkFolded)showThought(ev.text);}
-          else if(ev.type==='reset'){streamed='';md.innerHTML='';ttsQueue=[];if(thinkBox){thinkBox.remove();thinkBox=null;thinkText='';thinkFolded=false;}}
+          else if(ev.type==='reset'){streamed='';md.innerHTML='';ttsQueue=[];if(thinkBox){thinkBox.remove();thinkBox=null;thinkFolded=false;}}
           else if(ev.type==='tts'){if(speakStream&&myEpoch===ttsEpoch)enqueueTTS(ev.text);}
           else if(ev.type==='approval'){showApproval(ev.request);}
           else if(ev.type==='status'){if(!streamed&&typeof ev.text==='string')showStatus(ev.text);}
@@ -2875,18 +2876,20 @@
      opaque origin: it cannot read this page, its token or its storage, nor call the app as you.
      A srcdoc frame inherits this page's CSP (script-src 'nonce-…', no 'unsafe-eval'), so the code
      is placed in a <script> carrying the page's nonce rather than eval'd, and the frame's own
-     meta policy (default-src 'none') then blocks every request it could make, which also keeps
-     that nonce from leaving the frame. Nothing runs on the server. ---- */
+     meta policy (default-src 'none') blocks the requests it could make. It can still navigate itself
+     to a site the page's frame-src allows (OpenStreetMap, for the map), so the page promises no access
+     to the app, not no network. Nothing runs on the server. ---- */
   const IDE_NONCE='{{NONCE}}', IDE_KEY='jarvisIdeCode', IDE_MAX_LINES=1000;
   const IDE_SAMPLE='// Write JavaScript and press Run (Ctrl+Enter).\nconst names = ["Ada", "Grace", "Linus"];\nfor (const name of names) {\n  console.log(`Hello, ${name}!`);\n}\n';
   const ideCode=document.getElementById('ideCode'), ideGutter=document.getElementById('ideGutter'), ideOut=document.getElementById('ideOut'),
     ideExp=document.getElementById('ideExplainOut'), ideRunBtn=document.getElementById('ideRun'), ideStopBtn=document.getElementById('ideStop'),
     ideExplainBtn=document.getElementById('ideExplain'), ideHost=document.getElementById('ideHost');
   let ideFrame=null, ideRunId=0, ideT0=0, ideLinesOut=0, ideError='', ideTabFree=false, ideAbort=null;
-  function ideRunnable(lang){return ['','js','javascript','node','mjs'].indexOf(lang)>=0;}
+  // A block with no language opens only when it reads as JavaScript; models often leave shell and Python unlabelled.
+  function ideRunnable(lang,code){if(lang)return ['js','javascript','node','mjs'].indexOf(lang)>=0;return (/\b(console\.\w+|const|let|var|function)\b|=>/).test(code||'');}
   function ideLines(){const n=ideCode.value.split('\n').length;let s='';for(let i=1;i<=n;i++)s+=i+'\n';ideGutter.textContent=s;ideGutter.scrollTop=ideCode.scrollTop;}
   function ideSave(){try{localStorage.setItem(IDE_KEY,ideCode.value);}catch(e){}}
-  function ideEdited(){ideLines();ideSave();}
+  function ideEdited(){ideLines();ideSave();ideError='';}   // an error belongs to the code that raised it
   // Tab indents (Shift+Tab outdents) the line or every selected line; Escape then Tab leaves the editor.
   function ideIndent(out){
     const v=ideCode.value, a=ideCode.selectionStart, b=ideCode.selectionEnd, from=v.lastIndexOf('\n',a-1)+1;
@@ -2928,8 +2931,9 @@
       "window.addEventListener('unhandledrejection',function(e){var r=e.reason;P('error',['Uncaught (in promise) '+(r&&r.message?r.message:S(r))])})})();";
     // A closing script tag or an HTML comment opener in the code would end or confuse its script
     // element (and, written literally here, this page's own); the escaped forms mean the same
-    // inside JavaScript strings, comments and regular expressions.
-    const safe=code.replace(/<\/(script)/gi,'<\\/$1').replace(/<!-{2}/g,'<\\!--');
+    // inside JavaScript strings, comments and regular expressions (`\x21` is "!", and unlike `\!` it
+    // is valid in a unicode-mode regular expression too).
+    const safe=code.replace(/<\/(script)/gi,'<\\/$1').replace(/<!-{2}/g,'<\\x21--');
     const tag='<script nonce="'+IDE_NONCE+'">', end='<\/script>';
     return '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'nonce-'+IDE_NONCE+'\'">'+tag+bridge+end+'\n'+
       tag+'\n'+safe+'\n'+end+tag+'parent.postMessage({ide:'+run+',kind:"done"},"*")'+end;

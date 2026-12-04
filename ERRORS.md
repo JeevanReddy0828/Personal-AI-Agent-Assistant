@@ -711,6 +711,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   re-navigate after the first redirect; future + deadline + cancel. (09-28)
 
 ### Page and UI
+- **Live thinking: a model that thought but never answered held the turn for good, and its thoughts
+  stayed above the next tier's reply** → a thought satisfied the 12 s first-word deadline and nothing
+  timed the answer after it, and a tier ending with thoughts only never reset the page → the answer
+  must start within `ANSWER_AFTER_THOUGHT_SECONDS` (90 s, `_NoAnswer`), and a tier that ends or is
+  left with thoughts but no answer resets the stream (`test_first_word.py`). (12-03)
 - **CI's browser job: the page was 391px wide on a 390px phone** (chat view, and a personal account's
   composer) → the new Code nav button left the phone header no spare room, and Linux's fonts are a
   pixel wider than Windows', so it passed locally → the Code button is hidden at ≤520px (the

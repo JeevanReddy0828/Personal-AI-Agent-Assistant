@@ -141,6 +141,50 @@ class FirstWordTests(unittest.TestCase):
         self.assertEqual(len(thoughts), 5)
         self.assertEqual(why, [])
 
+    @staticmethod
+    def resettable_thinking_sink() -> tuple[object, list[str], list[str], list[bool]]:
+        token, answer, thoughts = FirstWordTests.thinking_sink()
+        resets: list[bool] = []
+
+        def reset() -> None:
+            resets.append(True)
+            thoughts.clear()
+
+        token.reset = reset  # type: ignore[attr-defined]
+        return token, answer, thoughts, resets
+
+    def test_a_tier_that_only_thinks_clears_its_thoughts_for_the_next(self) -> None:
+        class ThinksOnly:
+            def stream_answer(self, *args, thoughts=False):
+                yield Thought("pondering, ")
+                yield Thought("still pondering")
+
+        token, answer, thoughts, resets = self.resettable_thinking_sink()
+        self.assertEqual(AgentOrchestrator._tier_reply(ThinksOnly(), "hi", {}, [], token), "")
+        self.assertEqual(resets, [True], "the page kept a failed tier's thinking for the next tier")
+        self.assertEqual((answer, thoughts), ([], []))
+
+    def test_a_tier_still_thinking_when_the_answer_is_due_is_left(self) -> None:
+        class ThinksOnAndOn:
+            def stream_answer(self, *args, thoughts=False):
+                for _ in range(60):
+                    yield Thought("more ")
+                    time.sleep(0.05)
+                yield "too late"
+
+        token, answer, _thoughts, resets = self.resettable_thinking_sink()
+        why: list[tuple[str, str]] = []
+        with patch.object(chat_tiers, "ANSWER_AFTER_THOUGHT_SECONDS", 0.4):
+            started = time.monotonic()
+            reply = AgentOrchestrator._tier_reply(ThinksOnAndOn(), "hi", {}, [], token, failures=why)
+            waited = time.monotonic() - started
+        self.assertEqual(reply, "")
+        self.assertEqual(answer, [])
+        self.assertLess(waited, 1.5, "a tier that kept thinking held the turn")
+        self.assertEqual(resets, [True])
+        self.assertEqual(why[-1][0], DEGRADED)
+        self.assertIn("without starting its answer", why[-1][1])
+
     def test_the_turn_trace_keeps_the_thinking_sink(self) -> None:
         token, _answer, thoughts = self.thinking_sink()
         traced = AgentOrchestrator._traced_tokens(token, TurnTrace())

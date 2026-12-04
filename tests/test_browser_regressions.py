@@ -2417,6 +2417,33 @@ class BrowserRegressions(unittest.TestCase):
         self.wait_js("() => document.body.dataset.view === 'code'")
         self.assertEqual(page.eval_on_selector("#ideCode", "e => e.value"), "console.log(1 + 1);")
 
+    def test_an_unlabelled_block_opens_in_the_playground_only_when_it_reads_as_javascript(self):
+        fence = "```"
+        self.page.evaluate(
+            "t => renderMsg('bot', t)",
+            f"Install it:{NEWLINE}{fence}{NEWLINE}pip install requests{NEWLINE}{fence}{NEWLINE}"
+            f"Then:{NEWLINE}{fence}{NEWLINE}const n = 2;{NEWLINE}console.log(n * 2);{NEWLINE}{fence}",
+        )
+        buttons = self.page.locator(".msg.bot .codeacts .oact")
+        self.assertEqual(buttons.count(), 1, "a shell command was offered to the JavaScript playground")
+
+    def test_explain_never_sends_an_error_from_code_since_edited(self):
+        self.page.evaluate("location.hash = '#/code'")
+        self.run_code("nope();", "nope")
+        self.assertIn("nope", self.page.evaluate("ideError"))
+        self.page.focus("#ideCode")
+        self.page.keyboard.press("End")
+        self.page.keyboard.type(" // fixed")
+        self.assertEqual(self.page.evaluate("ideError"), "", "an edit kept the old code's error for Explain")
+
+    def test_the_playground_runs_a_unicode_regular_expression_for_a_comment_opener(self):
+        self.page.evaluate("location.hash = '#/code'")
+        lines = self.run_code(
+            "const re = /<!--(.*?)-->/u;" + NEWLINE + "console.log('matched', re.test('<!--a-->'));", "Finished"
+        )
+        texts = [line["text"] for line in lines]
+        self.assertIn("matched true", texts, texts)
+
     def test_regenerate_refuses_a_turn_that_was_never_saved(self):
         """A wake-word turn is shown but not saved; regenerating it must not resend (and
         delete) the saved question before it."""

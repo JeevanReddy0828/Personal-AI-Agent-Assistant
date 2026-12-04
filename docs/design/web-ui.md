@@ -222,8 +222,11 @@ frame inherits the page's CSP, which has no `'unsafe-eval'`, so the code is not 
 is written into a `<script>` carrying the page's nonce, after a one-line bridge script that
 forwards `console.*`, errors (with the line counted from the user's first line) and unhandled
 rejections by `postMessage`. The frame's own `<meta>` CSP adds `default-src 'none'`, so the
-code can make no request at all, which also keeps the nonce it can see from leaving the frame;
-a `</script` or `<!--` in the code is escaped first. Measured in Playwright's Chromium, a busy
+code can fetch nothing. It can still navigate itself to a site the page's `frame-src` allows
+(`www.openstreetmap.org`, for the map), so the page promises no access to the app, not no network;
+the nonce it can see is the process's script nonce, worth nothing without an HTML injection in the
+page. A `</script` or `<!--` in the code is escaped first, the latter as `<\x21--`, which every
+JavaScript context (unicode-mode regular expressions included) reads as `<!--`. Measured in Playwright's Chromium, a busy
 loop in the frame does not stall the page (a sandboxed frame runs in its own process), so Stop,
 which removes the frame, ends a runaway loop; that was not measured in the desktop window's
 WebView2. **Explain** posts the code and the last error to `/api/explain`, which streams
