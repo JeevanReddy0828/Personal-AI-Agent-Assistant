@@ -119,6 +119,7 @@ in words, and add a contract row in `selfcheck.py`. Then `tests/test_<tool>.py`.
 | `codefix.py` | `code run <script.py>`, `code fix <script.py>`: runs a Python script (asked), then shows a proposed fix on a card; refuses a script changed since the proposal and keeps each old version in a unique backup. |
 | `terminal.py` | `run command …`: shell commands with a preview, a timeout and approval. |
 | `messaging.py` | `message whatsapp|telegram …`: the message opened in the app's share link after a card; the user presses send. |
+| `surge_sms.py` | `sms <number> :: <text>`, `sms code <number>`, `sms verify <code>`: real texts and one-time codes through Surge (optional `surge` extra); every send asks first and a denied card sends nothing. |
 | `music.py` | Media keys, volume levels and YouTube music; refuses to treat "my voicemail" as a song. |
 | `webcam.py` | One camera frame for the vision model (`vision` extra). |
 | `transcribe.py` | OCR (NVIDIA parse, Tesseract) and speech-to-text (Riva, Vosk, Whisper). |

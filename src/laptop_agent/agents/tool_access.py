@@ -32,6 +32,7 @@ from laptop_agent.tools.imagegen import ImageTool
 from laptop_agent.tools.mcp import McpTool
 from laptop_agent.tools.messaging import MessagingTool
 from laptop_agent.tools.news import NewsTool
+from laptop_agent.tools.surge_sms import SurgeSMSTool
 from laptop_agent.tools.transcribe import IMAGE_EXTENSIONS, MEDIA_EXTENSIONS
 from laptop_agent.tools.translate import TranslateTool
 from laptop_agent.tools.travel import TravelTool
@@ -59,6 +60,32 @@ class ToolAccess:
         if self._messaging_cache is None:
             self._messaging_cache = MessagingTool(self.context.web.approval_gate)
         return self._messaging_cache
+
+    def _sms(self) -> SurgeSMSTool:
+        if self._surge_sms_cache is None:
+            self._surge_sms_cache = SurgeSMSTool(self.context.web.approval_gate)
+        return self._surge_sms_cache
+
+    def _sms_command(self, command: str) -> ToolResult:
+        """`sms <number> :: <text>`, `sms code <number>`, `sms verify <code>`: real texts.
+
+        Not an instant route on purpose: a spoken "text john saying ..." stays chat, and an
+        SMS only ever goes to a number the user typed with the command.
+        """
+        rest = command[len("sms"):].strip()
+        wanted = re.match(r"code\s+(.+)$", rest, re.IGNORECASE | re.DOTALL)
+        if wanted:
+            return self._sms().start_verification(wanted.group(1).strip())
+        verify = re.match(r"verify\s+(\d{6})\s*$", rest, re.IGNORECASE)
+        if verify:
+            return self._sms().check_verification(verify.group(1))
+        if "::" in rest:
+            to, body = rest.split("::", 1)
+            return self._sms().send(to.strip(), body.strip())
+        return ToolResult.failure(
+            "Say it like: sms +18015551234 :: your table is ready. "
+            "A login code is `sms code +18015551234`, then `sms verify 123456`."
+        )
 
     # The web client sends each reply's tool data back as one JSON line after this marker.
     _PICTURE_DATA = re.compile(r"\[tool result data, context only[^\]\n]*\]\s*(\{.*\})\s*$")

@@ -844,6 +844,7 @@ Everything is optional — **System status → Setup** says which of these a cap
 | **Translation** | `RIVA_NMT_FUNCTION_ID` | NVIDIA's hosted `riva-translate-1.6b`, same key as speech; the `riva` extra. |
 | **Web search** | `SEARCH_PROVIDER`, `SEARCH_API_KEY` (or `BRAVE_API_KEY` / `SERPER_API_KEY` / `SERPAPI_API_KEY`) | No key → DuckDuckGo; an API falls back to DuckDuckGo too. |
 | **Email** | `SMTP_*`, `IMAP_*`, `MICROSOFT_CLIENT_*` | Drafts need nothing; SMTP/IMAP (a Gmail app password) or OAuth unlock send/read. |
+| **Texts (SMS)** | `SURGE_API_KEY`, `SURGE_ACCOUNT_ID` | Surge, through the optional `surge` extra: `sms <number> :: <text>`, `sms code <number>`, `sms verify <code>`. Every send asks first; codes need only the key. |
 | **Google sign-in** | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | A Desktop OAuth client. `GOOGLE_REDIRECT_URI` belongs to the older email OAuth only. |
 | **Memory** | `OBSIDIAN_VAULT` | The vault root (where `.obsidian` lives). |
 | **Job search** | `JOBRIGHT_EMAIL`, `JOBRIGHT_PASSWORD`, `JOBRIGHT_MAX_YEARS`, `JOBRIGHT_MIN_MATCH`, `BROWSER_USER_DATA_DIR` | Jobright login (session-cached) and lead filtering. |
@@ -875,6 +876,7 @@ python -m playwright install chromium    # for the browser extra
 | `browser` | Playwright form inspect/fill · Jobright scraper · PDF export of documents and résumés |
 | `desktop` | screenshots, app and media-key control |
 | `youtube` · `metrics` · `vision` | transcripts · CPU/GPU stats · webcam |
+| `surge` | real texts and one-time codes through Surge's SMS API (`surge-sdk`) |
 
 ---
 

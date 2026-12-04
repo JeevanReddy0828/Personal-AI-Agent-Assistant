@@ -59,6 +59,7 @@ from laptop_agent.tools.imagegen import ImageTool
 from laptop_agent.tools.learn import LearnTool
 from laptop_agent.tools.mcp import McpTool
 from laptop_agent.tools.messaging import MessagingTool
+from laptop_agent.tools.surge_sms import SurgeSMSTool
 from laptop_agent.tools.news import NewsTool
 from laptop_agent.tools.plugins import PluginTool
 from laptop_agent.tools.translate import TranslateTool
@@ -190,6 +191,7 @@ class AgentOrchestrator(
         self._plugins_lock = threading.Lock()
         self._youtube_tool_cache: YouTubeTool | None = None
         self._messaging_cache: MessagingTool | None = None
+        self._surge_sms_cache: SurgeSMSTool | None = None
         self._travel_tool_cache: TravelTool | None = None
         self._file_ops_cache: fileops.FileOps | None = None
         self._problem_solver_cache: ProblemSolver | None = None

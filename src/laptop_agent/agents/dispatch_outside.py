@@ -230,6 +230,9 @@ class OutsideDispatch:
                 return ToolResult.failure("Say it like: message whatsapp to mom :: I'm running late.")
             return self._messaging().prepare(parsed.group(1), parsed.group(2) or "", parsed.group(3))
 
+        if lowered == "sms" or lowered.startswith("sms "):
+            return self._sms_command(command)
+
         if lowered.startswith("open url "):
             return self.context.web.open_url(command[len("open url ") :].strip())
 
