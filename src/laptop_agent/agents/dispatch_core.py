@@ -445,10 +445,12 @@ class CoreDispatch:
             return self._read_screen(command[len("look at screen ") :].strip())
 
         if lowered.startswith("describe image "):
-            return self._describe_image(command[len("describe image ") :].strip())
+            target, _, question = command[len("describe image ") :].partition("::")
+            return self._describe_image(target.strip(), question.strip())
 
         if lowered.startswith("look at image "):
-            return self._describe_image(command[len("look at image ") :].strip())
+            target, _, question = command[len("look at image ") :].partition("::")
+            return self._describe_image(target.strip(), question.strip())
 
         if lowered.startswith("describe video "):
             return self._describe_video(command[len("describe video ") :].strip())

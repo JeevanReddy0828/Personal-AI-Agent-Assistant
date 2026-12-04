@@ -436,6 +436,12 @@ def _compose_command(command: str, attachments: object, *, personal: bool = Fals
         if len(paths) == 1:
             return _bare_attachment_command(paths[0], personal)
         return "multi " + " ;; ".join(_bare_attachment_command(path, personal) for path in paths)
+    # A personal account's question about its one picture or clip goes to the model that looks at
+    # it: routed, "what is the total" picked `extract text`, a developer's, and was refused.
+    if personal and len(paths) == 1:
+        bare = _bare_attachment_command(paths[0], personal)
+        if not bare.startswith("process file "):
+            return f"{bare} :: {command}"
     listing = "; ".join(paths)
     return (
         f"{command}\n\n[The user attached file(s) saved at: {listing}. "

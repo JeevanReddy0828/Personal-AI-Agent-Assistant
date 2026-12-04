@@ -52,6 +52,19 @@ class ComposeCommandTests(unittest.TestCase):
         self.assertEqual(_compose_command("", ["/tmp/a.jpg"], personal=True), "describe image /tmp/a.jpg")
         self.assertEqual(_compose_command("", ["/tmp/a.mp4"]), "process file /tmp/a.mp4")
 
+    def test_a_personal_accounts_question_goes_to_the_model_that_looks(self) -> None:
+        # Routed, "what is the total" picked `extract text`, a developer's, and was refused.
+        ask = "what is the total"
+        self.assertEqual(
+            _compose_command(ask, ["/tmp/r.png"], personal=True), "describe image /tmp/r.png :: what is the total"
+        )
+        self.assertEqual(
+            _compose_command(ask, ["/tmp/a.mp4"], personal=True), "describe video /tmp/a.mp4 :: what is the total"
+        )
+        for paths in (["/tmp/r.png"], ["/tmp/a.csv"]):
+            self.assertIn("attached file(s)", _compose_command(ask, paths))
+        self.assertIn("attached file(s)", _compose_command(ask, ["/tmp/a.csv"], personal=True))
+
     def test_bare_mixed_upload_routes_each_by_type(self) -> None:
         result = _compose_command("", ["/tmp/pic.jpg", "/tmp/data.csv"])
         self.assertEqual(result, "multi describe image /tmp/pic.jpg ;; process file /tmp/data.csv")
