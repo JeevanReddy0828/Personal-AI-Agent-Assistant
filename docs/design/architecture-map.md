@@ -286,7 +286,13 @@ Tools (tools/): files (`scan files <path> by size` lists the largest across the 
             S-color image of the alpha-ray diffraction pattern...", fabricated from training
             data — dropping them took the extraction from 2121 characters to 901, all real.
             Any failure, including a blank extraction, falls through to Tesseract.
-            **STT**: Vosk lightweight or Whisper, see voice.md), webcam (vision extra),
+            **STT**: Vosk lightweight or Whisper, see voice.md. **A file the request names
+            asks first** (`ask=True` from `transcribe`, `ocr`, `extract text`, `index file`,
+            `process file`): just before nemotron-parse or Riva would receive it, a HIGH card
+            "Send an image/an audio file to <provider>: <name>". Tesseract, Vosk and Whisper
+            never ask. A "no" raises `ApprovalDenied` before any bytes go and does not fall
+            back to a local engine. The live voice input (`/api/transcribe`) and the page's
+            own recordings (`/api/recordings/transcribe`) leave `ask` off), webcam (vision extra),
         obsidian (vault memory: metadata-weighted search [title/alias/summary > body],
             alias-aware resolve, link-aware `context_for` for `ask vault`, and `audit`
             for orphans/broken-links/missing-summary — Obsidian best-practice patterns)

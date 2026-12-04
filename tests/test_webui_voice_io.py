@@ -89,6 +89,29 @@ class VoiceIoApiTests(unittest.TestCase):
         self.assertTrue(heard["ok"])
         self.assertFalse(heard["failed"])
 
+    def test_talking_to_jarvis_never_raises_an_upload_card(self) -> None:
+        """A named file asks before Riva gets it; the live voice input must not, or every
+        utterance would wait on a card (and, with no chat stream open, be denied)."""
+        import laptop_agent.tools.transcribe as transcribe_module
+        from laptop_agent.safety import ApprovalGate
+
+        asked: list = []
+        gated = TranscribeTool(approval_gate=ApprovalGate(lambda request: asked.append(request) or False))
+        self.addCleanup(
+            object.__setattr__, webui._orchestrator.context, "transcribe", webui._orchestrator.context.transcribe
+        )
+        object.__setattr__(webui._orchestrator.context, "transcribe", gated)
+        audio = base64.b64encode(b"RIFF\x00\x00\x00\x00WAVEfake").decode()
+        with (
+            patch.dict("os.environ", {"LAPTOP_AGENT_STT": "auto"}),
+            patch.object(transcribe_module, "_riva_available", lambda: True),
+            patch.object(transcribe_module, "_riva_asr_backend", lambda t: {"text": "what time is it"}),
+        ):
+            body = json.loads(self._post("/api/transcribe", {"audio": audio, "ext": "wav"}).read())
+        self.assertEqual(asked, [])
+        self.assertTrue(body["ok"], body)
+        self.assertEqual(body["text"], "what time is it")
+
     def test_transcribe_rejects_empty(self) -> None:
         try:
             self._post("/api/transcribe", {"audio": ""})

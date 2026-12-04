@@ -5,12 +5,15 @@ import math
 import os
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from laptop_agent import nvcf
 from laptop_agent.cancellation import check_cancelled
 from laptop_agent.failures import record_failure
+from laptop_agent.safety import ApprovalDenied, ApprovalGate, ApprovalRequest, RiskLevel
 from laptop_agent.tools.base import ToolResult
 
 NL = chr(10)
@@ -30,6 +33,17 @@ OcrBackend = Callable[[Path], str]
 # An ASR backend turns a media path into a dict with at least a "text" key.
 AsrBackend = Callable[[Path], dict[str, object]]
 
+# Set while a file the user named is being read, so the engine chooser can ask just before a
+# hosted engine would receive it. A backend's signature stays a bare path, and the live voice
+# input, which never sets this, is not asked about every utterance.
+_BEFORE_UPLOAD: ContextVar[Callable[[Path, str], None] | None] = ContextVar("before_upload", default=None)
+
+
+def _confirm_upload(target: Path, provider: str) -> None:
+    confirm = _BEFORE_UPLOAD.get()
+    if confirm is not None:
+        confirm(target, provider)
+
 
 def _describe_extraction(name: str, text: str, max_chars: int, limit: int = 4000) -> str:
     """Show the text, not a count of it.
@@ -48,18 +62,50 @@ def _describe_extraction(name: str, text: str, max_chars: int, limit: int = 4000
 class TranscribeTool:
     """Extract text from images (OCR) and audio/video (speech-to-text).
 
-    Both operations are read-only and run locally, so they do not require an
-    approval gate. The heavy engines are optional: when an engine is missing the
-    tool returns a clear failure with an install hint instead of raising. The
-    actual engine call sits behind an injectable backend so the success path can
-    be exercised without the engine installed.
+    Both operations are read-only. The local engines (Tesseract, Vosk, Whisper) never
+    leave the laptop and do not ask. The hosted ones (nemotron-parse, Riva) upload the
+    file, so a file the request names (`ask=True`) asks at HIGH, a card in the web app,
+    just before it would be sent. The live voice input leaves `ask` off: it is speech the
+    user is saying to J.A.R.V.I.S, not a file on the disk. The heavy engines are optional:
+    when an engine is missing the tool returns a clear failure with an install hint
+    instead of raising. The actual engine call sits behind an injectable backend so the
+    success path can be exercised without the engine installed.
     """
 
-    def __init__(self, ocr_backend: OcrBackend | None = None, asr_backend: AsrBackend | None = None) -> None:
+    def __init__(
+        self,
+        ocr_backend: OcrBackend | None = None,
+        asr_backend: AsrBackend | None = None,
+        approval_gate: ApprovalGate | None = None,
+    ) -> None:
         self._ocr_backend = ocr_backend or _default_ocr_backend
         self._asr_backend = asr_backend or _default_asr_backend
+        self._gate = approval_gate
 
-    def ocr_image(self, path: str, max_chars: int = 20000) -> ToolResult:
+    @contextmanager
+    def _asking(self, ask: bool, what: str) -> Iterator[None]:
+        if not ask or self._gate is None:
+            yield
+            return
+        gate = self._gate
+
+        def confirm(target: Path, provider: str) -> None:
+            gate.require(
+                ApprovalRequest(
+                    action=f"Send {what} to {provider}: {target.name}",
+                    risk=RiskLevel.HIGH,
+                    reason=f"Reading it uses {provider}, so the file leaves this laptop.",
+                    preview=f"{target.name} ({target.stat().st_size // 1024} KB)",
+                )
+            )
+
+        token = _BEFORE_UPLOAD.set(confirm)
+        try:
+            yield
+        finally:
+            _BEFORE_UPLOAD.reset(token)
+
+    def ocr_image(self, path: str, max_chars: int = 20000, *, ask: bool = False) -> ToolResult:
         target = Path(path).expanduser().resolve()
         if not target.exists() or not target.is_file():
             return ToolResult.failure(f"Image does not exist: {target}")
@@ -69,7 +115,10 @@ class TranscribeTool:
                 supported=sorted(IMAGE_EXTENSIONS),
             )
         try:
-            text = self._ocr_backend(target)
+            with self._asking(ask, "an image"):
+                text = self._ocr_backend(target)
+        except ApprovalDenied:
+            raise
         except MissingDependencyError as exc:
             return ToolResult.failure(str(exc))
         except Exception as exc:  # pragma: no cover - depends on the live engine.
@@ -84,7 +133,7 @@ class TranscribeTool:
             truncated=len(cleaned) > max_chars,
         )
 
-    def transcribe_media(self, path: str, max_chars: int = 40000) -> ToolResult:
+    def transcribe_media(self, path: str, max_chars: int = 40000, *, ask: bool = False) -> ToolResult:
         target = Path(path).expanduser().resolve()
         if not target.exists() or not target.is_file():
             return ToolResult.failure(f"Media file does not exist: {target}")
@@ -94,7 +143,10 @@ class TranscribeTool:
                 supported=sorted(MEDIA_EXTENSIONS),
             )
         try:
-            result = self._asr_backend(target)
+            with self._asking(ask, "a video" if target.suffix.lower() in VIDEO_EXTENSIONS else "an audio file"):
+                result = self._asr_backend(target)
+        except ApprovalDenied:
+            raise
         except MissingDependencyError as exc:
             return ToolResult.failure(str(exc))
         except Exception as exc:
@@ -122,6 +174,7 @@ class TranscribeTool:
 # positioned regions, so a heading stays a heading. Measured on a 453KB screenshot:
 # 2.6s, 54 regions, types Page-header/Title/Section-header/Text/Table/Picture/Caption.
 _PARSE_MODEL = "nvidia/nemotron-parse"
+_PARSE_PROVIDER = "NVIDIA's hosted document reader"
 # Base64 inflates by 4/3 and the endpoint rejects very large bodies; a page scan is
 # comfortably under this.
 _PARSE_MAX_BYTES = 6_000_000
@@ -245,8 +298,11 @@ def _default_ocr_backend(target: Path) -> str:
     if engine == "tesseract":
         return _builtin_ocr_backend(target)
     if engine == "parse":
+        _confirm_upload(target, _PARSE_PROVIDER)
         return _nemotron_parse_ocr_backend(target)
     if _parse_available():
+        # Outside the try: "no" ends the reading here rather than becoming a fallback.
+        _confirm_upload(target, _PARSE_PROVIDER)
         try:
             text = _nemotron_parse_ocr_backend(target)
             if text.strip():
@@ -409,6 +465,7 @@ def _vosk_asr_backend(target: Path) -> dict[str, object]:
 RIVA_SERVER = "grpc.nvcf.nvidia.com:443"
 RIVA_ASR_FUNCTION_ID = "d3fe9151-442b-4204-a70d-5fcc597fd610"
 RIVA_ASR_NAME = "ai-parakeet-tdt-0_6b-v2"
+_RIVA_PROVIDER = "NVIDIA's hosted speech recognition"
 
 
 def _riva_key() -> str:
@@ -559,12 +616,16 @@ def _default_asr_backend(target: Path) -> dict[str, object]:
     point of a local-first app is that the network is optional."""
     engine = os.environ.get("LAPTOP_AGENT_STT", "auto").strip().lower()
     if engine == "riva":
+        _confirm_upload(target, _RIVA_PROVIDER)
         return _riva_asr_backend(target)
     if engine == "vosk":
         return _vosk_asr_backend(target)
     if engine == "whisper":
         return _builtin_asr_backend(target)
     if target.suffix.lower() == ".wav" and _riva_available():
+        # Outside the try: a denial is a RuntimeError, which would otherwise read as a failed
+        # hosted call and carry on with a local engine the user did not choose.
+        _confirm_upload(target, _RIVA_PROVIDER)
         try:
             return _riva_asr_backend(target)
         except _hosted_failures() as exc:
