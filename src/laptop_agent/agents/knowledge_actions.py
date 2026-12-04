@@ -313,14 +313,34 @@ class KnowledgeActions:
         target = path.strip().strip("'\"")
         if not target or not Path(target).is_file():
             return ToolResult.failure(f"Image not found: {target}")
+        # Before any card: one approval sent `~/.ssh/id_ed25519` to the vision model's provider.
+        if Path(target).suffix.lower() not in IMAGE_EXTENSIONS:
+            return ToolResult.failure(
+                f"That isn't a picture I know ({', '.join(sorted(IMAGE_EXTENSIONS))}).", path=target
+            )
         prompt = question.strip() or "Describe this image in detail. What is shown?"
+        asked = getattr(getattr(self.vision_planner, "provider", None), "describe_image", None) is not None
+        if asked:
+            # HIGH, not MEDIUM: the web app runs MEDIUM without a card, and the picture leaves
+            # this computer for the hosted model. A refusal raises before the OCR fallback too.
+            # Everyday: a personal account may send its own picture, with this card.
+            self.context.web.approval_gate.require(
+                ApprovalRequest(
+                    action=f"Send a picture to the hosted vision model: {Path(target).name}",
+                    risk=RiskLevel.HIGH,
+                    reason="describe image uploads the file to the vision model's provider.",
+                    preview=f"{Path(target).name} ({Path(target).stat().st_size // 1024} KB)",
+                    everyday=True,
+                )
+            )
         why: list[tuple[str, str]] = []
         described = self._describe_with_vision(target, prompt, why=why)
         if described is not None:
             return ToolResult.success(described, path=target, vision=True)
-        return self._read_text_instead(target, "the image", self._vision_gap(why), path=target)
+        # The reader asks for itself only when the vision card was not shown: one card a request.
+        return self._read_text_instead(target, "the image", self._vision_gap(why), ask=not asked, path=target)
 
-    def _read_text_instead(self, source: str, what: str, gap: str, **data: object) -> ToolResult:
+    def _read_text_instead(self, source: str, what: str, gap: str, *, ask: bool = False, **data: object) -> ToolResult:
         """The text in a picture the vision model could not look at, shown rather than counted,
         with the reason it could not look.
 
@@ -328,7 +348,7 @@ class KnowledgeActions:
         of it, and the next one said "no vision model is configured" while one was configured
         and had been retired (HTTP 410). The text goes in `ocr_text`, not `text`: a routed
         reply rebuilds its message from `text`, which would drop the reason again."""
-        ocr = self.context.transcribe.ocr_image(source)
+        ocr = self.context.transcribe.ocr_image(source, ask=ask)
         text = str(ocr.data.get("text") or "").strip() if ocr.ok else ""
         if text:
             return ToolResult.success(
@@ -373,13 +393,16 @@ class KnowledgeActions:
             clip, why = prepare_clip(source, Path(scratch))
             if clip is None:
                 return ToolResult.failure(why, path=str(source))
-            # The clip leaves this computer for the hosted model, so it is asked about first.
+            # The clip leaves this computer for the hosted model, so it is asked about first, and
+            # at HIGH: the web app runs MEDIUM without a card. Everyday: a personal account may
+            # send its own clip, with this card.
             self.context.web.approval_gate.require(
                 ApprovalRequest(
                     action=f"Send a video to the hosted model: {source.name}",
-                    risk=RiskLevel.MEDIUM,
+                    risk=RiskLevel.HIGH,
                     reason="describe video uploads the clip to the video model's provider.",
                     preview=f"{source.name} ({clip.stat().st_size // 1024} KB)",
+                    everyday=True,
                 )
             )
             report_progress("Watching the video")

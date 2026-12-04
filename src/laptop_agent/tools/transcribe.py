@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from laptop_agent import nvcf
+from laptop_agent.access import is_personal
 from laptop_agent.cancellation import check_cancelled
 from laptop_agent.failures import record_failure
 from laptop_agent.safety import ApprovalDenied, ApprovalGate, ApprovalRequest, RiskLevel
@@ -83,11 +84,26 @@ class TranscribeTool:
         self._gate = approval_gate
 
     @contextmanager
-    def _asking(self, ask: bool, what: str) -> Iterator[None]:
+    def _asking(self, ask: bool, what: str, target: Path) -> Iterator[None]:
         if not ask or self._gate is None:
             yield
             return
         gate = self._gate
+        preview = f"{target.name} ({target.stat().st_size // 1024} KB)"
+        # Everyday: a personal account may have its own file read (the owner's call), but only
+        # with a card, so it asks here whichever engine reads it, and once.
+        if is_personal():
+            gate.require(
+                ApprovalRequest(
+                    action=f"Read {what}: {target.name}",
+                    risk=RiskLevel.HIGH,
+                    reason="Reading a file on this laptop; a hosted engine sends it to NVIDIA.",
+                    preview=preview,
+                    everyday=True,
+                )
+            )
+            yield
+            return
 
         def confirm(target: Path, provider: str) -> None:
             gate.require(
@@ -95,7 +111,8 @@ class TranscribeTool:
                     action=f"Send {what} to {provider}: {target.name}",
                     risk=RiskLevel.HIGH,
                     reason=f"Reading it uses {provider}, so the file leaves this laptop.",
-                    preview=f"{target.name} ({target.stat().st_size // 1024} KB)",
+                    preview=preview,
+                    everyday=True,
                 )
             )
 
@@ -115,7 +132,7 @@ class TranscribeTool:
                 supported=sorted(IMAGE_EXTENSIONS),
             )
         try:
-            with self._asking(ask, "an image"):
+            with self._asking(ask, "an image", target):
                 text = self._ocr_backend(target)
         except ApprovalDenied:
             raise
@@ -143,7 +160,8 @@ class TranscribeTool:
                 supported=sorted(MEDIA_EXTENSIONS),
             )
         try:
-            with self._asking(ask, "a video" if target.suffix.lower() in VIDEO_EXTENSIONS else "an audio file"):
+            kind = "a video" if target.suffix.lower() in VIDEO_EXTENSIONS else "an audio file"
+            with self._asking(ask, kind, target):
                 result = self._asr_backend(target)
         except ApprovalDenied:
             raise
