@@ -16,7 +16,9 @@ skipped until the day turns.
 from __future__ import annotations
 
 import json
+import re
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -24,12 +26,18 @@ from pathlib import Path
 from typing import Any
 
 from laptop_agent.failures import record_failure
-from laptop_agent.model_status import DEGRADED, ModelStatus
+from laptop_agent.model_status import BROKEN, DEGRADED, ModelStatus
 from laptop_agent.planner.core import Thought
-from laptop_agent.planner.openai_compatible import classify_failure
+from laptop_agent.planner.openai_compatible import _RETRY_STATUS, classify_failure
 from laptop_agent.storage import atomic_write_text, read_json
 
 EXHAUSTED = "exhausted"
+# Kept equal to chat_tiers.FIRST_WORD_SECONDS (a test holds them together): past it the chat has
+# left the backup tier, so a stream that has not started is not handed to another member.
+HAND_ON_SECONDS = 12.0
+_MEMBER = re.compile(r"^[a-z][a-z0-9_]*$")
+# A member does not retry 429: the next member is asked at once, and the request is counted once.
+POOL_RETRY_STATUSES = _RETRY_STATUS - {429}
 
 FailureSink = Callable[[str, str], None]
 
@@ -85,26 +93,38 @@ class QuotaLedger:
             return None
         return max(0, cap - self.used(name))
 
-    def spend(self, name: str) -> None:
+    def try_spend(self, name: str, cap: int | None) -> bool:
+        """Count one request if the member has one left today, as a single step: checked and
+        counted apart, two turns at once could both pass the check and go over the allowance."""
         with self._lock:
             self._roll_locked()
-            self._used[name] = self._used.get(name, 0) + 1
+            used = self._used.get(name, 0)
+            if cap is not None and used >= cap:
+                return False
+            self._used[name] = used + 1
             snapshot = {"day": self._day, "used": dict(self._used)}
         if self.path is None:
-            return
+            return True
         try:
             atomic_write_text(self.path, json.dumps(snapshot, indent=2, sort_keys=True), backup=False)
         except OSError as exc:
             # The count still holds in memory for this run; only a restart would forget it.
             record_failure("llm/pool-ledger", exc, path=str(self.path))
+        return True
 
 
 class ModelPool:
     """A provider for the backup tier that hands each call to the first usable member."""
 
-    def __init__(self, members: Sequence[Member], ledger: QuotaLedger | None = None) -> None:
+    def __init__(
+        self,
+        members: Sequence[Member],
+        ledger: QuotaLedger | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.members = tuple(members)
         self.ledger = ledger or QuotaLedger()
+        self._clock = clock
         # Each member's health, kept apart from the tiers': a member's failure must not mark
         # the whole backup tier busy while another member can still answer.
         self.status = ModelStatus()
@@ -122,7 +142,13 @@ class ModelPool:
     def _none_usable(self, on_failure: FailureSink | None) -> None:
         if on_failure is None:
             return
-        # Recovers on its own (a cooldown ends, the day turns), so it is busy, never broken.
+        broken = [member.name for member in self.members if self.status.status(member.name) == BROKEN]
+        if broken and len(broken) == len(self.members):
+            # Every member needs a human: say so, naming one, so the advice can name its settings.
+            name = broken[-1]
+            on_failure(BROKEN, f"{name}: {self.status.reason(name)}")
+            return
+        # Recovers on its own (a cooldown ends, the day turns), so it is busy.
         on_failure(DEGRADED, "every backup provider is cooling down or has used today's free requests")
 
     @staticmethod
@@ -133,6 +159,22 @@ class ModelPool:
         kind, detail = why[-1] if why else (DEGRADED, "gave no answer")
         self.status.record(member.name, False, reason=kind, detail=detail)
         return kind, f"{member.name}: {detail}"
+
+    @staticmethod
+    def _raised(member: Member, exc: Exception, why: list[tuple[str, str]]) -> None:
+        # A member that raises instead of reporting (a dropped connection is not a URLError) is
+        # a failed member, not the end of the pool.
+        record_failure("llm/pool", exc, member=member.name)
+        why.append(classify_failure(exc, member.name))
+
+    @staticmethod
+    def _report(failures: list[tuple[str, str]], on_failure: FailureSink | None) -> None:
+        """The pool's failure: broken only when every member tried is broken, since a busy one
+        will answer again in a minute and a broken tier is not tried for fifteen."""
+        if on_failure is None or not failures:
+            return
+        kind = BROKEN if all(reason == BROKEN for reason, _ in failures) else DEGRADED
+        on_failure(kind, failures[-1][1])
 
     def answer(
         self,
@@ -150,25 +192,31 @@ class ModelPool:
         if not usable:
             self._none_usable(on_failure)
             return None
-        last: tuple[str, str] | None = None
+        failures: list[tuple[str, str]] = []
         for member in usable:
-            self.ledger.spend(member.name)
+            if not self.ledger.try_spend(member.name, member.daily_requests):
+                continue
             why: list[tuple[str, str]] = []
-            reply = member.provider.answer(
-                text,
-                memory_profile,
-                None,
-                history,
-                max_tokens=max_tokens,
-                context_query=context_query,
-                on_failure=self._sink(why),
-            )
+            try:
+                reply = member.provider.answer(
+                    text,
+                    memory_profile,
+                    None,
+                    history,
+                    max_tokens=max_tokens,
+                    context_query=context_query,
+                    on_failure=self._sink(why),
+                )
+            except Exception as exc:
+                self._raised(member, exc, why)
+                reply = None
             if reply:
                 self.status.record(member.name, True)
                 return reply
-            last = self._failed(member, why)
-        if on_failure is not None and last is not None:
-            on_failure(*last)
+            failures.append(self._failed(member, why))
+        if not failures:
+            self._none_usable(on_failure)
+        self._report(failures, on_failure)
         return None
 
     def stream_answer(
@@ -182,14 +230,22 @@ class ModelPool:
         thoughts: bool = False,
     ) -> Iterator[str]:
         """Stream the first member that yields anything. Once a member has yielded, the pool
-        stays with it: what the user has seen cannot be taken back and continued by another."""
+        stays with it: what the user has seen cannot be taken back and continued by another.
+
+        Not handed on past HAND_ON_SECONDS: by then the chat has stopped waiting for this tier, and
+        the stream is only being read to its end in the background, so the next member's request
+        would be spent on an answer nobody sees."""
         usable = self._usable()
         if not usable:
             self._none_usable(on_failure)
             return
-        last: tuple[str, str] | None = None
+        began = self._clock()
+        failures: list[tuple[str, str]] = []
         for member in usable:
-            self.ledger.spend(member.name)
+            if failures and self._clock() - began >= HAND_ON_SECONDS:
+                break
+            if not self.ledger.try_spend(member.name, member.daily_requests):
+                continue
             why: list[tuple[str, str]] = []
             started = answered = False
             try:
@@ -205,20 +261,21 @@ class ModelPool:
                     started = True
                     answered = answered or not isinstance(token, Thought)
                     yield token
-            except (OSError, TimeoutError) as exc:
-                why.append(classify_failure(exc, member.name))
+            except Exception as exc:
+                self._raised(member, exc, why)
                 if started:
                     self._failed(member, why)
                     raise
             if answered:
                 self.status.record(member.name, True)
                 return
-            last = self._failed(member, why)
+            failures.append(self._failed(member, why))
             if started:
                 # It thought aloud and never answered; the tier ladder moves on from here.
                 break
-        if on_failure is not None and last is not None:
-            on_failure(*last)
+        if not failures:
+            self._none_usable(on_failure)
+        self._report(failures, on_failure)
 
     def ping(self, on_failure: FailureSink | None = None) -> bool:
         """True when any usable member answers a one-token request. Each ping is a request,
@@ -227,30 +284,40 @@ class ModelPool:
         if not usable:
             self._none_usable(on_failure)
             return False
-        last: tuple[str, str] | None = None
+        failures: list[tuple[str, str]] = []
         for member in usable:
-            self.ledger.spend(member.name)
+            if not self.ledger.try_spend(member.name, member.daily_requests):
+                continue
             why: list[tuple[str, str]] = []
-            if member.provider.ping(on_failure=self._sink(why)):
+            try:
+                ok = bool(member.provider.ping(on_failure=self._sink(why)))
+            except Exception as exc:
+                self._raised(member, exc, why)
+                ok = False
+            if ok:
                 self.status.record(member.name, True)
                 return True
-            last = self._failed(member, why)
-        if on_failure is not None and last is not None:
-            on_failure(*last)
+            failures.append(self._failed(member, why))
+        if not failures:
+            self._none_usable(on_failure)
+        self._report(failures, on_failure)
         return False
 
-    def snapshot(self) -> list[dict[str, object]]:
-        """Each member's state for health: names and counts only, never a key or model id."""
-        rows: list[dict[str, object]] = []
-        for member in self.members:
-            left = self.ledger.left(member.name, member.daily_requests)
-            state = EXHAUSTED if left == 0 else self.status.status(member.name)
-            rows.append(
-                {
-                    "name": member.name,
-                    "state": state,
-                    "used_today": self.ledger.used(member.name),
-                    "daily_requests": member.daily_requests,
-                }
-            )
-        return rows
+    def snapshot(self) -> list[dict[str, str]]:
+        """Each member's name and state for health, which is served without a token: no counts,
+        keys or model ids. A used-up allowance shows as `exhausted`."""
+        return [
+            {
+                "name": member.name,
+                "state": EXHAUSTED
+                if self.ledger.left(member.name, member.daily_requests) == 0
+                else self.status.status(member.name),
+            }
+            for member in self.members
+        ]
+
+
+def member_named(detail: str) -> str | None:
+    """The member a pool failure names (`"groq: the API key was rejected"`), if any."""
+    head, sep, _ = detail.partition(": ")
+    return head if sep and _MEMBER.match(head) else None

@@ -14,7 +14,7 @@ from laptop_agent.failures import record_failure
 from laptop_agent.jobs import JobTracker
 from laptop_agent.knowledge import KnowledgeBase
 from laptop_agent.memory import MemoryStore
-from laptop_agent.model_pool import Member, ModelPool, QuotaLedger
+from laptop_agent.model_pool import POOL_RETRY_STATUSES, Member, ModelPool, QuotaLedger
 from laptop_agent.planner import HeuristicPlannerProvider, OpenAICompatiblePlannerProvider, Planner
 from laptop_agent.reasoning import AgentRunTracker
 from laptop_agent.reminders import ReminderStore
@@ -258,7 +258,9 @@ def _build_backup_pool(config: AppConfig) -> ModelPool | None:
                 f"{entry.name} left out of the backup pool: set " + ", ".join(f"{prefix}_{label}" for label in missing),
             )
             continue
-        provider = OpenAICompatiblePlannerProvider(entry.api_key, entry.model, entry.base_url, timeout=90)
+        provider = OpenAICompatiblePlannerProvider(
+            entry.api_key, entry.model, entry.base_url, timeout=90, retry_statuses=POOL_RETRY_STATUSES
+        )
         members.append(Member(entry.name, provider, entry.daily_requests))
     if not members:
         return None

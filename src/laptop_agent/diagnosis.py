@@ -26,6 +26,7 @@ from typing import Any
 
 from laptop_agent.failures import FAILURES, record_failure
 from laptop_agent.health import misconfigured_advice, setup_report
+from laptop_agent.model_pool import ModelPool, member_named
 from laptop_agent.model_status import BROKEN, TIERS
 from laptop_agent.safety import ApprovalDenied
 from laptop_agent.selfcheck import run_selfcheck
@@ -181,6 +182,11 @@ def _ping_tier(
         status.record(key, ok, reason=reason, detail=detail)
     if ok:
         return Probe(key, name, "ok", seconds, "Answered.")
+    # A backup pool names the member that failed; its settings are its own, not OpenRouter's.
+    member = member_named(detail) if isinstance(getattr(ping, "__self__", None), ModelPool) else None
+    if member is not None and member != "openrouter":
+        prefix = member.upper()
+        model_var, key_var, base_var = f"{prefix}_MODEL", f"{prefix}_API_KEY", f"{prefix}_BASE_URL"
     return _tier_failure(key, name, seconds, reason, detail, model_var, key_var, base_var)
 
 

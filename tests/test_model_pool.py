@@ -15,7 +15,7 @@ import test_orchestrator as base
 from laptop_agent.app import _build_openrouter_planner
 from laptop_agent.config import PoolMemberConfig, _backup_pool
 from laptop_agent.health import setup_report, system_health
-from laptop_agent.model_pool import EXHAUSTED, Member, ModelPool, QuotaLedger
+from laptop_agent.model_pool import EXHAUSTED, HAND_ON_SECONDS, POOL_RETRY_STATUSES, Member, ModelPool, QuotaLedger
 from laptop_agent.model_status import BROKEN, DEGRADED
 from laptop_agent.planner import PlanDecision, Planner
 from laptop_agent.planner.core import Thought
@@ -71,8 +71,8 @@ class Clock:
 class QuotaLedgerTests(unittest.TestCase):
     def test_counts_requests_against_a_cap(self) -> None:
         ledger = QuotaLedger()
-        ledger.spend("groq")
-        ledger.spend("groq")
+        ledger.try_spend("groq", None)
+        ledger.try_spend("groq", None)
         self.assertEqual(ledger.used("groq"), 2)
         self.assertEqual(ledger.left("groq", 3), 1)
         self.assertIsNone(ledger.left("groq", None))
@@ -82,7 +82,7 @@ class QuotaLedgerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / "model_pool.json"
             clock = Clock()
-            QuotaLedger(path, clock).spend("openrouter")
+            QuotaLedger(path, clock).try_spend("openrouter", None)
             self.assertEqual(QuotaLedger(path, clock).used("openrouter"), 1)
 
     def test_a_new_utc_day_starts_from_zero(self) -> None:
@@ -90,7 +90,7 @@ class QuotaLedgerTests(unittest.TestCase):
             path = Path(raw) / "model_pool.json"
             clock = Clock()
             ledger = QuotaLedger(path, clock)
-            ledger.spend("groq")
+            ledger.try_spend("groq", None)
             clock.now += timedelta(hours=2)  # past midnight UTC
             self.assertEqual(ledger.used("groq"), 0)
             self.assertEqual(QuotaLedger(path, clock).used("groq"), 0)  # yesterday's file is ignored
@@ -101,7 +101,7 @@ class QuotaLedgerTests(unittest.TestCase):
             path.write_text("{not json", encoding="utf-8")
             ledger = QuotaLedger(path, Clock())
             self.assertEqual(ledger.used("groq"), 0)
-            ledger.spend("groq")
+            ledger.try_spend("groq", None)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["used"], {"groq": 1})
 
 
@@ -125,8 +125,8 @@ class PoolAnswerTests(unittest.TestCase):
     def test_a_member_at_its_daily_allowance_is_not_sent_a_request(self) -> None:
         first, second = Fake("from openrouter"), Fake("from groq")
         pool = ModelPool([Member("openrouter", first, 2), Member("groq", second, 1000)])
-        pool.ledger.spend("openrouter")
-        pool.ledger.spend("openrouter")
+        pool.ledger.try_spend("openrouter", None)
+        pool.ledger.try_spend("openrouter", None)
         self.assertEqual(pool.answer("hi", {}), "from groq")
         self.assertEqual(first.calls, [])
         self.assertEqual(pool.snapshot()[0]["state"], EXHAUSTED)
@@ -140,7 +140,7 @@ class PoolAnswerTests(unittest.TestCase):
     def test_nothing_usable_is_busy_not_broken_and_sends_nothing(self) -> None:
         member = Fake("never")
         pool = ModelPool([Member("openrouter", member, 1)])
-        pool.ledger.spend("openrouter")
+        pool.ledger.try_spend("openrouter", None)
         why: list[tuple[str, str]] = []
         self.assertIsNone(pool.answer("hi", {}, on_failure=lambda *reason: why.append(reason)))
         self.assertEqual(member.calls, [])
@@ -189,7 +189,7 @@ class PoolPingAndHealthTests(unittest.TestCase):
         self.assertTrue(pool.ping())
         self.assertEqual((pool.ledger.used("openrouter"), pool.ledger.used("groq")), (1, 1))
 
-    def test_health_names_members_and_counts_but_no_key_or_model(self) -> None:
+    def test_health_names_members_and_states_only(self) -> None:
         pool = ModelPool([Member("groq", Fake("ok"), 1000)])
         pool.answer("hi", {})
         orchestrator = SimpleNamespace(
@@ -198,9 +198,8 @@ class PoolPingAndHealthTests(unittest.TestCase):
             fallback_planner=Planner(pool),
         )
         health = system_health(orchestrator, None, SimpleNamespace(obsidian_vault=None))
-        self.assertEqual(
-            health["llm"]["backup_pool"], [{"name": "groq", "state": "ok", "used_today": 1, "daily_requests": 1000}]
-        )
+        # Served without a token: names and states, no counts.
+        self.assertEqual(health["llm"]["backup_pool"], [{"name": "groq", "state": "ok"}])
 
     def test_setup_names_the_pool(self) -> None:
         pool = ModelPool([Member("openrouter", Fake("ok"), 50), Member("groq", Fake("ok"), 1000)])
@@ -332,6 +331,133 @@ class PoolInTheLadderTests(unittest.TestCase):
         # The tier answered, so it is healthy, though one of its members is not.
         self.assertEqual(o.model_status.status("openrouter"), "ok")
         self.assertEqual(pool.status.status("openrouter"), "degraded")
+
+
+class ReviewFixTests(unittest.TestCase):
+    """The fixes from the review of PR #353, each with the case it found."""
+
+    def test_one_broken_member_does_not_make_the_pool_broken(self) -> None:
+        busy, broken = (
+            Fake(failure=(DEGRADED, "HTTP 429")),
+            Fake(failure=(BROKEN, "the API key was rejected - HTTP 401")),
+        )
+        pool = ModelPool([Member("openrouter", busy, 50), Member("groq", broken, 1000)])
+        why: list[tuple[str, str]] = []
+        pool.answer("hi", {}, on_failure=lambda *reason: why.append(reason))
+        self.assertEqual(why[0][0], DEGRADED)
+
+    def test_every_member_broken_is_broken_even_while_they_cool_down(self) -> None:
+        bad = (BROKEN, "the API key was rejected - HTTP 401")
+        pool = ModelPool([Member("openrouter", Fake(failure=bad), 50), Member("groq", Fake(failure=bad), 1000)])
+        first: list[tuple[str, str]] = []
+        pool.answer("hi", {}, on_failure=lambda *reason: first.append(reason))
+        self.assertEqual(first, [(BROKEN, "groq: the API key was rejected - HTTP 401")])
+        later: list[tuple[str, str]] = []
+        pool.answer("again", {}, on_failure=lambda *reason: later.append(reason))  # both skipped now
+        self.assertEqual(later, [(BROKEN, "groq: the API key was rejected - HTTP 401")])
+
+    def test_a_stream_is_not_handed_on_after_the_chat_stopped_waiting(self) -> None:
+        now = [0.0]
+
+        class Slow(Fake):
+            def stream_answer(self, *args, **kwargs):
+                now[0] += HAND_ON_SECONDS + 1  # a queue that took longer than the first-word deadline
+                yield from super().stream_answer(*args, **kwargs)
+
+        late, groq = Slow(), Fake(tokens=("too late",))
+        pool = ModelPool([Member("openrouter", late, 50), Member("groq", groq, 1000)], clock=lambda: now[0])
+        self.assertEqual(list(pool.stream_answer("hi", {})), [])
+        self.assertEqual(groq.calls, [])
+        self.assertEqual(pool.ledger.used("groq"), 0)
+
+    def test_the_hand_on_budget_is_the_first_word_deadline(self) -> None:
+        from laptop_agent.agents.chat_tiers import FIRST_WORD_SECONDS
+
+        self.assertEqual(HAND_ON_SECONDS, FIRST_WORD_SECONDS)
+
+    def test_a_member_that_raises_is_a_failed_member(self) -> None:
+        from http.client import RemoteDisconnected
+
+        class Dropping(Fake):
+            def answer(self, *args, **kwargs):
+                raise RemoteDisconnected("Remote end closed connection without response")
+
+            def stream_answer(self, *args, **kwargs):
+                raise RemoteDisconnected("Remote end closed connection without response")
+                yield ""
+
+            def ping(self, on_failure=None):
+                raise RemoteDisconnected("Remote end closed connection without response")
+
+        with patch("laptop_agent.model_pool.record_failure") as recorded:
+            pool = ModelPool([Member("openrouter", Dropping(), 50), Member("groq", Fake("ok", tokens=("ok",)), 1000)])
+            self.assertEqual(pool.answer("hi", {}), "ok")
+            pool.status = type(pool.status)()  # forget the cooldown, to drive the stream the same way
+            self.assertEqual(list(pool.stream_answer("hi", {})), ["ok"])
+            pool.status = type(pool.status)()
+            self.assertTrue(pool.ping())
+        self.assertEqual(recorded.call_count, 3)  # every swallowed exception is in the failure log
+
+    def test_a_member_whose_count_ran_out_meanwhile_is_not_sent_a_request(self) -> None:
+        member = Fake("never")
+        pool = ModelPool([Member("openrouter", member, 1)])
+        pool.ledger.try_spend("openrouter", 1)
+        with patch.object(pool.ledger, "left", return_value=1):  # the check another turn also passed
+            self.assertIsNone(pool.answer("hi", {}))
+        self.assertEqual(member.calls, [])
+
+    def test_try_spend_stops_at_the_allowance(self) -> None:
+        ledger = QuotaLedger()
+        self.assertEqual([ledger.try_spend("groq", 2) for _ in range(3)], [True, True, False])
+        self.assertEqual(ledger.used("groq"), 2)
+
+    def test_diagnose_names_the_failing_members_settings(self) -> None:
+        from laptop_agent.diagnosis import _ping_tier
+
+        bad = Fake(ping=False, failure=(BROKEN, "the API key was rejected - HTTP 401"))
+        pool = ModelPool([Member("groq", bad, 1000)])
+        probe = _ping_tier(
+            None,
+            "openrouter",
+            "Backup model",
+            pool.ping,
+            "OPENROUTER_MODEL",
+            "OPENROUTER_API_KEY",
+            "OPENROUTER_BASE_URL",
+        )
+        self.assertEqual(probe.state, "broken")
+        self.assertIn("GROQ_API_KEY", probe.fix or "")
+        self.assertNotIn("OPENROUTER", probe.fix or "")
+
+    def test_a_pool_member_does_not_retry_a_429(self) -> None:
+        import urllib.error
+
+        from laptop_agent import connections
+        from laptop_agent.planner.openai_compatible import OpenAICompatiblePlannerProvider
+
+        self.assertNotIn(429, POOL_RETRY_STATUSES)
+        self.assertIn(503, POOL_RETRY_STATUSES)
+        calls: list[int] = []
+
+        def refuse(request, timeout=None, **kwargs):
+            calls.append(1)
+            raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {}, None)
+
+        with patch.object(connections, "urlopen", refuse), patch("laptop_agent.planner.openai_compatible.time.sleep"):
+            member = OpenAICompatiblePlannerProvider("k", "m", retry_statuses=POOL_RETRY_STATUSES)
+            self.assertIsNone(member.answer("hi", {}))
+            self.assertEqual(len(calls), 1)
+            calls.clear()
+            self.assertIsNone(OpenAICompatiblePlannerProvider("k", "m").answer("hi", {}))
+            self.assertEqual(len(calls), 3)  # the main tiers keep their retries
+
+    def test_the_app_builds_members_without_the_429_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            groq = PoolMemberConfig("groq", "k", "m", "https://api.groq.com/openai/v1", 1000)
+            planner = _build_openrouter_planner(
+                SimpleNamespace(data_dir=Path(raw), backup_pool=(groq,), openrouter_api_key=None, openrouter_model=None)
+            )
+        self.assertEqual(planner.provider.members[0].provider.retry_statuses, POOL_RETRY_STATUSES)
 
 
 if __name__ == "__main__":

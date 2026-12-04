@@ -150,6 +150,14 @@ turns and the heuristic decides them.
   when every member failed, so the ladder, health, Setup and `diagnose` still see one backup
   tier labelled `openrouter`. A member's health lives in the pool's own `ModelStatus`, with the
   same busy (60 s) and broken (900 s) cooldowns as a tier.
+- **The pool is broken only when every member it tried is broken.** Reporting the last
+  member's reason made a busy OpenRouter plus a mistyped Groq key cool the whole backup for 15
+  minutes. When every member is broken and cooling down, the pool still says broken, naming one,
+  and `diagnose` names that member's own settings (`GROQ_API_KEY`), not OpenRouter's.
+- **A member that raises is a failed member.** A dropped connection (`RemoteDisconnected`) is
+  not a URLError and escapes the provider; it is recorded and the next member is asked.
+- **Members do not retry a 429** (`POOL_RETRY_STATUSES`): the provider counts each retry against
+  the free allowance, and the next member is the better retry. The main tiers keep theirs.
 - **A daily allowance is not busy-for-a-minute.** OpenRouter's free models allow 50 requests
   a day (1,000 after $10 of credit), Groq's 1,000 requests and 200K tokens. Retried every 60 s,
   a used-up member would add a failing round trip to every backup turn until midnight, so
@@ -157,21 +165,26 @@ turns and the heuristic decides them.
   too), keeps the count in `model_pool.json` under the data folder so a restart does not forget
   it, and skips a member at its allowance until the day turns. "Nothing usable" is reported as
   busy, never broken: it recovers on its own.
-- **A stream stays with the member that started it.** A member that never yields hands the
+- **A stream stays with the member that started it, and is not handed on after 12 s**
+  (`HAND_ON_SECONDS`, equal to `FIRST_WORD_SECONDS`): by then the chat has left the tier, and the
+  stream is only read to its end in the background, so the next member's request would buy an
+  answer nobody sees. Within that time a member that never yields hands the
   stream on; one that yielded and then dropped is re-raised, because what the user saw cannot be
   continued by another model. A member that only thought aloud ends the pool's turn and the
   ladder moves on, as it would for a tier.
 - **A model override is not passed to a member**: a model id belongs to one provider.
 - **Every member is the backup tier for trust**: untrusted by default, it may read and compute,
   never act (`test_a_step_from_a_backup_pool_member_may_not_act`).
-- **Health shows names and counts only** (`llm.backup_pool`: name, state `ok`/`degraded`/
-  `broken`/`exhausted`/`unknown`, used today, allowance), never a key or model id.
+- **Health shows names and states only** (`llm.backup_pool`: name, state `ok`/`degraded`/
+  `broken`/`exhausted`/`unknown`). It is served without a token, also on the LAN, so no counts,
+  keys or model ids. The count is checked and spent in one step (`try_spend`), so two turns at
+  once cannot both take a member's last request.
 - **Known limits.** The count is the pool's own: requests made with the same key elsewhere,
-  and `answer()`'s internal retries, are not counted, so a provider can refuse before the
-  count says so; that member then cools down as busy. Cloudflare meters compute, not
+  and retries of a 5xx, are not counted, so a provider can refuse before the count says so;
+  that member then cools down as busy. Cloudflare meters compute, not
   requests; its 70 is an estimate at about 3,000 tokens in and 500 out. Tokens are not counted
   yet, so Groq's 200K-token cap shows up only as its 429. The 12 s first-word deadline covers the
-  whole pool, so a member that hangs leaves the next one less time.
+  whole pool, so a member that hangs leaves the next one less time, and after it none.
 
 **A tier that is loaded and a tier that is misconfigured are different facts.** The whole
 fallback ladder used to decide from `bool(reply)`, and a retired model id (HTTP 410), a
