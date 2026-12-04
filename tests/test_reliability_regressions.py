@@ -325,8 +325,10 @@ class ReliabilityRegressions(unittest.TestCase):
         import laptop_agent.webui as webui
 
         backend = SimpleNamespace(create_window=Mock(), start=Mock())
-        with patch.dict("sys.modules", {"webview": backend}):
+        hotkey = Mock()
+        with patch.dict("sys.modules", {"webview": backend}), patch.object(webui, "GlobalHotkey", hotkey):
             self.assertTrue(webui._launch_webview("http://127.0.0.1:8770"))
+        hotkey.return_value.start.assert_called_once_with()
         kwargs = backend.start.call_args.kwargs
         self.assertFalse(kwargs["private_mode"])
         self.assertEqual(Path(kwargs["storage_path"]), webui._CONFIG.data_dir / "webview")
