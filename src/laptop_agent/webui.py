@@ -42,7 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from laptop_agent.access import SignedOut, acting_as, developer_only, hosted
+from laptop_agent.access import UPLOAD_DIR, SignedOut, acting_as, developer_only, hosted
 from laptop_agent.accounts import MAX_PASSWORD, Account, AccountError, AccountStore, HashingBusy, Principal
 from laptop_agent.app import build_orchestrator
 from laptop_agent.approvals import ApprovalBroker
@@ -289,7 +289,6 @@ try:
     PORT = int(os.environ.get("LAPTOP_AGENT_PORT", "8770"))
 except ValueError:
     PORT = 8770
-UPLOAD_DIR = Path(tempfile.gettempdir()) / "laptop_agent_uploads"
 MAX_UPLOAD_BYTES = 35 * 1024 * 1024
 MAX_REQUEST_BYTES = ((MAX_UPLOAD_BYTES + 2) // 3) * 4 + 65536
 _API_TOKEN = secrets.token_urlsafe(32)

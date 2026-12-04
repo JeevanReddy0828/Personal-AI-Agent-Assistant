@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from laptop_agent.access import developer_only, everyday_form, is_personal, refused_command
+from laptop_agent.access import developer_only, everyday_form, is_personal, refused_command, refused_path
 from laptop_agent.agents.common import (
     _BARE_LIST,
     _HOW_LONG_LEFT,
@@ -452,6 +452,9 @@ class Everyday:
         refused = refused_command(command)
         if refused:
             return ToolResult.failure(f"`{refused}` {developer_only()}.", refused=refused), False
+        refusal = refused_path(lowered, command)
+        if refusal:
+            return ToolResult.failure(refusal, refused="path"), False
         if not is_personal() or self._everyday(command, lowered):
             return None, True
         if planner:
