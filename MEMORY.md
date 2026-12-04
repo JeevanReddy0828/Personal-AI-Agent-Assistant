@@ -19,6 +19,13 @@ sessions must respect. See `CLAUDE.md` for the operating principles and the core
   builder starts from it, so a new field is added there and nowhere else.
 
 ## Decisions
+- 2026-12-04: **The backup tier may be a pool of free providers** (Jeevan: "99.99% i want free
+  models"). `LAPTOP_AGENT_BACKUP_POOL` lists them in order (OpenRouter, Groq, Cloudflare, or any
+  OpenAI-compatible name); each call goes to the first member that is healthy with requests left
+  today, failing over within the call. Every member is the backup tier, so untrusted. Unset keeps
+  the single OpenRouter backup. Pools inside fast/smart/ultra (Phase 2) wait on Jeevan's decision
+  on whether a non-NVIDIA member is trusted there. Gemini's free tier is left out: it trains on
+  what it is sent, and Jev sends mail and files.
 - 2026-11-20: **Agents may not run wild** (Jeevan's instruction: never hammer a site, never loop off
   each other). Plain rules beyond the breaker: per run 30 web requests (research costs 6), 5 to one
   site, 10 minutes, 30 model calls, 1 message, 3 approval cards; scheduled runs only read and

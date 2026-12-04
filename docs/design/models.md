@@ -140,6 +140,39 @@ turns and the heuristic decides them.
 | `LAYA_DEADLINE_MS` | 250 | How long the `laya` step may take before the heuristic answers. |
 | `LAYA_TIER_CONTEXT` | off | Score a follow-up together with the request before it. |
 
+### The backup as a pool of free providers
+
+`LAPTOP_AGENT_BACKUP_POOL=openrouter,groq,cloudflare` turns the backup tier into a
+`model_pool.ModelPool`. Unset, the backup is the single OpenRouter provider as before.
+
+- **Each call goes to the first member that is healthy and has requests left today**, and a
+  member that fails hands the **same call** to the next. The tier itself records a failure only
+  when every member failed, so the ladder, health, Setup and `diagnose` still see one backup
+  tier labelled `openrouter`. A member's health lives in the pool's own `ModelStatus`, with the
+  same busy (60 s) and broken (900 s) cooldowns as a tier.
+- **A daily allowance is not busy-for-a-minute.** OpenRouter's free models allow 50 requests
+  a day (1,000 after $10 of credit), Groq's 1,000 requests and 200K tokens. Retried every 60 s,
+  a used-up member would add a failing round trip to every backup turn until midnight, so
+  `QuotaLedger` counts **every attempt** per member per UTC day (OpenRouter counts failed ones
+  too), keeps the count in `model_pool.json` under the data folder so a restart does not forget
+  it, and skips a member at its allowance until the day turns. "Nothing usable" is reported as
+  busy, never broken: it recovers on its own.
+- **A stream stays with the member that started it.** A member that never yields hands the
+  stream on; one that yielded and then dropped is re-raised, because what the user saw cannot be
+  continued by another model. A member that only thought aloud ends the pool's turn and the
+  ladder moves on, as it would for a tier.
+- **A model override is not passed to a member**: a model id belongs to one provider.
+- **Every member is the backup tier for trust**: untrusted by default, it may read and compute,
+  never act (`test_a_step_from_a_backup_pool_member_may_not_act`).
+- **Health shows names and counts only** (`llm.backup_pool`: name, state `ok`/`degraded`/
+  `broken`/`exhausted`/`unknown`, used today, allowance), never a key or model id.
+- **Known limits.** The count is the pool's own: requests made with the same key elsewhere,
+  and `answer()`'s internal retries, are not counted, so a provider can refuse before the
+  count says so; that member then cools down as busy. Cloudflare meters compute, not
+  requests; its 70 is an estimate at about 3,000 tokens in and 500 out. Tokens are not counted
+  yet, so Groq's 200K-token cap shows up only as its 429. The 12 s first-word deadline covers the
+  whole pool, so a member that hangs leaves the next one less time.
+
 **A tier that is loaded and a tier that is misconfigured are different facts.** The whole
 fallback ladder used to decide from `bool(reply)`, and a retired model id (HTTP 410), a
 rejected key (401), a model the account cannot call (404), a refused parameter (400) and a

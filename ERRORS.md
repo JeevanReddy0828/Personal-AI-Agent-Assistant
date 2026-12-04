@@ -427,6 +427,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   (`test_messaging.py`). Developer-only. (10-14)
 
 ### Models and providers
+- **(Guarded before it happened) A free backup provider used up for the day would be retried
+  every 60 s until midnight** → a daily cap's 429 reads as busy, whose cooldown is a minute →
+  `model_pool.QuotaLedger` counts every attempt per member per UTC day, on disk, and skips a
+  member at its allowance (`test_a_member_at_its_daily_allowance_is_not_sent_a_request`,
+  reverted and caught). Pointing the keep-warm ping (every 200 s) at a metered provider would
+  spend most of its allowance: only the fast tier is pinged, and the pool is the backup. (12-04)
 - **Everyday questions waited for the smart or reasoning model** ("explain how DNS works", "compare
   X and Y", "prove that...") → `_complexity` treated topic words as difficulty, so 81 of 257 requests
   the fast model answered well went up (outcome labels, 2026-11-21) → those cues are gone from
