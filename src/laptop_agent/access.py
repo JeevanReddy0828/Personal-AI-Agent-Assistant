@@ -280,6 +280,8 @@ _DEV_EXACT = frozenset(
         "email tokens",
         "email token status",
         "email tokens status",
+        # a text that really leaves the laptop (Surge)
+        "sms",
         # the laptop itself
         "read screen",
         "screen text",
@@ -406,6 +408,7 @@ _DEV_PREFIX = (
     "open app",
     "screenshot",
     "run command",
+    "sms",
     "message",
     "terminal",
     "shell",
