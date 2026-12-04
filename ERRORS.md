@@ -11,6 +11,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
 ## Symptom index
 
 ### Tests and verification
+- **The code playground's "no network" test stayed green with the frame's own CSP removed** →
+  it checked a plain `fetch`, which from the sandbox's opaque origin fails on CORS whatever the
+  policy says, so it proved nothing about `default-src 'none'` → the test fetches with
+  `mode: "no-cors"`, which only the frame's policy stops (`test_browser_regressions.py`
+  `test_the_code_playground_runs_javascript_sealed_off_from_the_app`, reverted and caught). (12-03)
 - **A test that saves a file failed once in a full run on Windows and passed when run again** (11-20:
   a reminder schedule, then a research report) -> most likely (not reproduced in 2,400 runs and a
   clock sweep) `os.replace` raising PermissionError while another
@@ -749,6 +754,16 @@ guard, with the date), and a session entry only when the line cannot carry the l
   re-navigate after the first redirect; future + deadline + cancel. (09-28)
 
 ### Page and UI
+- **Live thinking: a model that thought but never answered held the turn for good, and its thoughts
+  stayed above the next tier's reply** → a thought satisfied the 12 s first-word deadline and nothing
+  timed the answer after it, and a tier ending with thoughts only never reset the page → the answer
+  must start within `ANSWER_AFTER_THOUGHT_SECONDS` (90 s, `_NoAnswer`), and a tier that ends or is
+  left with thoughts but no answer resets the stream (`test_first_word.py`). (12-03)
+- **CI's browser job: the page was 391px wide on a 390px phone** (chat view, and a personal account's
+  composer) → the new Code nav button left the phone header no spare room, and Linux's fonts are a
+  pixel wider than Windows', so it passed locally → the Code button is hidden at ≤520px (the
+  playground still opens with /code), freeing 54px. Run `test_browser_*.py`, not one file, before
+  pushing page changes. (12-03)
 - **Typing `/new` and Enter filled the composer with "latest news on "** → the slash menu kept
   `SLASH` order, and `/news` comes before `/new` while both start with "new", so the first item
   was News → an exact key match sorts first (`test_slash_menu_fills_the_composer_and_runs_actions`). (12-03)
@@ -758,6 +773,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   stopReading cancels only its own speech; regenerate refuses when the question on screen is not the
   saved one and redoes the turn in the mode it was answered in (`test_read_aloud_leaves_voice_mode_speech_alone`,
   `test_regenerate_refuses_a_turn_that_was_never_saved`, `test_regenerate_answers_a_chat_reply_as_chat_in_agent_mode`). (12-03)
+- **`test_brackets_balance` failed with one `{` too many after adding the code playground** →
+  `app.js` built the sandbox frame's `srcdoc` with a literal `</script>` (and a comment quoting
+  `</script` and `<!--`); the page is one inline `<script>`, so the HTML parser ended it there
+  and the rest of the file became page text → write `<\/script>` and `<!-{2}` in `app.js`, never
+  the literal forms; `test_page_integrity.py` counts one script block and balanced brackets. (12-03)
 - **Pressing Stop while a document or picture was being made still saved the file** → the
   page ended the turn at once, but the model or image request never sees Stop, so the tool
   wrote its file when the answer came back → `document` and `image` check for Stop after the
@@ -942,6 +962,10 @@ guard, with the date), and a session entry only when the line cannot carry the l
   dropped, and one card lists the facts before any is saved (`tools/learn.py`, `test_learn.py`). (10-14)
 
 ### Shell, git and editing
+- **A CSS `content:'\25B8'` arrived in `app.css` as a control character and the letters `B8`** →
+  edited through `python -c "…"` inside a bash double-quoted string, where `\\\\25` passed
+  two escaping layers and became byte 0x15 → make such edits with the Edit tool or a script
+  file, and grep the asset for control bytes afterwards. (12-03)
 - **"lock my computer", "turn the brightness down" and "set my wallpaper to a beach photo" had no
   tool** → the router reached for the nearest one, and the wallpaper became a generated picture →
   `tools/system.py`: lock (MEDIUM), sleep and wallpaper (HIGH), shutdown, restart and ending a

@@ -17,6 +17,7 @@ from laptop_agent.cancellation import check_cancelled
 from laptop_agent.context import accepts_context_query, accepts_keyword
 from laptop_agent.model_status import DEGRADED
 from laptop_agent.planner import Planner
+from laptop_agent.planner.core import Thought
 from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.clock import asks_the_time
 from laptop_agent.tracing import TurnTrace, current_trace
@@ -24,18 +25,30 @@ from laptop_agent.tracing import TurnTrace, current_trace
 # How long a tier may take to start its answer before the next tier is asked instead. Healthy tiers
 # started within about 10s in the timing log; on 2026-11-11 two took 23-30s and nothing moved on.
 FIRST_WORD_SECONDS = 12.0
+# A tier the page watches think may take longer to start its answer, but not for ever: past this it
+# is left for the next tier like one that never started.
+ANSWER_AFTER_THOUGHT_SECONDS = 90.0
+# The code playground's Explain takes a page of code, not a whole project.
+MAX_EXPLAIN_CHARS = 20_000
 
 
 class _NoFirstWord(Exception):
     """The stream had not produced its first word in time."""
 
 
-def _first_word_within(make: Callable[[], Iterable[str]], seconds: float) -> Iterator[str]:
+class _NoAnswer(_NoFirstWord):
+    """The stream was still only thinking when the answer was due."""
+
+
+def _first_word_within(
+    make: Callable[[], Iterable[str]], seconds: float, answer_seconds: float | None = None
+) -> Iterator[str]:
     """Yield a stream's tokens, giving up with `_NoFirstWord` if the first is not there in `seconds`.
 
     The stream is read on its own thread, so a provider waiting on a slow first byte cannot hold the
     turn; tokens are handed back here, so the caller's sink and Stop checks stay on its own thread.
-    Once the first word arrives there is no deadline: the provider's own timeouts apply."""
+    A `Thought` counts as a first word, but then the answer itself must start within
+    `answer_seconds` (`_NoAnswer`). Once it has, there is no deadline: the provider's own timeouts apply."""
     tokens: queue.Queue[object] = queue.Queue()
     abandoned = threading.Event()
     done = object()
@@ -56,10 +69,15 @@ def _first_word_within(make: Callable[[], Iterable[str]], seconds: float) -> Ite
             tokens.put(done)
 
     threading.Thread(target=contextvars.copy_context().run, args=(pump,), daemon=True).start()
-    give_up = time.monotonic() + seconds
-    started = False
+    began = time.monotonic()
+    give_up = began + seconds
+    answer_by = None if answer_seconds is None else began + answer_seconds
+    started = answered = False
     while True:
         check_cancelled()
+        if started and not answered and answer_by is not None and time.monotonic() >= answer_by:
+            abandoned.set()
+            raise _NoAnswer
         try:
             item = tokens.get(timeout=0.1)
         except queue.Empty:
@@ -72,7 +90,8 @@ def _first_word_within(make: Callable[[], Iterable[str]], seconds: float) -> Ite
         if isinstance(item, BaseException):
             raise item
         started = True
-        yield str(item)
+        answered = answered or not isinstance(item, Thought)
+        yield item if isinstance(item, str) else str(item)
 
 
 class ChatTiers:
@@ -183,7 +202,7 @@ class ChatTiers:
         ]
 
     @staticmethod
-    def _call_with_query(fn, command, profile, history, query, on_failure=None):
+    def _call_with_query(fn, command, profile, history, query, on_failure=None, thoughts: bool = False):
         """Call a provider's answer/stream_answer, passing the optional keywords only when
         the provider accepts them (test doubles and older providers do not).
 
@@ -196,6 +215,8 @@ class ChatTiers:
             extra["context_query"] = query
         if on_failure is not None and accepts_keyword(fn, "on_failure"):
             extra["on_failure"] = on_failure
+        if thoughts and accepts_keyword(fn, "thoughts"):
+            extra["thoughts"] = True
         return fn(command, profile, None, history, **extra)
 
     def _record_tier(self, tier: str, reply: str, why: list[tuple[str, str]]) -> None:
@@ -227,13 +248,41 @@ class ChatTiers:
         streamer = getattr(provider, "stream_answer", None)
         if on_token is not None and streamer is not None:
             chunks: list[str] = []
+            # The page shows the model's reasoning live; a thought counts as the stream having
+            # started, since the user is watching it think rather than looking at nothing.
+            show_thoughts = getattr(on_token, "thoughts", None)
+            thought = False
+
+            def forget_thoughts() -> None:
+                # The page clears a Thinking block on reset, so the next tier's thinking and answer
+                # are not shown under this one's.
+                reset = getattr(on_token, "reset", None)
+                if thought and not chunks and reset is not None:
+                    reset()
+
             try:
                 for token in _first_word_within(
-                    lambda: cls._call_with_query(streamer, command, profile, history, query, sink), FIRST_WORD_SECONDS
+                    lambda: cls._call_with_query(
+                        streamer, command, profile, history, query, sink, thoughts=show_thoughts is not None
+                    ),
+                    FIRST_WORD_SECONDS,
+                    ANSWER_AFTER_THOUGHT_SECONDS,
                 ):
                     check_cancelled()
+                    if isinstance(token, Thought):
+                        thought = True
+                        if show_thoughts is not None:
+                            show_thoughts(str(token))
+                        continue
                     chunks.append(token)
                     on_token(token)
+            except _NoAnswer:
+                forget_thoughts()
+                if failures is not None:
+                    failures.append(
+                        (DEGRADED, f"thought for {ANSWER_AFTER_THOUGHT_SECONDS:.0f}s without starting its answer")
+                    )
+                return ""
             except _NoFirstWord:
                 if failures is not None:
                     failures.append((DEGRADED, f"did not start answering within {FIRST_WORD_SECONDS:.0f}s"))
@@ -245,6 +294,7 @@ class ChatTiers:
                     reset()
                 return ""
             check_cancelled()
+            forget_thoughts()
             return "".join(chunks).strip()
         answer_fn = getattr(provider, "answer", None)
         if answer_fn is not None:
@@ -266,6 +316,9 @@ class ChatTiers:
         reset = getattr(on_token, "reset", None)
         if reset is not None:
             traced.reset = reset
+        thoughts = getattr(on_token, "thoughts", None)
+        if thoughts is not None:
+            traced.thoughts = thoughts
         return traced
 
     def _needs_fresh_info(self, text: str) -> bool:
@@ -357,3 +410,47 @@ class ChatTiers:
             heard=text,
             unrecognised=True,
         )
+
+    def explain_code(self, code: str, error: str = "", on_token: Callable[[str], None] | None = None) -> ToolResult:
+        """Explain the code playground's JavaScript, or the error it raised, line by line.
+
+        Straight to the chat tiers, never through routing: code is full of words a router would
+        read as a command ("open", "delete"), and an explanation must never run anything."""
+        code, error = code.strip(), error.strip()
+        if not code:
+            return ToolResult.failure("There is no code to explain yet. Write some first.")
+        if len(code) > MAX_EXPLAIN_CHARS:
+            return ToolResult.failure(
+                f"That code is {len(code):,} characters; I explain up to {MAX_EXPLAIN_CHARS:,} at a time. "
+                "Select a smaller part.",
+                length=len(code),
+                limit=MAX_EXPLAIN_CHARS,
+            )
+        ask = (
+            f"It failed with this error:\n{error[:2000]}\nSay what the error means, which line causes it and "
+            "how to fix it, then walk through the code line by line."
+            if error
+            else "Walk through it line by line: what each line does and why, then what it prints."
+        )
+        prompt = (
+            "You are teaching someone to program. Explain this JavaScript, which they run in a browser "
+            f"sandbox where console.log prints to an output pane. {ask} Refer to lines by number, keep "
+            f"each explanation short and plain, and do not rewrite the whole program.\n\n```javascript\n{code}\n```"
+        )
+        profile = self._facts()
+        for planner, label in (
+            (self.smart_planner, "smart"),
+            (self.planner, "fast"),
+            (self.fallback_planner, "openrouter"),
+        ):
+            provider = getattr(planner, "provider", None)
+            if provider is None or not (hasattr(provider, "stream_answer") or hasattr(provider, "answer")):
+                continue
+            if not self.model_status.should_attempt(label):
+                continue
+            why: list[tuple[str, str]] = []
+            reply = self._tier_reply(provider, prompt, profile, [], on_token, failures=why)
+            self._record_tier(label, reply, why)
+            if reply:
+                return ToolResult.success(reply, planner={"model": label})
+        return ToolResult.failure("No language model answered just now, so I cannot explain it. Try again in a minute.")

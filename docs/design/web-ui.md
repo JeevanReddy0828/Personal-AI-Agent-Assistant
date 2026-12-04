@@ -182,13 +182,61 @@ POST (`_DESKTOP_MODE`, set only by `run_desktop`, so a normal browser is never
 touched). In a browser the slider still fades the app visually via CSS.
 
 The web app is now **multi-page**: a header nav + hash router (`#/chat`, `#/overview`,
-`#/jobs`, `#/pipeline`) toggles `body[data-view]` to swap full-width routed pages (Chat
-stays default). **The nav shows only Chat and Overview** — Jobs and Pipeline keep their
+`#/jobs`, `#/pipeline`, `#/code`) toggles `body[data-view]` to swap full-width routed pages (Chat
+stays default). **The nav shows Chat, Overview and Code** — Jobs and Pipeline keep their
 pages, routes and APIs and stay reachable by hash, but have no buttons (the nav version is
 preserved on `feature/jobs-pipeline-nav`), so browser tests drive those two views through
 `location.hash` rather than a click. The **Overview** and **Job Tracker** pages render stat cards + **inline-SVG
 charts** (funnel, apps/week — no chart CDN, offline-friendly) from `/api/jobs`/`/api/health`/
 `/api/metrics`; the Job Tracker page adds/edits applications and changes stage inline.
+
+**Live thinking** (2026-12-03). While the chat model answers, its reasoning streams into a
+**Thinking** block (`details.thinkblk`) above the reply: open while it thinks, folded to
+"Thought for Ns" as the first answer token arrives (or at `done`, or on Stop). The page only
+draws one when a `reasoning` SSE event arrives, so a model that sends no reasoning shows
+nothing; a `reset` (a tier that broke mid-stream) removes it with the half reply. The
+reasoning is never spoken, copied with the reply or saved in the chat. The server side:
+`/api/stream` sets `on_token.thoughts`, `ChatTiers._tier_reply` asks a provider for thoughts
+only when that sink exists (`stream_answer(thoughts=True)`), and `stream_answer` yields each
+`reasoning_content` delta (OpenRouter's `reasoning`) as a `planner.core.Thought`, a `str`
+subclass the tier loop sends to the sink instead of the reply. **A thought counts as the
+stream having started** for `FIRST_WORD_SECONDS`: a reasoning tier the user can watch think is
+not left for the next tier at 12 s (models.md), which is what made the ultra tier's thinking
+worth showing at all.
+
+**Team runs from the page.** `/team` (developer-only, like `/agent`) turns on agent mode with
+`teamMode`; the composer's goal then goes to `/api/agent` with `team: true` (only a JSON
+`true` counts), which calls `run_agent(team=True)`, so the supervisor's per-run and daily
+limits, one run at a time and `agents off` hold exactly as for `agent team` typed in chat, and
+`/api/agent` stays off a `personal` account's route list. Each step in the live trace carries
+`agent`, `depth` and `tier`, and the page labels it **Planner · ultra** or **Helper a1 · fast**,
+with a helper's steps indented (`.tstep.sub`). A helper's steps arrive before the planner's
+`delegate` step that started it, because that step only finishes when the helper does.
+
+**The code playground** (`#/code`, `/code`, the nav's Code). A JavaScript editor (a textarea
+with a line-number gutter; Tab and Shift+Tab indent, Enter keeps the indent, Ctrl+Enter runs,
+**Escape then Tab leaves the editor** so Tab is not a keyboard trap), Run/Stop, an output pane
+and **Explain**. The code runs in an `<iframe sandbox="allow-scripts">` made from `srcdoc`, so
+it has an opaque origin: it cannot read the page, its API token or its storage. A `srcdoc`
+frame inherits the page's CSP, which has no `'unsafe-eval'`, so the code is not `eval`'d: it
+is written into a `<script>` carrying the page's nonce, after a one-line bridge script that
+forwards `console.*`, errors (with the line counted from the user's first line) and unhandled
+rejections by `postMessage`. The frame's own `<meta>` CSP adds `default-src 'none'`, so the
+code can fetch nothing. It can still navigate itself to a site the page's `frame-src` allows
+(`www.openstreetmap.org`, for the map), so the page promises no access to the app, not no network;
+the nonce it can see is the process's script nonce, worth nothing without an HTML injection in the
+page. A `</script` or `<!--` in the code is escaped first, the latter as `<\x21--`, which every
+JavaScript context (unicode-mode regular expressions included) reads as `<!--`. Measured in Playwright's Chromium, a busy
+loop in the frame does not stall the page (a sandboxed frame runs in its own process), so Stop,
+which removes the frame, ends a runaway loop; that was not measured in the desktop window's
+WebView2. **Explain** posts the code and the last error to `/api/explain`, which streams
+`ChatTiers.explain_code` (smart → fast → backup) and **never goes through routing**: code
+is full of words the router reads as commands. The route is on the `personal` list, since it
+is a chat answer and runs nothing. The editor's text is kept in `localStorage`
+(`jarvisIdeCode`). Python is not offered: running it would need a server-side HIGH-risk
+operation behind an approval card. A JavaScript (or unlabelled) code block in a reply gets
+an **Open in IDE** action (`.codeacts`); `mdToHtml` keeps the fence's language as
+`data-lang` to decide.
 
 The **Pipeline** page (`#/pipeline`, `/api/pipeline`) is the live job-search board: a
 base-resume panel (paste text or load a PDF/DOCX/TXT path), a **Pull from Jobright** button,

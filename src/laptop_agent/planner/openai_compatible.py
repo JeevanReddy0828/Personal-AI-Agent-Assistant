@@ -13,7 +13,7 @@ from laptop_agent.cancellation import check_cancelled, interruptible_response
 from laptop_agent.context import CHAT_BUDGET, ROUTE_BUDGET, context_block
 from laptop_agent.failures import record_failure
 from laptop_agent.model_status import BROKEN, DEGRADED
-from laptop_agent.planner.core import CutOff, PlanDecision
+from laptop_agent.planner.core import CutOff, PlanDecision, Thought
 from laptop_agent.spoken import reply_style
 from laptop_agent.tools.clock import prompt_stamp
 
@@ -461,8 +461,12 @@ class OpenAICompatiblePlannerProvider:
         history: list[dict[str, str]] | None = None,
         context_query: str | None = None,
         on_failure: Callable[[str, str], None] | None = None,
+        thoughts: bool = False,
     ):
-        """Yield the conversational reply token-by-token so the UI shows it live."""
+        """Yield the conversational reply token-by-token so the UI shows it live.
+
+        With ``thoughts`` the model's reasoning deltas are yielded too, each as a `Thought`, so the
+        page can show them apart from the answer; without it they are dropped, as before."""
         facts = ", ".join(f"{key}={value}" for key, value in memory_profile.items()) or "none"
         payload: dict[str, object] = {
             "model": model or self.model,
@@ -515,9 +519,14 @@ class OpenAICompatiblePlannerProvider:
                 except (json.JSONDecodeError, KeyError, IndexError, TypeError):
                     continue
                 cut_off = cut_off or choice.get("finish_reason") == "length"
-                # Reasoning models emit a separate `reasoning_content` stream first; we keep
-                # the chain-of-thought internal and surface only the final answer tokens.
-                content = delta.get("content") if isinstance(delta, dict) else None
+                if not isinstance(delta, dict):
+                    continue
+                # Reasoning models emit a separate `reasoning_content` stream first (`reasoning` on
+                # OpenRouter). It is never part of the answer; only a caller that asked sees it.
+                thought = delta.get("reasoning_content") or delta.get("reasoning")
+                if thoughts and isinstance(thought, str) and thought:
+                    yield Thought(thought)
+                content = delta.get("content")
                 if content:
                     emitted.append(content)
                     yield content

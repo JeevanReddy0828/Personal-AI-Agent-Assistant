@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 
 from laptop_agent import connections
-from laptop_agent.planner.core import PlanDecision, Planner
+from laptop_agent.planner.core import PlanDecision, Planner, Thought
 from laptop_agent.planner.openai_compatible import _FEWSHOT, _SYSTEM_PROMPT, OpenAICompatiblePlannerProvider
 
 
@@ -658,6 +658,51 @@ class OutputLimitTests(unittest.TestCase):
         )
         for build in (_build_planner, _build_smart_planner, _build_ultra_planner, _build_vision_planner):
             self.assertEqual(build(tiers).provider.max_output_tokens, 16384, build.__name__)
+
+
+class ThoughtStreamTests(unittest.TestCase):
+    """The page shows a model's reasoning live. Offline, a fake SSE stream with `reasoning_content`
+    deltas (and OpenRouter's `reasoning`) is parsed into Thoughts, apart from the answer."""
+
+    DELTAS = (
+        {"reasoning_content": "Light enters a drop"},
+        {"reasoning": " and bends."},
+        {"content": "Refraction", "reasoning_content": None},
+        {"content": " in raindrops."},
+    )
+
+    def stream(self, **kwargs) -> list[str]:
+        lines = [
+            f"data: {json.dumps({'choices': [{'delta': delta, 'finish_reason': None}]})}\n".encode()
+            for delta in self.DELTAS
+        ] + [b"data: [DONE]\n"]
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def __iter__(self):
+                return iter(lines)
+
+        real = connections.urlopen
+        connections.urlopen = lambda request, timeout=None, **kw: Response()
+        try:
+            return list(OpenAICompatiblePlannerProvider("k", "m").stream_answer("how do rainbows form", {}, **kwargs))
+        finally:
+            connections.urlopen = real
+
+    def test_reasoning_deltas_come_out_as_thoughts_apart_from_the_answer(self) -> None:
+        out = self.stream(thoughts=True)
+        self.assertEqual([piece for piece in out if isinstance(piece, Thought)], ["Light enters a drop", " and bends."])
+        self.assertEqual("".join(piece for piece in out if not isinstance(piece, Thought)), "Refraction in raindrops.")
+
+    def test_a_caller_that_did_not_ask_never_sees_a_thought(self) -> None:
+        out = self.stream()
+        self.assertFalse(any(isinstance(piece, Thought) for piece in out))
+        self.assertEqual("".join(out), "Refraction in raindrops.")
 
 
 if __name__ == "__main__":

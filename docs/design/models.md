@@ -30,8 +30,9 @@ Configured via env / `.env` (auto-loaded by `config.py`). Pick by task complexit
 
 The ultra tier is treated as an NVIDIA **reasoning** model: its provider is built with
 `reasoning=True` so `answer()`/`stream_answer()` send `chat_template_kwargs.enable_thinking`
-and read the separate streamed `reasoning_content` (kept internal — only the final answer is
-surfaced). Routing and narration stay thinking-OFF for speed/clean JSON. `answer()` takes a
+and read the separate streamed `reasoning_content`. It is never part of the answer; the page
+asks for it (`stream_answer(thoughts=True)`) and shows it in a Thinking block (web-ui.md,
+"Live thinking"), and every other caller never sees it. Routing and narration stay thinking-OFF for speed/clean JSON. `answer()` takes a
 `max_tokens` param so long outputs (a full resume, 8000) aren't truncated at the chat default.
 
 **How long a reply may run** (`OPENAI_MAX_OUTPUT_TOKENS`, `max_output_tokens` on the provider).
@@ -148,7 +149,8 @@ something that never recovers. ERRORS.md records that costing real time twice.
 A **slow** tier counts as busy too: a streamed reply that has not started within `FIRST_WORD_SECONDS` (12s,
 `agents/chat_tiers.py`) is left for the next tier and recorded `DEGRADED`, so the next turns skip it for the
 cooldown. On 2026-11-11 the fast and smart tiers took 23-30s to start, and nothing moved on because a slow tier
-never failed. The stream is read on its own thread; once the first word is in there is no deadline.
+never failed. The stream is read on its own thread; once the first word is in there is no deadline. On the page a
+reasoning delta counts as that first word (2026-12-03): the user is watching the model think, not a blank reply.
 `classify_failure` splits them: `DEGRADED` (429/503/timeout/network, 60s cooldown) from
 `BROKEN` (400/401/403/404/410/422, 900s, and wording that names the model to change).
 `ModelStatus.record(tier, ok, reason=, detail=)` keeps the reason, `broken_tiers()` and

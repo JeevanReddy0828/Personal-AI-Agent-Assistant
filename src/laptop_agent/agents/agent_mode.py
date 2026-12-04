@@ -332,7 +332,7 @@ class AgentMode:
             self._record_message(**where, direction="task", text=task[:300], status="sent")
 
             def child_step(step) -> None:
-                step = replace(step, agent=agent, depth=child_depth)
+                step = replace(step, agent=agent, depth=child_depth, tier=tier)
                 record["steps"].append(step.__dict__)
                 if on_step is not None:
                     on_step(step)
@@ -499,8 +499,17 @@ class AgentMode:
             decide=_counted(brain, tree), execute=execute, command_reference=reference, max_steps=max_steps
         )
         context = context_block(history or [], goal, budget=AGENT_BUDGET)
+        step_sink = on_step
+        if team and on_step is not None:
+            lead_tier = tier
+
+            def planner_step(step) -> None:
+                # The planner's own steps name its tier, as each helper's do.
+                on_step(replace(step, tier=step.tier or lead_tier))
+
+            step_sink = planner_step
         try:
-            result = await agent.run(goal, on_step=on_step, context=context)
+            result = await agent.run(goal, on_step=step_sink, context=context)
         except OperationCancelled as exc:
             self.control_room.finish(
                 agent_id, "Stopped: the session ended" if isinstance(exc, SignedOut) else "Stopped by user", ok=False

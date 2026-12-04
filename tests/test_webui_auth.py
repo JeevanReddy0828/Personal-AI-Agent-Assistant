@@ -387,6 +387,9 @@ class SignInTests(unittest.TestCase):
                 # The page reloads on a bare 403 (a stale token); this marks a final refusal.
                 self.assertEqual(headers["X-Jarvis-Denied"], "role")
         self.assertEqual(self.call("POST", "/api/agent", {"goal": "list files"}, cookie=personal)[0], 403)
+        # The page's /team sends the same route a team flag; a personal account is refused it all the same.
+        status, body, headers = self.call("POST", "/api/agent", {"goal": "list files", "team": True}, cookie=personal)
+        self.assertEqual((status, headers.get("X-Jarvis-Denied")), (403, "role"))
         self.assertEqual(self.call("GET", "/api/health", cookie=personal)[0], 200)
 
     def test_a_role_change_applies_to_the_next_request(self) -> None:

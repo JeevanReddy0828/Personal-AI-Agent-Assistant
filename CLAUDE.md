@@ -195,11 +195,14 @@ Tested, and exercised on the real app. Only these are claimed as working.
   per-run and daily limits, one run at a time, with `agents off` refusing every run.
 - **The app:** web page and native desktop window, Overview and Jobs pages, accounts with a
   `dev` and a `personal` role, LAN access from a phone behind a passcode, Setup and health
-  panels, the packaged `JARVIS.exe`.
+  panels, the packaged `JARVIS.exe`. The page is an orb-centred deck: the orb docks above the
+  chat and swells with its own voice, a `/` command menu and quick chips fill the composer,
+  replies can be copied, read aloud or regenerated, and past chats are searchable.
 
 Built but **not yet verified on the real app**, so not claimed above until tested: the webcam,
 Google sign-in, the Jobright lead pull and Pipeline tailoring, voice recordings, and the
-self-diagnosis (`diagnose`, Setup's Run diagnosis). Their notes
+self-diagnosis (`diagnose`, Setup's Run diagnosis), and from the page: team runs (`/team`),
+live thinking from a reasoning model, and the JavaScript code playground (`/code`). Their notes
 stay in `docs/design/` for when they are.
 
 ## Rules that always apply

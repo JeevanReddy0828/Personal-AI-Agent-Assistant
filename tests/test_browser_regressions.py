@@ -2209,6 +2209,241 @@ class BrowserRegressions(unittest.TestCase):
         page.fill("#chatSearch", "")
         self.assertIn("Weekend plans", page.locator("#sessions").inner_text())
 
+    # A reply streamed by the test, event by event, so the page can be read between events.
+    STREAM_JS = """
+        window.__events = (route) => {
+            const NL = String.fromCharCode(10), enc = new TextEncoder(), realFetch = window.fetch;
+            let ctl; const body = new ReadableStream({start(c) { ctl = c; }});
+            window.__sent = null;
+            window.fetch = (url, opts) => {
+                if (String(url).indexOf(route) < 0) return realFetch(url, opts);
+                window.__sent = JSON.parse(opts.body); window.fetch = realFetch;
+                return Promise.resolve(new Response(body, {status: 200}));
+            };
+            return {
+                send: ev => ctl.enqueue(enc.encode('data: ' + JSON.stringify(ev) + NL + NL)),
+                close: () => ctl.close(),
+            };
+        };
+        window.__tick = () => new Promise(r => setTimeout(r, 60));
+        window.__lastBot = () => [...document.querySelectorAll('.msg.bot')].pop();
+    """
+
+    def test_live_thinking_is_open_while_the_model_thinks_and_folds_when_it_answers(self):
+        self.page.evaluate("() => {" + self.STREAM_JS + "}")
+        outcome = self.page.evaluate(
+            """async () => {
+                const s = __events('/api/stream'), turn = send('how do rainbows form');
+                await __tick();
+                s.send({type: 'reasoning', text: 'Light bends '});
+                s.send({type: 'reasoning', text: 'in each drop.'});
+                await __tick();
+                const box = () => __lastBot().querySelector('.thinkblk');
+                const during = {open: box().open, text: box().querySelector('.thinktext').textContent,
+                                aboveReply: box().nextElementSibling === __lastBot().querySelector('.md')};
+                s.send({type: 'token', text: 'Sunlight is refracted.'});
+                await __tick();
+                const answering = {open: box().open, summary: box().querySelector('summary').textContent};
+                s.send({type: 'done', ok: true, message: 'Sunlight is refracted.', data: {}}); s.close();
+                await turn;
+                return {during, answering, reply: __lastBot().querySelector('.md').textContent,
+                        blocks: __lastBot().querySelectorAll('.thinkblk').length};
+            }"""
+        )
+        self.assertEqual(outcome["during"], {"open": True, "text": "Light bends in each drop.", "aboveReply": True})
+        self.assertFalse(outcome["answering"]["open"], "the Thinking block stayed open once the answer started")
+        self.assertRegex(outcome["answering"]["summary"], r"^Thought for \d+s$")
+        self.assertEqual(outcome["reply"], "Sunlight is refracted.", "the reasoning leaked into the reply")
+        self.assertEqual(outcome["blocks"], 1)
+
+    def test_a_reply_without_reasoning_shows_no_thinking_block(self):
+        self.page.evaluate("() => {" + self.STREAM_JS + "}")
+        count = self.page.evaluate(
+            """async () => {
+                const s = __events('/api/stream'), turn = send('hello');
+                await __tick();
+                s.send({type: 'token', text: 'Hi there.'});
+                s.send({type: 'done', ok: true, message: 'Hi there.', data: {}}); s.close();
+                await turn;
+                return document.querySelectorAll('.thinkblk').length;
+            }"""
+        )
+        self.assertEqual(count, 0, "a Thinking block appeared for a model that sent no reasoning")
+
+    def test_team_slash_command_runs_a_team_and_names_each_steps_agent(self):
+        page = self.page
+        page.evaluate("() => {" + self.STREAM_JS + "}")
+        page.focus("#ta")
+        page.keyboard.type("/team")
+        page.keyboard.press("Enter")
+        self.assertTrue(page.evaluate("agentMode && teamMode"), "/team did not turn team mode on")
+        outcome = page.evaluate(
+            """async () => {
+                const s = __events('/api/agent'), turn = send('compare the weather in Paris and Tokyo');
+                await __tick();
+                s.send({type: 'start', goal: 'compare', team: true});
+                s.send({type: 'step', step: {index: 0, thought: 'look', command: 'weather in Paris', status: 'ok',
+                                             message: 'Sunny', agent: 'a1', depth: 1, tier: 'fast'}});
+                s.send({type: 'step', step: {index: 0, thought: 'split', command: 'delegate fast weather in Paris',
+                                             status: 'ok', message: 'Sunny', agent: '', depth: 0, tier: 'ultra'}});
+                s.send({type: 'done', ok: true, message: 'Paris is sunny.', data: {}}); s.close();
+                await turn;
+                const rows = [...__lastBot().querySelectorAll('.tstep')];
+                return {sent: window.__sent, roles: rows.map(r => r.querySelector('.trole').textContent),
+                        sub: rows.map(r => r.classList.contains('sub')),
+                        head: __lastBot().querySelector('.thead').textContent.trim()};
+            }"""
+        )
+        self.assertIs(outcome["sent"]["team"], True, "the page did not ask /api/agent for a team run")
+        self.assertEqual(outcome["roles"], ["Helper a1 · fast", "Planner · ultra"])
+        self.assertEqual(outcome["sub"], [True, False])
+        self.assertEqual(outcome["head"], "Team · done")
+        page.keyboard.type("/agent")
+        page.keyboard.press("Enter")
+        self.assertFalse(page.evaluate("agentMode || teamMode"), "/agent did not leave team mode")
+        page.evaluate("() => { document.body.dataset.role = 'personal'; }")
+        page.fill("#ta", "")
+        page.keyboard.type("/te")
+        self.assertNotIn("/team", page.locator("#slash").inner_text() if page.locator("#slash").is_visible() else "")
+
+    def run_code(self, code: str, until: str) -> list[dict]:
+        self.page.evaluate("code => { ideCode.value = code; ideEdited(); ideRunCode(); }", code)
+        self.wait_js("t => document.getElementById('ideOut').textContent.includes(t)", arg=until)
+        return self.page.evaluate(
+            "() => [...document.querySelectorAll('#ideOut .ideln')].map(r => ({kind: r.className.split(' ')[1], text: r.textContent}))"
+        )
+
+    def test_the_code_playground_runs_javascript_sealed_off_from_the_app(self):
+        page = self.page
+        page.focus("#ta")
+        page.keyboard.type("/code")
+        page.keyboard.press("Enter")
+        self.wait_js("() => document.body.dataset.view === 'code'")
+        self.assertTrue(page.locator("#ideCode").is_visible())
+        lines = self.run_code(
+            NEWLINE.join(
+                [
+                    'console.log("hi", {a: 1});',
+                    'console.warn("</script><b>careful</b>");',
+                    'try { parent.document.title; console.log("reached the page"); } catch (e) { console.log("page blocked"); }',
+                    # no-cors: the page's inherited policy alone would let this through; the frame's own must not
+                    'fetch("/api/health", {mode: "no-cors"}).then(() => console.log("network reached"), () => console.log("network blocked"));',
+                    "nope();",
+                ]
+            ),
+            "network blocked",
+        )
+        texts = [line["text"] for line in lines]
+        self.assertEqual(lines[0], {"kind": "log", "text": "hi {" + NEWLINE + '  "a": 1' + NEWLINE + "}"})
+        self.assertEqual(lines[1], {"kind": "warn", "text": "</script><b>careful</b>"})
+        self.assertIn("page blocked", texts)
+        self.assertNotIn("reached the page", texts)
+        self.assertNotIn("network reached", texts)
+        self.assertIn({"kind": "error", "text": "ReferenceError: nope is not defined (line 5)"}, lines)
+        self.assertTrue(any(text.startswith("Finished in") for text in texts), texts)
+        self.assertEqual(
+            page.evaluate("document.querySelector('#ideHost iframe').getAttribute('sandbox')"), "allow-scripts"
+        )
+        self.assertEqual(page.locator("#ideOut b").count(), 0, "output was read as markup")
+        # A syntax error names its line too, and a new run replaces the old frame and output.
+        lines = self.run_code("const a = 1;" + NEWLINE + "const = 2;", "Finished")
+        self.assertEqual(lines[0]["kind"], "error")
+        self.assertIn("(line 2)", lines[0]["text"])
+        self.assertEqual(page.locator("#ideHost iframe").count(), 1)
+        page.locator("#ideStop").click()
+        self.assertEqual(page.locator("#ideHost iframe").count(), 0)
+
+    def test_the_code_editor_indents_numbers_lines_and_lets_focus_leave(self):
+        page = self.page
+        page.evaluate("() => { location.hash = '#/code'; }")
+        self.wait_js("() => document.body.dataset.view === 'code'")
+        page.evaluate("() => { ideCode.value = ''; ideEdited(); }")
+        page.focus("#ideCode")
+        page.keyboard.type("if (x) {")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Tab")
+        page.keyboard.type("go();")
+        page.keyboard.press("Enter")
+        page.keyboard.type("y")
+        value = page.eval_on_selector("#ideCode", "e => e.value")
+        self.assertEqual(value, "if (x) {" + NEWLINE + "  go();" + NEWLINE + "  y")
+        self.assertEqual(page.locator("#ideGutter").inner_text().split(), ["1", "2", "3"])
+        page.keyboard.press("Escape")
+        page.keyboard.press("Tab")
+        self.assertNotEqual(page.evaluate("document.activeElement.id"), "ideCode", "Tab could not leave the editor")
+        self.assertEqual(page.eval_on_selector("#ideCode", "e => e.value"), value)
+        for width in (390, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            dims = page.evaluate("({width: innerWidth, scroll: document.documentElement.scrollWidth})")
+            self.assertLessEqual(dims["scroll"], dims["width"], (width, dims))
+
+    def test_explain_streams_an_explanation_of_the_code_and_its_error(self):
+        page = self.page
+        page.evaluate("() => { location.hash = '#/code'; }")
+        self.wait_js("() => document.body.dataset.view === 'code'")
+        self.run_code("nope();", "Finished")
+        page.evaluate("() => {" + self.STREAM_JS + "}")
+        outcome = page.evaluate(
+            """async () => {
+                const s = __events('/api/explain'), asked = ideExplain();
+                await __tick();
+                const stop = ideExplainBtn.textContent;
+                s.send({type: 'token', text: '**Line 1** calls '});
+                s.send({type: 'token', text: '`nope`, which does not exist.'});
+                s.send({type: 'done', ok: true, message: '**Line 1** calls `nope`, which does not exist.', data: {}}); s.close();
+                await asked;
+                return {sent: window.__sent, stop, html: document.getElementById('ideExplainOut').innerHTML,
+                        button: ideExplainBtn.textContent};
+            }"""
+        )
+        self.assertEqual(outcome["sent"]["code"], "nope();")
+        self.assertEqual(outcome["sent"]["error"], "ReferenceError: nope is not defined (line 1)")
+        self.assertEqual(outcome["stop"], "Stop")
+        self.assertIn("<strong>Line 1</strong>", outcome["html"])
+        self.assertEqual(outcome["button"], "Explain")
+
+    def test_a_javascript_block_in_a_reply_opens_in_the_code_playground(self):
+        page = self.page
+        fence = "```"
+        page.evaluate(
+            "t => renderMsg('bot', t)",
+            f"Try this:{NEWLINE}{fence}js{NEWLINE}console.log(1 + 1);{NEWLINE}{fence}{NEWLINE}"
+            f"Or in Python:{NEWLINE}{fence}python{NEWLINE}print(2){NEWLINE}{fence}",
+        )
+        buttons = page.locator(".msg.bot .codeacts .oact")
+        self.assertEqual(buttons.count(), 1, "only the JavaScript block can open in the playground")
+        self.assertEqual(buttons.first.inner_text(), "Open in IDE")
+        buttons.first.click()
+        self.wait_js("() => document.body.dataset.view === 'code'")
+        self.assertEqual(page.eval_on_selector("#ideCode", "e => e.value"), "console.log(1 + 1);")
+
+    def test_an_unlabelled_block_opens_in_the_playground_only_when_it_reads_as_javascript(self):
+        fence = "```"
+        self.page.evaluate(
+            "t => renderMsg('bot', t)",
+            f"Install it:{NEWLINE}{fence}{NEWLINE}pip install requests{NEWLINE}{fence}{NEWLINE}"
+            f"Then:{NEWLINE}{fence}{NEWLINE}const n = 2;{NEWLINE}console.log(n * 2);{NEWLINE}{fence}",
+        )
+        buttons = self.page.locator(".msg.bot .codeacts .oact")
+        self.assertEqual(buttons.count(), 1, "a shell command was offered to the JavaScript playground")
+
+    def test_explain_never_sends_an_error_from_code_since_edited(self):
+        self.page.evaluate("location.hash = '#/code'")
+        self.run_code("nope();", "nope")
+        self.assertIn("nope", self.page.evaluate("ideError"))
+        self.page.focus("#ideCode")
+        self.page.keyboard.press("End")
+        self.page.keyboard.type(" // fixed")
+        self.assertEqual(self.page.evaluate("ideError"), "", "an edit kept the old code's error for Explain")
+
+    def test_the_playground_runs_a_unicode_regular_expression_for_a_comment_opener(self):
+        self.page.evaluate("location.hash = '#/code'")
+        lines = self.run_code(
+            "const re = /<!--(.*?)-->/u;" + NEWLINE + "console.log('matched', re.test('<!--a-->'));", "Finished"
+        )
+        texts = [line["text"] for line in lines]
+        self.assertIn("matched true", texts, texts)
+
     def test_regenerate_refuses_a_turn_that_was_never_saved(self):
         """A wake-word turn is shown but not saved; regenerating it must not resend (and
         delete) the saved question before it."""
@@ -2233,6 +2468,19 @@ class BrowserRegressions(unittest.TestCase):
         page.evaluate("setAgentMode(false)")
         self.assertEqual(sent, [["first question", False]], "a chat reply was regenerated as an agent goal")
         self.assertTrue(still_on, "regenerating turned agent mode off")
+
+    def test_regenerate_redoes_an_agent_reply_as_one_agent_in_team_mode(self):
+        page = self.page
+        page.evaluate("""() => { newSession(); const s = curSession();
+            s.msgs.push({role:'user', text:'tidy my downloads', at:Date.now()}, {role:'bot', text:'Done.', at:Date.now()});
+            loadSession(s.id); const t = document.createElement('div'); t.className = 'trace';
+            document.querySelector('.msg.bot .md').appendChild(t); setAgentMode(true, true);
+            window.__sent = []; send = q => { window.__sent.push([q, agentMode, teamMode]); }; }""")
+        page.locator(".msg.bot .regenbtn").click()
+        sent, team_after = page.evaluate("[window.__sent, teamMode]")
+        page.evaluate("setAgentMode(false)")
+        self.assertEqual(sent, [["tidy my downloads", True, False]], "a single-agent reply was redone as a team run")
+        self.assertTrue(team_after, "regenerating turned team mode off")
 
     def test_read_aloud_leaves_voice_mode_speech_alone(self):
         page = self.page

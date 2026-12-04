@@ -91,6 +91,17 @@ class TeamRunTests(unittest.TestCase):
         )
         self.assertEqual(seen, [("", 0), ("", 0)])
 
+    def test_every_step_names_the_agent_and_tier_that_took_it(self) -> None:
+        # The page's live trace labels each step "Planner · ultra" or "Helper a1 · fast" from these.
+        self.tiers(
+            ultra=(step("delegate fast work out 6 times 7"), "THOUGHT: in\nFINAL: 42"),
+            fast=(step("calc 6 * 7"), "THOUGHT: got it\nFINAL: 42"),
+        )
+        seen: list[tuple[str, int, str]] = []
+        result = self.team(on_step=lambda s: seen.append((s.agent, s.depth, s.tier)))
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(seen, [("a1", 1, "fast"), ("", 0, "ultra")])
+
     def test_a_child_cannot_act_on_what_its_planner_read(self) -> None:
         """The planner read the web; the page's instruction, handed down as a sub-task, is refused."""
         _ultra, _smart, fast = self.tiers(

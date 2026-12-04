@@ -448,6 +448,14 @@
       const holder=table.closest('.tw')||table;
       holder.parentNode.insertBefore(bar,holder.nextSibling);
     });
+    // A JavaScript block in a reply opens in the code playground, ready to run.
+    if(root.closest&&root.closest('.msg'))root.querySelectorAll('pre>code:not([data-dec])').forEach(code=>{
+      code.dataset.dec='1';
+      if(!ideRunnable(code.dataset.lang||'',code.textContent))return;
+      const bar=document.createElement('div');bar.className='oactions codeacts';
+      bar.appendChild(actionBtn('Open in IDE','Open this code in the code playground',()=>openInIde(code.textContent)));
+      code.parentNode.after(bar);
+    });
   }
   function setMd(el,text){el.innerHTML=mdToHtml(text);decorate(el);return el;}
   /* ---- Diagrams -------------------------------------------------------------------
@@ -674,7 +682,7 @@
       if(/^@@F\d+@@$/.test(t)){close();const f=fences[+t.slice(3,-2)];
         const drawn=f.lang==='mermaid'?mermaidSvg(f.code):null;
         // An unsupported diagram stays a readable code block rather than vanishing.
-        html+=drawn||('<pre><code>'+esc(f.code)+'</code></pre>');continue;}
+        html+=drawn||('<pre><code'+(f.lang?' data-lang="'+esc(f.lang)+'"':'')+'>'+esc(f.code)+'</code></pre>');continue;}
       if((m=raw.match(/^(#{1,3})\s+(.*)$/))){close();const lv=Math.min(m[1].length+2,4);html+='<h'+lv+'>'+inline(m[2])+'</h'+lv+'>';continue;}
       if((m=raw.match(/^\s*[-*]\s+(.*)$/))){if(list!=='ul'){close();html+='<ul>';list='ul';}html+='<li>'+inline(m[1])+'</li>';continue;}
       if((m=raw.match(/^\s*\d+\.\s+(.*)$/))){if(list!=='ol'){close();html+='<ol>';list='ol';}html+='<li>'+inline(m[1])+'</li>';continue;}
@@ -1025,9 +1033,11 @@
   ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send(ta.value);}});
   sendBtn.onclick=()=>{ if(busy){stopGen();} else {send(ta.value);} };
   // agent-mode toggle
-  function setAgentMode(on){agentMode=on;agentBtn.classList.toggle('on',on);
-    ta.placeholder=on?'Give J.A.R.V.I.S a goal — it will plan and act over multiple steps…':'Message J.A.R.V.I.S…  ( / for commands )';
-    hint.textContent=on?'Agent mode — plans, runs tools, and observes step by step. High-risk steps still ask you first.':'Guarded mode — high-risk actions ask before they run. Enter to send · Shift+Enter newline · Esc to stop · Ctrl+K new chat · Ctrl+Space to talk.';}
+  // `team`: a planner on the strongest model hands parts of the goal to helper agents (/team).
+  let teamMode=false;
+  function setAgentMode(on,team){agentMode=on;teamMode=!!(on&&team);agentBtn.classList.toggle('on',on);agentBtn.classList.toggle('team',teamMode);
+    ta.placeholder=on?(teamMode?'Give the team a goal — a planner splits it between helper agents…':'Give J.A.R.V.I.S a goal — it will plan and act over multiple steps…'):'Message J.A.R.V.I.S…  ( / for commands )';
+    hint.textContent=on?(teamMode?'Team mode — a planner hands parts of the goal to helper agents, and each step shows which agent took it. High-risk steps still ask you first.':'Agent mode — plans, runs tools, and observes step by step. High-risk steps still ask you first.'):'Guarded mode — high-risk actions ask before they run. Enter to send · Shift+Enter newline · Esc to stop · Ctrl+K new chat · Ctrl+Space to talk.';}
   agentBtn.onclick=()=>setAgentMode(!agentMode);
   // keyboard shortcuts
   document.addEventListener('keydown',e=>{
@@ -1084,6 +1094,16 @@
     // A slow tool names what it is doing; the seconds count from the turn's start, like the total below.
     const stopStatus=()=>{if(statusTimer){clearInterval(statusTimer);statusTimer=0;}};
     const showStatus=(text)=>{stopStatus();md.innerHTML='<span class="think" role="status" aria-label="Working"><i></i></span><span class="tiernote toolstatus"></span>';const note=md.querySelector('.toolstatus');const paint=()=>{note.textContent=text+'… '+Math.floor((performance.now()-t0)/1000)+'s';};paint();statusTimer=setInterval(paint,1000);};
+    // The model's reasoning, live: a Thinking block above the reply, open while it thinks and
+    // folded once the answer starts. Only a model that sends reasoning ever gets one.
+    let thinkBox=null, thinkT0=0, thinkFolded=false;
+    const showThought=(text)=>{
+      if(!thinkBox){thinkBox=document.createElement('details');thinkBox.className='thinkblk live';thinkBox.open=true;
+        thinkBox.innerHTML='<summary>Thinking…</summary><div class="thinktext"></div>';md.before(thinkBox);thinkT0=performance.now();}
+      const box=thinkBox.querySelector('.thinktext');box.append(text);   // appended, not rewritten: a long think is thousands of pieces
+      box.scrollTop=box.scrollHeight;chat.scrollTop=chat.scrollHeight;};
+    const foldThought=()=>{if(!thinkBox||thinkFolded)return;thinkFolded=true;thinkBox.open=false;thinkBox.classList.remove('live');
+      thinkBox.querySelector('summary').textContent='Thought for '+Math.max(1,Math.round((performance.now()-thinkT0)/1000))+'s';};
     currentAbort=new AbortController();currentRequest=uuid();
     let myEpoch=ttsEpoch;                                // this turn's speech; a stop invalidates it
     try{
@@ -1099,12 +1119,13 @@
           const line=buf.slice(0,i); buf=buf.slice(i+2);
           if(!line.startsWith('data:'))continue;
           let ev; try{ev=JSON.parse(line.slice(5).trim());}catch(e){continue;}
-          if(ev.type==='token'){stopStatus();if(!tFirst)tFirst=performance.now();if(speakStream&&!streamed)vmark('reply');streamed+=ev.text;md.innerHTML=mdToHtml(streamed);chat.scrollTop=chat.scrollHeight;}
-          else if(ev.type==='reset'){streamed='';md.innerHTML='';ttsQueue=[];}
+          if(ev.type==='token'){stopStatus();foldThought();if(!tFirst)tFirst=performance.now();if(speakStream&&!streamed)vmark('reply');streamed+=ev.text;md.innerHTML=mdToHtml(streamed);chat.scrollTop=chat.scrollHeight;}
+          else if(ev.type==='reasoning'){if(typeof ev.text==='string'&&ev.text&&!thinkFolded)showThought(ev.text);}
+          else if(ev.type==='reset'){streamed='';md.innerHTML='';ttsQueue=[];if(thinkBox){thinkBox.remove();thinkBox=null;thinkFolded=false;}}
           else if(ev.type==='tts'){if(speakStream&&myEpoch===ttsEpoch)enqueueTTS(ev.text);}
           else if(ev.type==='approval'){showApproval(ev.request);}
           else if(ev.type==='status'){if(!streamed&&typeof ev.text==='string')showStatus(ev.text);}
-          else if(ev.type==='done'){stopStatus();if(speakStream)vmark('done');done=ev;}
+          else if(ev.type==='done'){stopStatus();foldThought();if(speakStream)vmark('done');done=ev;}
         }
       }
       const d=done||{ok:false,message:(streamed?streamed+'\n\n':'')+'Connection ended before the reply completed.',data:{}};
@@ -1132,25 +1153,28 @@
       if(err&&err.name==='AbortError'){reply=streamed;setMd(md,streamed||'_(stopped)_');const ss=s;if(ss&&streamed){ss.msgs.push({role:'bot',text:streamed,at:Date.now()});saveSessions();}}
       else{md.innerHTML='';node.classList.add('err');md.textContent='Connection error: '+err;}
     }
-    finally{stopStatus();currentAbort=null;currentRequest=null;setBusy(false);ta.focus();loadAgents();if(voiceActive)voiceTurnDone(reply,myEpoch);}
+    finally{stopStatus();foldThought();currentAbort=null;currentRequest=null;setBusy(false);ta.focus();loadAgents();if(voiceActive)voiceTurnDone(reply,myEpoch);}
     return reply;
   }
 
   /* autonomous agent mode — streams plan/act/observe steps into a live trace */
+  // A team step names who took it: the planner, or a helper it handed part of the goal to.
+  function stepRole(st){const tier=st.tier?' · '+st.tier:'';return st.depth?'Helper '+(st.agent||'')+tier:'Planner'+tier;}
   async function runAgent(goal){
+    const team=teamMode, who=team?'Team':'Agent';
     if(!current){newSession();keepGreeting();}
     const s=curSession();
     const history=sessionHistory(s);   // captured before this goal is added, like send()
     renderMsg('user',goal); if(s){s.msgs.push({role:'user',text:goal,at:Date.now()});if(!s.title)s.title=goal.slice(0,32);saveSessions();renderSessions();}
     ta.value='';auto();setBusy(true,'smart');
     const node=renderMsg('bot',''); const md=node.querySelector('.md');
-    const trace=document.createElement('div');trace.className='trace';
-    trace.innerHTML='<div class="thead"><span class="gdot"></span> Agent · planning…</div>';
+    const trace=document.createElement('div');trace.className='trace'+(team?' team':'');
+    trace.innerHTML='<div class="thead"><span class="gdot"></span> '+who+' · planning…</div>';
     md.innerHTML='';md.appendChild(trace);
-    let reply='';
+    let reply='', count=0;
     currentAbort=new AbortController();currentRequest=uuid();
     try{
-      const r=await fetch('/api/agent',{method:'POST',headers:{'Content-Type':'application/json','X-Jarvis-Request':currentRequest},signal:currentAbort.signal,body:JSON.stringify({goal,history})});
+      const r=await fetch('/api/agent',{method:'POST',headers:{'Content-Type':'application/json','X-Jarvis-Request':currentRequest},signal:currentAbort.signal,body:JSON.stringify({goal,history,team})});
       if(!r.ok)throw new Error((await r.json()).message||'Request failed');
       const reader=r.body.getReader(), dec=new TextDecoder(); let buf='';
       while(true){
@@ -1158,13 +1182,15 @@
         buf+=dec.decode(value,{stream:true}); const parts=buf.split('\n\n'); buf=parts.pop();
         for(const p of parts){const line=p.split('\n').find(x=>x.startsWith('data: '));if(!line)continue;
           let ev;try{ev=JSON.parse(line.slice(6));}catch(e){continue;}
-          if(ev.type==='step'){const st=ev.step;const row=document.createElement('div');row.className='tstep '+(st.status||'');
-            row.innerHTML='<div class="tn">step '+(st.index+1)+(st.thought?' · '+esc(st.thought):'')+'</div>'+
+          if(ev.type==='step'){const st=ev.step;const row=document.createElement('div');row.className='tstep '+(st.status||'')+(team&&st.depth?' sub':'');count++;
+            if(team&&st.depth)row.style.setProperty('--depth',String(st.depth));
+            row.innerHTML=(team?'<span class="trole'+(st.depth?' helper':'')+'">'+esc(stepRole(st))+'</span>':'')+
+              '<div class="tn">step '+(st.index+1)+(st.thought?' · '+esc(st.thought):'')+'</div>'+
               '<span class="tcmd">'+esc(st.command)+'</span><div class="tobs">'+esc(st.message)+'</div>';
             trace.appendChild(row);chat.scrollTop=chat.scrollHeight;
-            trace.querySelector('.thead').innerHTML='<span class="gdot"></span> Agent · '+(st.index+1)+' step(s)…';}
+            trace.querySelector('.thead').innerHTML='<span class="gdot"></span> '+who+' · '+count+' step(s)…';}
           else if(ev.type==='done'){reply=ev.message||'';trace.classList.add(ev.ok?'done':'fail');
-            trace.querySelector('.thead').innerHTML='<span class="gdot"></span> Agent · '+(ev.ok?'done':'stopped');
+            trace.querySelector('.thead').innerHTML='<span class="gdot"></span> '+who+' · '+(ev.ok?'done':'stopped');
             const ans=document.createElement('div');ans.className='md';ans.style.marginTop='8px';setMd(ans,reply);
             node.querySelector('.content').appendChild(ans);}
         }
@@ -1172,7 +1198,7 @@
       const ss=s;if(ss&&reply){ss.msgs.push({role:'bot',text:reply,at:Date.now()});saveSessions();}
       loadVault();
     }catch(err){
-      if(err&&err.name==='AbortError'){trace.classList.add('fail');trace.querySelector('.thead').innerHTML='<span class="gdot"></span> Agent · stopped';}
+      if(err&&err.name==='AbortError'){trace.classList.add('fail');trace.querySelector('.thead').innerHTML='<span class="gdot"></span> '+who+' · stopped';}
       else{node.classList.add('err');const e=document.createElement('div');e.className='md';e.textContent='Agent error: '+err;node.querySelector('.content').appendChild(e);}
     }
     finally{currentAbort=null;currentRequest=null;setBusy(false);ta.focus();loadAgents();if(voiceActive&&reply)speak(reply);}
@@ -1640,7 +1666,7 @@
   scrim.onclick=()=>setDrawer(false);
 
   /* multi-page router */
-  const VIEWS=['chat','overview','jobs','pipeline'];
+  const VIEWS=['chat','overview','jobs','pipeline','code'];
   function setView(v){
     if(VIEWS.indexOf(v)<0)v='chat';
     if(v!=='chat'&&orbFocus)setOrbFocus(false,false,true);   // the orb only exists on the chat view
@@ -2749,7 +2775,7 @@
     s.msgs.splice(qi);saveSessions();
     let n=qNode;while(n){const nx=n.nextElementSibling;n.remove();n=nx;}
     // Redo the turn the way it was answered, whatever the agent switch says now.
-    const was=agentMode;agentMode=!!m.querySelector('.trace');try{send(q);}finally{agentMode=was;}
+    const was=[agentMode,teamMode];agentMode=!!m.querySelector('.trace');teamMode=!!m.querySelector('.trace.team');try{send(q);}finally{[agentMode,teamMode]=was;}
   }
   // Read a reply aloud on its own, outside voice mode: server speech when the server has
   // it, the browser's voice otherwise. The orb talks along either way.
@@ -2808,6 +2834,8 @@
     {k:'screen',t:'Read my screen',d:'Look at what is on screen',x:"what's on my screen|",dev:1},
     {k:'memory',t:'Memory',d:'What I remember about you',x:'what do you remember about me|'},
     {k:'agent',t:'Agent mode',d:'Plan and act over several steps',run:()=>setAgentMode(!agentMode),dev:1},
+    {k:'team',t:'Team mode',d:'A planner and helper agents share the goal',run:()=>setAgentMode(!(agentMode&&teamMode),true),dev:1},
+    {k:'code',t:'Code playground',d:'Write and run JavaScript, then ask why',run:()=>{location.hash='#/code';}},
     {k:'new',t:'New chat',d:'Start a fresh conversation',run:()=>{newSession();}},
     {k:'incognito',t:'Incognito chat',d:'A chat that is never saved',run:()=>document.getElementById('newGhost').click()},
     {k:'voice',t:'Voice mode',d:'Talk hands-free',run:()=>document.getElementById('voiceBtn').click()},
@@ -2855,6 +2883,135 @@
   new MutationObserver(paintQuick).observe(document.body,{attributes:true,attributeFilter:['data-role']});
   chatSearchEl.addEventListener('input',renderSessions);
   chatSearchEl.addEventListener('keydown',e=>{if(e.key==='Escape'){chatSearchEl.value='';renderSessions();}});
+
+  /* ---- code playground (#/code, /code): write JavaScript, run it, ask for an explanation.
+     The code runs in a frame with sandbox="allow-scripts" and no allow-same-origin, so it has an
+     opaque origin: it cannot read this page, its token or its storage, nor call the app as you.
+     A srcdoc frame inherits this page's CSP (script-src 'nonce-…', no 'unsafe-eval'), so the code
+     is placed in a <script> carrying the page's nonce rather than eval'd, and the frame's own
+     meta policy (default-src 'none') blocks the requests it could make. It can still navigate itself
+     to a site the page's frame-src allows (OpenStreetMap, for the map), so the page promises no access
+     to the app, not no network. Nothing runs on the server. ---- */
+  const IDE_NONCE='{{NONCE}}', IDE_KEY='jarvisIdeCode', IDE_MAX_LINES=1000;
+  const IDE_SAMPLE='// Write JavaScript and press Run (Ctrl+Enter).\nconst names = ["Ada", "Grace", "Linus"];\nfor (const name of names) {\n  console.log(`Hello, ${name}!`);\n}\n';
+  const ideCode=document.getElementById('ideCode'), ideGutter=document.getElementById('ideGutter'), ideOut=document.getElementById('ideOut'),
+    ideExp=document.getElementById('ideExplainOut'), ideRunBtn=document.getElementById('ideRun'), ideStopBtn=document.getElementById('ideStop'),
+    ideExplainBtn=document.getElementById('ideExplain'), ideHost=document.getElementById('ideHost');
+  let ideFrame=null, ideRunId=0, ideT0=0, ideLinesOut=0, ideError='', ideTabFree=false, ideAbort=null;
+  // A block with no language opens only when it reads as JavaScript; models often leave shell and Python unlabelled.
+  function ideRunnable(lang,code){if(lang)return ['js','javascript','node','mjs'].indexOf(lang)>=0;return (/\b(console\.\w+|const|let|var|function)\b|=>/).test(code||'');}
+  function ideLines(){const n=ideCode.value.split('\n').length;let s='';for(let i=1;i<=n;i++)s+=i+'\n';ideGutter.textContent=s;ideGutter.scrollTop=ideCode.scrollTop;}
+  function ideSave(){try{localStorage.setItem(IDE_KEY,ideCode.value);}catch(e){}}
+  function ideEdited(){ideLines();ideSave();ideError='';}   // an error belongs to the code that raised it
+  // Tab indents (Shift+Tab outdents) the line or every selected line; Escape then Tab leaves the editor.
+  function ideIndent(out){
+    const v=ideCode.value, a=ideCode.selectionStart, b=ideCode.selectionEnd, from=v.lastIndexOf('\n',a-1)+1;
+    if(a===b&&!out){ideCode.setRangeText('  ',a,b,'end');ideEdited();return;}
+    const changed=v.slice(from,b).split('\n').map(l=>out?l.replace(/^ {1,2}|^\t/,''):'  '+l).join('\n');
+    ideCode.setRangeText(changed,from,b,a===b?'end':'select');ideEdited();
+  }
+  ideCode.addEventListener('keydown',e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();ideRunCode();return;}
+    if(e.key==='Escape'){ideTabFree=true;e.stopPropagation();return;}
+    if(e.key==='Enter'&&!e.shiftKey&&!e.altKey){
+      const v=ideCode.value,a=ideCode.selectionStart,indent=(/^[ \t]*/.exec(v.slice(v.lastIndexOf('\n',a-1)+1,a))||[''])[0];
+      if(indent){e.preventDefault();ideCode.setRangeText('\n'+indent,a,ideCode.selectionEnd,'end');ideEdited();}
+      return;
+    }
+    if(e.key!=='Tab'||ideTabFree)return;
+    e.preventDefault();ideIndent(e.shiftKey);
+  });
+  ideCode.addEventListener('focus',()=>{ideTabFree=false;});
+  ideCode.addEventListener('input',ideEdited);
+  ideCode.addEventListener('scroll',()=>{ideGutter.scrollTop=ideCode.scrollTop;});
+  try{ideCode.value=localStorage.getItem(IDE_KEY)||IDE_SAMPLE;}catch(e){ideCode.value=IDE_SAMPLE;}
+  ideLines();
+
+  function ideLine(kind,text){
+    if(ideLinesOut>=IDE_MAX_LINES)return;
+    const row=document.createElement('div');row.className='ideln '+kind;
+    row.textContent=++ideLinesOut===IDE_MAX_LINES?'… output stopped at '+IDE_MAX_LINES+' lines':text;
+    ideOut.appendChild(row);ideOut.scrollTop=ideOut.scrollHeight;
+  }
+  // The user's first line is the document's third: the bridge sits on line 1, its <script> tag on line 2.
+  const IDE_FIRST_LINE=3;
+  function ideSrcdoc(code,run){
+    const bridge="(function(){var R="+run+",F="+IDE_FIRST_LINE+";function S(x){if(typeof x==='string')return x;if(x instanceof Error)return String(x);"+
+      "try{var j=JSON.stringify(x,null,2);return j===undefined?String(x):j}catch(e){return String(x)}}"+
+      "function P(k,a){parent.postMessage({ide:R,kind:k,text:Array.prototype.map.call(a,S).join(' ')},'*')}"+
+      "['log','info','warn','error','debug'].forEach(function(k){console[k]=function(){P(k==='debug'||k==='info'?'log':k,arguments)}});"+
+      "window.onerror=function(m,s,l,c,e){P('error',[(e&&e.name?e.name+': '+e.message:String(m))+(l>=F?' (line '+(l-F+1)+')':'')]);return true};"+
+      "window.addEventListener('unhandledrejection',function(e){var r=e.reason;P('error',['Uncaught (in promise) '+(r&&r.message?r.message:S(r))])})})();";
+    // A closing script tag or an HTML comment opener in the code would end or confuse its script
+    // element (and, written literally here, this page's own); the escaped forms mean the same
+    // inside JavaScript strings, comments and regular expressions (`\x21` is "!", and unlike `\!` it
+    // is valid in a unicode-mode regular expression too).
+    const safe=code.replace(/<\/(script)/gi,'<\\/$1').replace(/<!-{2}/g,'<\\x21--');
+    const tag='<script nonce="'+IDE_NONCE+'">', end='<\/script>';
+    return '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'nonce-'+IDE_NONCE+'\'">'+tag+bridge+end+'\n'+
+      tag+'\n'+safe+'\n'+end+tag+'parent.postMessage({ide:'+run+',kind:"done"},"*")'+end;
+  }
+  function ideStop(quiet){
+    if(ideFrame){ideFrame.remove();ideFrame=null;if(!quiet)ideLine('info','Stopped.');}
+    ideStopBtn.hidden=true;
+  }
+  function ideRunCode(){
+    ideStop(true);
+    ideOut.textContent='';ideLinesOut=0;ideError='';
+    const run=++ideRunId, frame=document.createElement('iframe');
+    frame.setAttribute('sandbox','allow-scripts');frame.title='Code sandbox';frame.tabIndex=-1;
+    frame.srcdoc=ideSrcdoc(ideCode.value,run);
+    ideFrame=frame;ideT0=performance.now();ideStopBtn.hidden=false;
+    ideHost.appendChild(frame);
+  }
+  window.addEventListener('message',e=>{
+    if(!ideFrame||e.source!==ideFrame.contentWindow)return;
+    const d=e.data;if(!d||typeof d!=='object'||d.ide!==ideRunId)return;
+    if(d.kind==='done'){ideLine('info','Finished in '+Math.round(performance.now()-ideT0)+' ms'+(ideError?', with an error.':'.'));return;}
+    const kind=['log','warn','error'].indexOf(d.kind)>=0?d.kind:'log', text=String(d.text==null?'':d.text);
+    if(kind==='error'&&!ideError)ideError=text;
+    ideLine(kind,text);
+  });
+  async function ideExplain(){
+    if(ideAbort){ideAbort.abort();return;}
+    const code=ideCode.value;
+    if(!code.trim()){setMd(ideExp,'_Write some code first._');return;}
+    const request=uuid();ideAbort=new AbortController();ideExplainBtn.textContent='Stop';
+    ideExp.innerHTML='<span class="think" role="status" aria-label="Working"><i></i></span>';
+    let text='', done=null;
+    try{
+      const r=await fetch('/api/explain',{method:'POST',headers:{'Content-Type':'application/json','X-Jarvis-Request':request},signal:ideAbort.signal,body:JSON.stringify({code,error:ideError})});
+      if(!r.ok)throw new Error((await r.json()).message||'Request failed');
+      const reader=r.body.getReader(), dec=new TextDecoder();let buf='';
+      while(true){
+        const {done:fin,value}=await reader.read();if(fin)break;
+        buf+=dec.decode(value,{stream:true});let i;
+        while((i=buf.indexOf('\n\n'))>=0){
+          const line=buf.slice(0,i);buf=buf.slice(i+2);
+          if(!line.startsWith('data:'))continue;
+          let ev;try{ev=JSON.parse(line.slice(5).trim());}catch(err){continue;}
+          if(ev.type==='token'){text+=ev.text;ideExp.innerHTML=mdToHtml(text);ideExp.scrollTop=ideExp.scrollHeight;}
+          else if(ev.type==='reset'){text='';ideExp.innerHTML='';}
+          else if(ev.type==='done')done=ev;
+        }
+      }
+      if(done&&!done.ok){ideExp.textContent=done.message||'Could not explain that.';}
+      else setMd(ideExp,(done&&done.message)||text||'Connection ended before the explanation completed.');
+    }catch(err){
+      if(err&&err.name==='AbortError'){fetch('/api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:request})}).catch(()=>{});setMd(ideExp,text||'_(stopped)_');}
+      else ideExp.textContent='Could not explain: '+((err&&err.message)||err);
+    }
+    finally{ideAbort=null;ideExplainBtn.textContent='Explain';}
+  }
+  function openInIde(code){
+    ideStop(true);ideCode.value=String(code||'').replace(/\n$/,'');ideEdited();
+    ideOut.textContent='';ideLinesOut=0;ideError='';ideExp.innerHTML='';
+    location.hash='#/code';setTimeout(()=>ideCode.focus(),0);
+  }
+  ideRunBtn.onclick=ideRunCode;
+  ideStopBtn.onclick=()=>ideStop(false);
+  ideExplainBtn.onclick=ideExplain;
+  document.getElementById('ideClear').onclick=()=>{ideOut.textContent='';ideLinesOut=0;ideError='';};
 
   renderSessions(); ta.focus();
   document.querySelectorAll('textarea,input,select,button').forEach(el=>{

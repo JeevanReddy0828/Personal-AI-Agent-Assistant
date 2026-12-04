@@ -17,6 +17,8 @@ from laptop_agent.agents import chat_tiers
 from laptop_agent.agents.orchestrator import AgentOrchestrator
 from laptop_agent.model_status import DEGRADED
 from laptop_agent.planner import Planner
+from laptop_agent.planner.core import Thought
+from laptop_agent.tracing import TurnTrace
 
 
 class Streams:
@@ -94,6 +96,100 @@ class FirstWordTests(unittest.TestCase):
                     self.assertIn("quick answer", result.message)
             self.assertFalse(orchestrator.model_status.should_attempt("fast"))
             self.assertEqual(slow.calls, 1)  # the second turn did not wait on it again
+
+    @staticmethod
+    def thinking_sink() -> tuple[object, list[str], list[str]]:
+        answer: list[str] = []
+        thoughts: list[str] = []
+
+        def token(text: str) -> None:
+            answer.append(text)
+
+        token.thoughts = thoughts.append  # type: ignore[attr-defined]
+        return token, answer, thoughts
+
+    def test_thoughts_reach_the_thinking_sink_and_never_the_reply(self) -> None:
+        class Thinks:
+            def stream_answer(self, *args, thoughts=False):
+                if thoughts:
+                    yield Thought("first, ")
+                    yield Thought("then.")
+                yield "Answer"
+
+        token, answer, thoughts = self.thinking_sink()
+        self.assertEqual(AgentOrchestrator._tier_reply(Thinks(), "hi", {}, [], token), "Answer")
+        self.assertEqual((answer, thoughts), (["Answer"], ["first, ", "then."]))
+        # A sink that shows no thinking is never offered any.
+        heard: list[str] = []
+        self.assertEqual(AgentOrchestrator._tier_reply(Thinks(), "hi", {}, [], heard.append), "Answer")
+        self.assertEqual(heard, ["Answer"])
+
+    def test_a_tier_visibly_thinking_is_not_left_for_the_next(self) -> None:
+        class SlowThinker:
+            def stream_answer(self, *args, thoughts=False):
+                # Gaps longer than the watchdog's 0.1 s poll, so it looks at its deadline between thoughts.
+                for _ in range(5):
+                    yield Thought("still working ")
+                    time.sleep(0.15)
+                yield "Done thinking"
+
+        token, answer, thoughts = self.thinking_sink()
+        why: list[tuple[str, str]] = []
+        with patch.object(chat_tiers, "FIRST_WORD_SECONDS", 0.2):
+            reply = AgentOrchestrator._tier_reply(SlowThinker(), "hi", {}, [], token, failures=why)
+        self.assertEqual(reply, "Done thinking")
+        self.assertEqual(len(thoughts), 5)
+        self.assertEqual(why, [])
+
+    @staticmethod
+    def resettable_thinking_sink() -> tuple[object, list[str], list[str], list[bool]]:
+        token, answer, thoughts = FirstWordTests.thinking_sink()
+        resets: list[bool] = []
+
+        def reset() -> None:
+            resets.append(True)
+            thoughts.clear()
+
+        token.reset = reset  # type: ignore[attr-defined]
+        return token, answer, thoughts, resets
+
+    def test_a_tier_that_only_thinks_clears_its_thoughts_for_the_next(self) -> None:
+        class ThinksOnly:
+            def stream_answer(self, *args, thoughts=False):
+                yield Thought("pondering, ")
+                yield Thought("still pondering")
+
+        token, answer, thoughts, resets = self.resettable_thinking_sink()
+        self.assertEqual(AgentOrchestrator._tier_reply(ThinksOnly(), "hi", {}, [], token), "")
+        self.assertEqual(resets, [True], "the page kept a failed tier's thinking for the next tier")
+        self.assertEqual((answer, thoughts), ([], []))
+
+    def test_a_tier_still_thinking_when_the_answer_is_due_is_left(self) -> None:
+        class ThinksOnAndOn:
+            def stream_answer(self, *args, thoughts=False):
+                for _ in range(60):
+                    yield Thought("more ")
+                    time.sleep(0.05)
+                yield "too late"
+
+        token, answer, _thoughts, resets = self.resettable_thinking_sink()
+        why: list[tuple[str, str]] = []
+        with patch.object(chat_tiers, "ANSWER_AFTER_THOUGHT_SECONDS", 0.4):
+            started = time.monotonic()
+            reply = AgentOrchestrator._tier_reply(ThinksOnAndOn(), "hi", {}, [], token, failures=why)
+            waited = time.monotonic() - started
+        self.assertEqual(reply, "")
+        self.assertEqual(answer, [])
+        self.assertLess(waited, 1.5, "a tier that kept thinking held the turn")
+        self.assertEqual(resets, [True])
+        self.assertEqual(why[-1][0], DEGRADED)
+        self.assertIn("without starting its answer", why[-1][1])
+
+    def test_the_turn_trace_keeps_the_thinking_sink(self) -> None:
+        token, _answer, thoughts = self.thinking_sink()
+        traced = AgentOrchestrator._traced_tokens(token, TurnTrace())
+        traced.thoughts("hmm")  # type: ignore[attr-defined]
+        self.assertEqual(thoughts, ["hmm"])
 
 
 if __name__ == "__main__":
