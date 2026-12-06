@@ -377,6 +377,8 @@ class ThroughTheAssistantTests(unittest.TestCase):
                 ("how long has it been since christmas", 275),
                 ("how many days between today and march 1", 156),
                 ("how many days between march 1 2027 and today", 156),  # a year said is kept
+                # Both dates looked ahead on their own: September 1 had passed, so it took 2027's.
+                ("how many days between september 1 and march 1", 181),
                 ("how many days left in the year", 96),
             ):
                 with self.subTest(text):
