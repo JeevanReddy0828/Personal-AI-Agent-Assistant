@@ -320,6 +320,7 @@ class Presentation:
                 "  solve <problem or decision>  (researches, weighs options, recommends a plan)",
                 "  open url <url>",
                 "  message whatsapp|telegram [to <name or number>] :: <text>  (opened ready to send; you press send)",
+                "  sms <number> :: <text>  (a real text through Surge; asks first)  ·  sms code <number> | sms verify <code>",
                 "  download <url>",
                 "  inspect page <url>",
                 "  inspect forms <url>",

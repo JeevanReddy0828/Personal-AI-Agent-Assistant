@@ -36,6 +36,7 @@ transcribe = ["openai-whisper>=20231117"]
 stt = ["vosk>=0.3.45"]
 # Hosted NVIDIA speech (Parakeet) is Riva gRPC, not the REST catalog.
 riva = ["nvidia-riva-client>=2.14"]
+surge = ["surge-sdk>=0.28.0"]
 youtube = ["youtube-transcript-api>=0.6.2"]
 metrics = ["psutil>=5.9.0"]
 vision = ["opencv-python>=4.8.0"]
@@ -84,7 +85,7 @@ files = ["src/laptop_agent"]
 
 # Optional extras that mypy can see being imported; CI installs none of them.
 [[tool.mypy.overrides]]
-module = ["PIL.*", "docx.*", "numpy.*", "playwright.*", "pptx.*"]
+module = ["PIL.*", "docx.*", "numpy.*", "playwright.*", "pptx.*", "surge.*"]
 ignore_missing_imports = true
 
 # Modules with errors on 2026-11-10 (mypy 2.4.1, 239 errors on Linux). Every other module,

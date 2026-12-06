@@ -275,5 +275,5 @@ for the area you are about to change before changing it.
 - Rotate the NVIDIA API key and the Gmail app password (both were pasted in chat).
 - The Chromium regression test rewrites `docs/review/*.png`; discard those unless a PR wants them.
 - Durable project notes live in the Obsidian vault rooted at
-  `F:\obsidian\Claude mem-Obsidian main memory\Claude Mem` (`Personal AI Agent\`).
+  `F:\Obsidian Vaults\Claude Mem` (`Personal AI Agent\`).
 - The rest: `docs/design/watch-outs.md`.
