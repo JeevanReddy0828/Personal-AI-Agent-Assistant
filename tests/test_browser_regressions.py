@@ -429,11 +429,21 @@ class BrowserRegressions(unittest.TestCase):
     def chart(self, spec):
         import json
 
-        self.page.evaluate("md=>renderMsg('bot', md)", "Here it is." + NEWLINE + NEWLINE + "```chart" + NEWLINE + json.dumps(spec) + NEWLINE + "```")
+        self.page.evaluate(
+            "md=>renderMsg('bot', md)",
+            "Here it is." + NEWLINE + NEWLINE + "```chart" + NEWLINE + json.dumps(spec) + NEWLINE + "```",
+        )
         return self.page.locator(".msg .md")
 
     def test_a_chart_block_is_drawn_as_a_bar_chart(self):
-        md = self.chart({"type": "bar", "title": "Population, millions", "labels": ["India", "China", "USA"], "values": [1428, 1425, 340]})
+        md = self.chart(
+            {
+                "type": "bar",
+                "title": "Population, millions",
+                "labels": ["India", "China", "USA"],
+                "values": [1428, 1425, 340],
+            }
+        )
         self.assertEqual(md.locator(".dgm.chart svg.bchart").count(), 1)
         self.assertEqual(md.locator(".dgm.chart svg.bchart rect").count(), 3)
         self.assertEqual(md.locator(".dgm.chart .ctitle").inner_text(), "Population, millions")
@@ -443,8 +453,17 @@ class BrowserRegressions(unittest.TestCase):
         self.assertGreater(md.locator(".dgm.chart svg").bounding_box()["height"], 40)
 
     def test_a_line_chart_draws_one_line_per_series_with_a_legend(self):
-        md = self.chart({"type": "line", "title": "Rainfall", "labels": ["Jan", "Feb", "Mar", "Apr"],
-                         "series": [{"name": "London", "values": [55, 41, 42, 44]}, {"name": "Paris", "values": [47, 41, 50, 52]}]})
+        md = self.chart(
+            {
+                "type": "line",
+                "title": "Rainfall",
+                "labels": ["Jan", "Feb", "Mar", "Apr"],
+                "series": [
+                    {"name": "London", "values": [55, 41, 42, 44]},
+                    {"name": "Paris", "values": [47, 41, 50, 52]},
+                ],
+            }
+        )
         svg = md.locator(".dgm.chart svg.lchart")
         self.assertEqual(svg.locator("polyline").count(), 2)
         strokes = self.page.evaluate("[...document.querySelectorAll('.msg .lchart polyline')].map(p=>p.style.stroke)")
@@ -479,17 +498,32 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(self.page.locator(".msg .md").last.locator("pre").count(), 1)
 
     def test_a_chart_label_is_text_not_markup(self):
-        md = self.chart({"type": "bar", "title": "<img src=x onerror=window.__xss=1>",
-                         "labels": ["<img src=x onerror=window.__xss=2>", "b"], "values": [1, 2]})
+        md = self.chart(
+            {
+                "type": "bar",
+                "title": "<img src=x onerror=window.__xss=1>",
+                "labels": ["<img src=x onerror=window.__xss=2>", "b"],
+                "values": [1, 2],
+            }
+        )
         self.assertEqual(md.locator("img").count(), 0)
         self.assertIsNone(self.page.evaluate("window.__xss"))
         self.assertIn("<img", md.locator(".ctitle").inner_text())
 
     def test_a_sequence_diagram_is_drawn_as_svg(self):
-        block = NEWLINE.join([
-            "```mermaid", "sequenceDiagram", "    participant B as Browser", "    participant S as Server",
-            "    B->>S: GET /login", "    S-->>B: 200 OK", "    Note over B,S: TLS throughout", "    S->>S: log it", "```",
-        ])
+        block = NEWLINE.join(
+            [
+                "```mermaid",
+                "sequenceDiagram",
+                "    participant B as Browser",
+                "    participant S as Server",
+                "    B->>S: GET /login",
+                "    S-->>B: 200 OK",
+                "    Note over B,S: TLS throughout",
+                "    S->>S: log it",
+                "```",
+            ]
+        )
         self.page.evaluate("md=>renderMsg('bot', md)", block)
         dgm = self.page.locator(".msg .dgm")
         self.assertEqual(dgm.locator("svg").count(), 1)
@@ -502,7 +536,17 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(dgm.locator("line[stroke-dasharray='5 4']").count(), 1)
 
     def test_a_mermaid_pie_is_drawn_as_a_pie_chart(self):
-        block = "```mermaid" + NEWLINE + "pie title Votes" + NEWLINE + '    "Yes" : 30' + NEWLINE + '    "No" : 10' + NEWLINE + "```"
+        block = (
+            "```mermaid"
+            + NEWLINE
+            + "pie title Votes"
+            + NEWLINE
+            + '    "Yes" : 30'
+            + NEWLINE
+            + '    "No" : 10'
+            + NEWLINE
+            + "```"
+        )
         self.page.evaluate("md=>renderMsg('bot', md)", block)
         self.assertEqual(self.page.locator(".msg .dgm svg.pchart path").count(), 2)
         self.assertEqual(self.page.locator(".msg .dgm .ctitle").inner_text(), "Votes")
