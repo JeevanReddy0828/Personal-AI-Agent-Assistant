@@ -272,20 +272,23 @@ Tools (tools/): files (`scan files <path> by size` lists the largest across the 
             totals, IP-geolocated "around me", `map` -> OpenStreetMap embed for the
             web Map panel, + OpenStreetMap hotels/places — no key),
         youtube (transcript -> summary, indexed for Q&A; `youtube` extra),
-        transcribe (OCR + STT. **OCR** prefers hosted `nvidia/nemotron-parse` when a key is
+        transcribe (OCR + STT. **OCR** prefers hosted `nvidia/nemotron-3.5-parse` when a key is
             present and falls back to Tesseract — same shape as the speech path, chosen by
             `LAPTOP_AGENT_OCR=auto|parse|tesseract`, reported as `ocr.engine` in
             `/api/health`. Tesseract returns characters; parse returns a laid-out page as
             typed, positioned regions, so a heading survives extraction as a heading
-            (measured: 453KB screenshot, 2.6s, 54 regions). The request carries the **image
-            alone** — a text part is rejected with "The model does not support text input" —
-            and the result arrives as a `markdown_bbox` **tool call** with `content: null`.
-            `task_prompt` from the API snippet is ignored here; it belongs to the self-hosted
-            NIM. `Caption` regions are **dropped because the model invents them**: that same
+            (measured on the first model: 453KB screenshot, 2.6s, 54 regions). `nvidia/nemotron-parse`
+            reached its end of life on 2026-11-16 (HTTP 410); its successor is a multipart POST of
+            one PNG or JPEG page to `ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-parse/parse`
+            (a WebP was refused with 422, so other formats go straight to Tesseract, unsent), and
+            answers one `content` string of regions, `<x_><y_>text<x_><y_><class_Type>`, in reading
+            order; a table comes as LaTeX `tabular` and is read one row a line.
+            `Caption` regions are **dropped because the first model invented them**: one
             screenshot returned 37 captions for 2 pictures, one reading "Figure 1: The
             S-color image of the alpha-ray diffraction pattern...", fabricated from training
             data — dropping them took the extraction from 2121 characters to 901, all real.
-            Any failure, including a blank extraction, falls through to Tesseract.
+            Any failure, including a blank extraction, falls through to Tesseract; if Tesseract
+            fails too, the reply names both reasons (`_hosted_ocr_reason`, never the HTTP body).
             **STT**: Vosk lightweight or Whisper, see voice.md. **A file the request names
             asks first** (`ask=True` from `transcribe`, `ocr`, `extract text`, `index file`,
             `process file`): just before nemotron-parse or Riva would receive it, a HIGH card

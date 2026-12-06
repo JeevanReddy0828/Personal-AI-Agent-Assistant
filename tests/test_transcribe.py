@@ -294,103 +294,124 @@ class TranscribeMediaTests(unittest.TestCase):
             self.assertIn("pip install", result.message)
 
 
-def _payload(regions):
-    """The shape nemotron-parse actually returns: a markdown_bbox tool call, with
-    message content null."""
-    import json
-
-    return {
-        "choices": [
-            {
-                "message": {
-                    "content": None,
-                    "tool_calls": [
-                        {
-                            "function": {
-                                "name": "markdown_bbox",
-                                "arguments": json.dumps([regions]),
-                            }
-                        }
-                    ],
-                }
-            }
-        ]
-    }
+def _region(text, kind, x=0.05, y=0.1):
+    """One region as nemotron-3.5-parse writes it: the text between its two corners,
+    closed by its type."""
+    return f"<x_{x}><y_{y}>{text}<x_{x + 0.4}><y_{y + 0.05}><class_{kind}>"
 
 
-def _region(text, kind, ymin, xmin=0.0):
-    return {"text": text, "type": kind, "bbox": {"ymin": ymin, "xmin": xmin}}
+def _payload(*regions):
+    """The shape nemotron-3.5-parse actually returns (measured 2026-12-04)."""
+    return {"content": "\n\n".join(regions), "finish_reason": "stop", "usage": {"output_tokens": 46}}
 
 
 class HostedOcrTests(unittest.TestCase):
-    """nemotron-parse reads a laid-out page rather than a line of characters."""
+    """Nemotron Parse reads a laid-out page rather than a line of characters."""
 
-    def markdown(self, regions):
+    def markdown(self, *regions):
         from laptop_agent.tools.transcribe import _parse_regions_to_markdown
 
-        return _parse_regions_to_markdown(_payload(regions))
+        return _parse_regions_to_markdown(_payload(*regions))
 
-    def test_regions_are_ordered_top_to_bottom_then_left_to_right(self) -> None:
+    def test_the_measured_response_reads_as_its_page(self) -> None:
         out = self.markdown(
-            [
-                _region("second", "Text", 0.5),
-                _region("first", "Text", 0.1),
-                _region("third-left", "Text", 0.8, xmin=0.1),
-                _region("third-right", "Text", 0.8, xmin=0.6),
-            ]
+            _region("**Quarterly Report**", "Title", y=0.09),
+            _region("Revenue grew twelve percent in the third quarter.", "Text", y=0.29),
+            _region("Next steps: hire two engineers and ship the beta.", "Text", y=0.41),
         )
-        self.assertEqual(out.split("\n\n"), ["first", "second", "third-left", "third-right"])
+        self.assertEqual(
+            out.split("\n\n"),
+            [
+                "# Quarterly Report",
+                "Revenue grew twelve percent in the third quarter.",
+                "Next steps: hire two engineers and ship the beta.",
+            ],
+        )
+
+    def test_regions_keep_the_reading_order_the_model_gives(self) -> None:
+        # A two-column page: the model reads the left column before the right one, which
+        # sorting by height would interleave.
+        out = self.markdown(
+            _region("left top", "Text", x=0.05, y=0.1),
+            _region("left bottom", "Text", x=0.05, y=0.5),
+            _region("right top", "Text", x=0.55, y=0.1),
+        )
+        self.assertEqual(out.split("\n\n"), ["left top", "left bottom", "right top"])
 
     def test_region_types_become_markdown(self) -> None:
         out = self.markdown(
-            [
-                _region("The title", "Title", 0.1),
-                _region("A section", "Section-header", 0.2),
-                _region("a bullet", "List-item", 0.3),
-                _region("plain words", "Text", 0.4),
-            ]
+            _region("The title", "Title"),
+            _region("**A section**", "Section-header"),
+            _region("a bullet", "List-item"),
+            _region("plain words", "Text"),
         )
-        self.assertIn("# The title", out)
-        self.assertIn("## A section", out)
-        self.assertIn("- a bullet", out)
-        self.assertIn("plain words", out)
+        self.assertEqual(out.split("\n\n"), ["# The title", "## A section", "- a bullet", "plain words"])
 
-    def test_invented_captions_are_dropped(self) -> None:
-        # Measured: a screenshot of this app's own home view returned 37 caption
-        # regions for 2 pictures, one reading "Figure 1: The S-color image of the
-        # alpha-ray diffraction pattern..." — fabricated from training data.
+    def test_a_table_reads_one_row_a_line(self) -> None:
+        table = "\\begin{tabular}{cc}\nCity & Park\\\\\nTaian & Mount Tai\\\\\n\\end{tabular}"
+        self.assertEqual(self.markdown(_region(table, "Table")), "City | Park\nTaian | Mount Tai")
+
+    def test_furniture_pictures_and_invented_captions_are_dropped(self) -> None:
+        # Measured on the earlier model: a screenshot of this app's own home view returned
+        # 37 caption regions for 2 pictures, one reading "Figure 1: The S-color image of the
+        # alpha-ray diffraction pattern..." - fabricated from training data.
         out = self.markdown(
-            [
-                _region("Real body text", "Text", 0.2),
-                _region("Figure 1: The S-color image of the alpha-ray pattern.", "Caption", 0.3),
-                _region("J.A.R.V.I.S YOUR LOCAL ASSISTANT", "Page-header", 0.01),
-                _region("READY", "Page-footer", 0.99),
-            ]
+            _region("J.A.R.V.I.S YOUR LOCAL ASSISTANT", "Page-header", y=0.01),
+            _region("Real body text", "Text", y=0.2),
+            "<x_0.03><y_0.33><x_0.51><y_0.89><class_Picture>",
+            _region("Figure 1: The S-color image of the alpha-ray pattern.", "Caption", y=0.3),
+            _region("READY", "Page-footer", y=0.99),
         )
         self.assertEqual(out, "Real body text")
 
-    def test_a_response_without_tool_calls_falls_back_to_content(self) -> None:
+    def test_text_outside_a_region_is_kept_without_its_tokens(self) -> None:
         from laptop_agent.tools.transcribe import _parse_regions_to_markdown
 
-        self.assertEqual(
-            _parse_regions_to_markdown({"choices": [{"message": {"content": "plain"}}]}),
-            "plain",
-        )
+        self.assertEqual(_parse_regions_to_markdown({"content": "<x_0.1>plain words<class_Text>"}), "plain words")
+        self.assertEqual(_parse_regions_to_markdown({}), "")
 
-    def test_malformed_arguments_yield_nothing_rather_than_raising(self) -> None:
-        from laptop_agent.tools.transcribe import _parse_regions_to_markdown
+    def test_the_request_is_one_multipart_page_to_the_parse_endpoint(self) -> None:
+        sent: dict = {}
 
-        broken = {
-            "choices": [
-                {
-                    "message": {
-                        "content": None,
-                        "tool_calls": [{"function": {"name": "markdown_bbox", "arguments": "{not json"}}],
-                    }
-                }
-            ]
-        }
-        self.assertEqual(_parse_regions_to_markdown(broken), "")
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, *args):
+                return b'{"content": "<x_0.1><y_0.1>hello<x_0.5><y_0.2><class_Text>"}'
+
+        def urlopen(request, timeout):
+            sent.update(url=request.full_url, body=request.data, headers=dict(request.header_items()))
+            return Response()
+
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "scan.jpg"
+            page.write_bytes(b"\xff\xd8 jpeg bytes")
+            with (
+                patch.object(transcribe_module, "_riva_key", lambda: "test-key"),
+                patch("urllib.request.urlopen", urlopen),
+            ):
+                self.assertEqual(transcribe_module._nemotron_parse_ocr_backend(page), "hello")
+        self.assertEqual(sent["url"], "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-parse/parse")
+        self.assertTrue(sent["headers"]["Content-type"].startswith("multipart/form-data; boundary="))
+        self.assertIn(b'name="document"', sent["body"])
+        self.assertIn(b"Content-Type: image/jpeg\r\n\r\n\xff\xd8 jpeg bytes\r\n", sent["body"])
+        self.assertIn(b'"max_output_tokens": 4000', sent["body"])
+
+    def test_a_format_the_reader_refuses_is_not_sent(self) -> None:
+        # A WebP page was refused with HTTP 422 (measured 2026-12-04).
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "scan.webp"
+            page.write_bytes(b"RIFF webp")
+            with (
+                patch.object(transcribe_module, "_riva_key", lambda: "test-key"),
+                patch("urllib.request.urlopen", lambda *a, **k: self.fail("a WebP was uploaded")),
+            ):
+                with self.assertRaises(MissingDependencyError):
+                    transcribe_module._nemotron_parse_ocr_backend(page)
 
 
 class OcrEngineSelectionTests(unittest.TestCase):
@@ -447,6 +468,60 @@ class OcrEngineSelectionTests(unittest.TestCase):
             self.module._nemotron_parse_ocr_backend = original_hosted
             self.module._builtin_ocr_backend = original_local
             self.module._parse_available = original_available
+
+    def test_when_both_engines_fail_the_reply_names_both_reasons(self) -> None:
+        # Live, 2026-12-04: the retired reader answered 410 and the reply said only
+        # "Tesseract OCR binary not found", so the real reason was hidden.
+        import io
+        import urllib.error
+
+        def gone(target):
+            raise urllib.error.HTTPError(
+                "https://example.invalid/parse", 410, "Gone", {}, io.BytesIO(b'{"detail": "account 1234"}')
+            )
+
+        def no_tesseract(target):
+            raise MissingDependencyError("Tesseract OCR binary not found.")
+
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "scan.png"
+            page.write_bytes(b"png")
+            with (
+                patch.dict(os.environ, {"LAPTOP_AGENT_OCR": "auto"}),
+                patch.object(self.module, "_parse_available", lambda: True),
+                patch.object(self.module, "_nemotron_parse_ocr_backend", gone),
+                patch.object(self.module, "_builtin_ocr_backend", no_tesseract),
+                patch.object(self.module, "record_failure", lambda *a, **k: None),
+            ):
+                result = TranscribeTool().ocr_image(str(page))
+        self.assertFalse(result.ok)
+        self.assertIn("NVIDIA's hosted document reader no longer has this model (HTTP 410).", result.message)
+        self.assertIn("Tesseract OCR binary not found.", result.message)
+        self.assertNotIn("1234", result.message)
+
+    def test_an_empty_hosted_result_is_named_when_tesseract_fails_too(self) -> None:
+        with (
+            patch.dict(os.environ, {"LAPTOP_AGENT_OCR": "auto"}),
+            patch.object(self.module, "_parse_available", lambda: True),
+            patch.object(self.module, "_nemotron_parse_ocr_backend", lambda target: " "),
+            patch.object(self.module, "_builtin_ocr_backend", raise_missing),
+            patch.object(self.module, "record_failure", lambda *a, **k: None),
+        ):
+            with self.assertRaises(MissingDependencyError) as caught:
+                self.module._default_ocr_backend(Path("x.png"))
+        self.assertIn("hosted document reader found no text", str(caught.exception))
+        self.assertIn("engine not installed", str(caught.exception))
+
+    def test_a_format_the_hosted_reader_refuses_goes_straight_to_the_local_engine(self) -> None:
+        calls: list[str] = []
+        with (
+            patch.dict(os.environ, {"LAPTOP_AGENT_OCR": "auto"}),
+            patch.object(self.module, "_parse_available", lambda: True),
+            patch.object(self.module, "_nemotron_parse_ocr_backend", lambda t: calls.append("hosted") or "x"),
+            patch.object(self.module, "_builtin_ocr_backend", lambda t: calls.append("local") or "local text"),
+        ):
+            self.assertEqual(self.module._default_ocr_backend(Path("x.webp")), "local text")
+        self.assertEqual(calls, ["local"])
 
     def test_the_env_var_pins_an_engine(self) -> None:
         original_local = self.module._builtin_ocr_backend
@@ -599,6 +674,18 @@ class HostedUploadAsksFirstTests(unittest.TestCase):
         with self.assertRaises(ApprovalDenied):
             self.tool.ocr_image(self.file("scan.png"), ask=True)
         self.assertEqual(self.calls, [])
+
+    def test_a_format_the_hosted_reader_refuses_raises_no_card(self) -> None:
+        # Nothing would be sent, so there is nothing to ask about.
+        os.environ["LAPTOP_AGENT_OCR"] = "parse"
+        result = self.tool.ocr_image(self.file("scan.webp"), ask=True)
+        self.assertFalse(result.ok)
+        self.assertIn("PNG or JPEG", result.message)
+        self.assertEqual((self.asked, self.calls), ([], []))
+        os.environ["LAPTOP_AGENT_OCR"] = "auto"
+        self.answer = True
+        self.assertTrue(self.tool.ocr_image(self.file("scan.webp"), ask=True).ok)
+        self.assertEqual((self.asked, self.calls), ([], ["tesseract"]))
 
     def test_tesseract_never_asks(self) -> None:
         os.environ["LAPTOP_AGENT_OCR"] = "tesseract"
