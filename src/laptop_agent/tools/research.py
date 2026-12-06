@@ -9,6 +9,7 @@ import urllib.request
 from collections.abc import Callable
 from html.parser import HTMLParser
 
+from laptop_agent.failures import record_failure
 from laptop_agent.safety import ApprovalGate, ApprovalRequest, RiskLevel
 from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.websearch import _USER_AGENT, SearchBackend, _duckduckgo_backend, _normalize
@@ -69,17 +70,19 @@ class ResearchTool:
             if url.startswith("http"):
                 try:
                     page_text = self._fetch(url)
-                except Exception:
+                except Exception as exc:
+                    record_failure("research/fetch", exc, url=url)
                     page_text = ""
             sources.append({"title": title, "url": url, "snippet": snippet, "fetched_chars": len(page_text)})
             chunks.append(f"{title}. {snippet} {page_text}".strip())
 
         combined = "\n\n".join(chunk for chunk in chunks if chunk).strip()
         return ToolResult.success(
-            f"Gathered {len(sources)} source(s) for '{cleaned}'.",
+            f"Gathered {len(sources)} source(s) for '{cleaned}'.{_unread_note(sources)}",
             topic=cleaned,
             sources=sources,
             text=combined,
+            unread=_unread(sources),
         )
 
     def report(self, topic: str, max_sources: int = 4) -> ToolResult:
@@ -92,7 +95,7 @@ class ResearchTool:
         text = str(gathered.data.get("text", ""))
         report = self._markdown_report(cleaned, text, sources)
         return ToolResult.success(
-            f"Created research report for '{cleaned}' from {len(sources)} source(s).",
+            f"Created research report for '{cleaned}' from {len(sources)} source(s).{_unread_note(sources)}",
             topic=cleaned,
             sources=sources,
             report=report,
@@ -189,6 +192,20 @@ class _TextExtractor(HTMLParser):
 
     def text(self) -> str:
         return " ".join(self.parts)
+
+
+def _unread(sources: list[dict[str, object]]) -> int:
+    return sum(1 for source in sources if not source.get("fetched_chars"))
+
+
+def _unread_note(sources: list[dict[str, object]]) -> str:
+    """Said, not hidden in `fetched_chars`: a report built from search snippets alone read as researched."""
+    unread = _unread(sources)
+    if not unread:
+        return ""
+    if unread == len(sources):
+        return " None of the pages could be read, so this rests on search snippets only."
+    return f" {unread} of {len(sources)} pages could not be read; those rest on their search snippet."
 
 
 def _public_web(url: str) -> bool:
