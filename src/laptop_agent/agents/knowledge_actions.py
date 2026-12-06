@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import tempfile
+import time
 from pathlib import Path
 
 from laptop_agent.access import is_personal
@@ -31,6 +32,9 @@ from laptop_agent.tools.plugins import PluginTool
 from laptop_agent.tools.transcribe import IMAGE_EXTENSIONS, MEDIA_EXTENSIONS, VIDEO_EXTENSIONS
 from laptop_agent.tools.video import prepare_clip
 from laptop_agent.tools.windows import parse_placements
+
+# Watching the screen ends by itself this long after the last question, so it is never left on.
+SCREEN_WATCH_IDLE_SECONDS = 30 * 60
 
 
 class KnowledgeActions:
@@ -298,6 +302,31 @@ class KnowledgeActions:
             lead = f"*Looking at {str(window)[:70]}*\n\n" if window else ""
             return ToolResult.success(lead + described, screenshot=path, vision=True, window=window)
         return self._read_text_instead(path, "the screen", self._vision_gap(why), screenshot=path)
+
+    def _watch_screen(self, on: bool) -> ToolResult:
+        """Live watching: while on, a question for the chat is answered from a fresh look."""
+        was_on = self._watching_screen()
+        self._screen_watch_until = time.monotonic() + SCREEN_WATCH_IDLE_SECONDS if on else 0.0
+        if on:
+            return ToolResult.success(
+                "I'm watching your screen now. Ask me anything about it and I'll take a fresh look each time. "
+                f"Say \"stop watching my screen\" to stop; I also stop after {SCREEN_WATCH_IDLE_SECONDS // 60} "
+                "minutes without a question.",
+                watching_screen=True,
+            )
+        return ToolResult.success(
+            "I've stopped watching your screen." if was_on else "I wasn't watching your screen.",
+            watching_screen=False,
+        )
+
+    def _watching_screen(self) -> bool:
+        # Process-wide state, so a personal account never reads the owner's screen through it.
+        return not is_personal() and time.monotonic() < getattr(self, "_screen_watch_until", 0.0)
+
+    def _answer_from_screen(self, question: str) -> ToolResult:
+        """A chat question asked while watching: a fresh look answers it and keeps watching alive."""
+        self._screen_watch_until = time.monotonic() + SCREEN_WATCH_IDLE_SECONDS
+        return self._read_screen(question)
 
     def _webcam_look(self, question: str = "") -> ToolResult:
         """Capture a webcam frame and describe it with the vision model (OCR fallback)."""

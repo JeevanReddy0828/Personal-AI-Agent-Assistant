@@ -425,7 +425,8 @@ the night the clocks go back.
 ### 👁️ Vision, voice & media
 | Capability | How |
 |---|---|
-| Understand your screen | "what's on my screen" · `read screen [question]` |
+| Understand your screen | "what's on my screen" · `read screen [question]` — asked from the app, it looks at the window behind the app |
+| Watch your screen live | "watch my screen", then ask anything; "stop watching my screen" (stops itself after 30 idle minutes) |
 | Image & document OCR | `ocr image <path>` |
 | Webcam vision | `look at webcam [question]` |
 | Watch a video | `describe video <path> [:: question]` — needs `OPENAI_VIDEO_MODEL`; asks before uploading the clip |

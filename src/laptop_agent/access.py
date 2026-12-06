@@ -286,6 +286,9 @@ _DEV_EXACT = frozenset(
         "sms",
         # the laptop itself
         "read screen",
+        "watch screen",
+        "watch screen on",
+        "watch screen off",
         "screen text",
         "what is on my screen",
         "what's on my screen",

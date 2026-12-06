@@ -113,7 +113,7 @@ in words, and add a contract row in `selfcheck.py`. Then `tests/test_<tool>.py`.
 ### The laptop itself
 | File | What it does |
 |---|---|
-| `desktop.py` | Screenshots and opening apps. |
+| `desktop.py` | Screenshots and opening apps. With the app in front, a screen capture takes the window behind it (`pick_window_behind`, PrintWindow). |
 | `system.py` | Lock, sleep, shut down (60 s grace, CRITICAL), brightness, wallpaper with restore, processes and ending one, Settings pages; Windows calls behind a backend the harness switches off. |
 | `windows.py` | Arranges windows by name ("Chrome on the left"); ctypes behind an injectable backend. |
 | `codefix.py` | `code run <script.py>`, `code fix <script.py>`: runs a Python script (asked), then shows a proposed fix on a card; refuses a script changed since the proposal and keeps each old version in a unique backup. |

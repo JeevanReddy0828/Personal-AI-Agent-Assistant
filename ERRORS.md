@@ -294,6 +294,14 @@ guard, with the date), and a session entry only when the line cannot carry the l
   model (MEDIUM, so no approval card) → `"my screen" in lowered` and a look-verb-anywhere
   regex → `_SCREEN_ASK`, the whole sentence asking to look. A route that captures private
   data must never match on a noun alone. (10-05)
+- **"what's on my screen" described only the app ("that dark window is me")**, whatever was
+  behind it → asked from the app, the app is the front window, so the full-screen capture was
+  mostly the app, and the prompt told the model it ran "on this very screen" and to call itself
+  out → with our window in front, the first visible window beneath it is captured with
+  PrintWindow (`pick_window_behind`); the prompt names the window and carries the question
+  ("…and tell me X" was dropped); one capture file is overwritten (4,456 were left in temp).
+  "watch my screen" answers later chat questions from a fresh look, never for a `personal`
+  account (`test_screen_watch.py`, guards reverted and caught). (12-06)
 - **"what do you see in this code" turned the webcam on** - the capture has no approval gate
   and the frame goes to the vision model → "what do you see" / "look at me" matched anywhere →
   `_WEBCAM_ASK`, whole sentences or a request that opens by naming the camera. Same class as

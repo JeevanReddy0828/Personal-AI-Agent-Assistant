@@ -200,6 +200,7 @@ class AgentOrchestrator(
         self._resume_copilot_cache: JobCopilot | None = None
         self._repo_cache: dict[str, list[dict]] | None = None
         self._code_fix_cache: CodeFixTool | None = None
+        self._screen_watch_until = 0.0
         # The rolling summary of older turns is written by the fast tier in the background
         # (see context.py); with no model configured it simply never appears.
         register_summarizer(
@@ -347,6 +348,8 @@ class AgentOrchestrator(
                 planned = PlanDecision(action="chat", confidence=planned.confidence, explanation=_INVENTED)
             if planned.is_command:  # handed back unchanged: the dispatch above already declined it
                 planned = PlanDecision(action="chat", confidence=planned.confidence, explanation=_DECLINED)
+            if planned.is_chat and planned.explanation != SMALL_TALK and self._watching_screen():
+                return self._answer_from_screen(command)
             if planned.is_chat:
                 # Time-sensitive questions ("latest", "did X end", a recent year, …) must
                 # not be answered from stale model knowledge — search the web first and
