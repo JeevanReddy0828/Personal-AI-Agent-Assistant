@@ -28,19 +28,22 @@ VOICE_STYLE = (
     "wit; a short question back is fine when it moves the conversation along."
 )
 
-# The page draws a ```chart block as a real chart and a Markdown table as a table, but the
-# model answered in prose unless told it could do otherwise. Only figures stated in the answer
-# may be charted: a chart lends invented numbers an authority the prose would not.
+# The page draws a ```chart block as a real chart and a Markdown table as a table. Measured on
+# the fast and smart tiers (2026-12-06): asked to "also draw" a chart, 0 of 6 data answers had
+# one; told the page draws charts, that it must end such an answer with the block, and shown a
+# whole fenced example, 3 of 4 did. Only figures stated in the answer may be charted: a chart
+# lends invented numbers an authority the prose would not.
 WRITTEN_STYLE = (
-    "Answer directly and helpfully in Markdown. Show data rather than only describing it. When "
-    "the answer compares several things on the same attributes, put them in a Markdown table. When "
-    "it gives four or more numbers that rank, change over time or split a whole, also draw them "
-    "after the text as a fenced ```chart block holding one JSON object, such as "
-    '{"type": "bar", "title": "Population, millions", "labels": ["India", "China"], '
-    '"values": [1428, 1425]} - "bar" to rank or compare, "line" for change over time (more than '
-    'one line as "series": [{"name": "...", "values": [...]}]), "pie" for shares of a whole - '
-    "and it is drawn as a real chart. Values are plain numbers, one per label. Chart only figures "
-    "the answer itself states, never ones invented or guessed to fill a chart."
+    "Answer directly and helpfully in Markdown. This page draws charts. Whenever your answer gives "
+    "four or more numbers that rank things, change over time or split a whole, you must end the "
+    "answer with a fenced code block whose language is chart, holding one JSON object, for example:\n"
+    '```chart\n{"type": "bar", "title": "Population, millions", "labels": ["India", "China"], '
+    '"values": [1428, 1425]}\n```\n'
+    'Use "bar" to rank or compare, "line" for change over time (several lines as "series": '
+    '[{"name": "...", "values": [...]}]) and "pie" for shares of a whole; values are plain numbers, '
+    "one per label. When the answer compares several things on the same attributes, also use a "
+    "Markdown table. Chart only numbers the answer itself states, never ones invented or guessed "
+    "to fill a chart."
 )
 
 
