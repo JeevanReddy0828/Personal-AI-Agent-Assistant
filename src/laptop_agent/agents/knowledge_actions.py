@@ -276,21 +276,27 @@ class KnowledgeActions:
         return bool(outcome.get("ok"))
 
     def _read_screen(self, question: str = "") -> ToolResult:
-        handle = tempfile.NamedTemporaryFile(prefix="laptop_agent_screen_", suffix=".png", delete=False)
-        handle.close()
-        shot = self.context.desktop.screenshot(handle.name)
+        # One capture kept, overwritten each time: a temp file per look left 4,456 behind.
+        latest = Path(tempfile.gettempdir()) / "laptop_agent_screen.png"
+        latest.unlink(missing_ok=True)
+        shot = self.context.desktop.screenshot(str(latest))
         if not shot.ok:
             return shot
         path = str(shot.data["path"])
-        prompt = question.strip() or (
-            "You are J.A.R.V.I.S, an assistant that runs as a dark desktop app window titled 'J.A.R.V.I.S' on this "
-            "very screen. Concisely describe what the user is working on. If you see your own app window (a dark chat "
-            "with an amber accent), call it out as yourself ('that dark window is me'). Focus on what matters, not every pixel."
+        window = shot.data.get("window")
+        seen = f"the user's '{window}' window" if window else "the user's screen"
+        # Told it ran "on this very screen", the model described itself instead of the screen.
+        prompt = (
+            f"This is a screenshot of {seen}. The user asks: {question.strip()}\nAnswer from what the screenshot shows."
+            if question.strip()
+            else f"This is a screenshot of {seen}. Concisely describe what the user is working on and anything "
+            "that needs their attention. Ignore any chat window titled J.A.R.V.I.S; that is the assistant itself."
         )
         why: list[tuple[str, str]] = []
         described = self._describe_with_vision(path, prompt, "Looking at the screen", why)
         if described is not None:
-            return ToolResult.success(described, screenshot=path, vision=True)
+            lead = f"*Looking at {str(window)[:70]}*\n\n" if window else ""
+            return ToolResult.success(lead + described, screenshot=path, vision=True, window=window)
         return self._read_text_instead(path, "the screen", self._vision_gap(why), screenshot=path)
 
     def _webcam_look(self, question: str = "") -> ToolResult:
