@@ -407,7 +407,7 @@ the night the clocks go back.
 ### 🎨 Generate
 | Capability | How |
 |---|---|
-| A picture | "draw me a picture of a red fox in snow" · `image <description> [square\|landscape\|portrait]` — **Save** it from the reply. Your words become a detailed prompt (the fast tier, 8 s cap), and a follow-up such as "more lime" keeps the scene and its seed; "another" draws a new one |
+| A picture | "draw me a picture of a red fox in snow" · `image <description> [square\|landscape\|portrait]` — **Save** it from the reply. Your words become a detailed prompt (the fast tier, 8 s cap), and a follow-up such as "more lime" is drawn from the last picture's prompt, so the scene stays close |
 | A document | "write a brief on solar power as a pdf" · `document <request> as pdf\|word\|powerpoint\|markdown` |
 | A slide deck | "create a ppt for sun and planets" · "slides on X" *(needs the `docs` extra)* |
 | A diagram | "draw an ER diagram for a library" — Mermaid ER and flow diagrams are drawn inline; tables get **Copy** / **CSV** |

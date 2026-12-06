@@ -92,33 +92,26 @@ class ImagePromptTests(unittest.TestCase):
         self.assertNotIn("previous picture", writer.asked[0])
         self.assertEqual((result.data["prompt"], result.data["request"]), (REWRITE, "Chatgpt in mojito"))
 
-    def test_a_follow_up_is_drawn_from_the_last_pictures_prompt_and_seed(self) -> None:
+    def test_a_follow_up_is_drawn_from_the_last_pictures_prompt(self) -> None:
         writer = Writer()
         result = self.draw(
             self.orchestrator(writer), "Chatgpt in mojito", [{"role": "user", "text": "mojito"}, picture_turn()]
         )
         self.assertTrue(result.ok, result.message)
         self.assertIn(PREVIOUS["prompt"], writer.asked[0])
-        self.assertEqual(self.sent[0]["seed"], 4242)
-        self.assertEqual(result.data["seed"], 4242)
 
-    def test_the_same_request_again_is_a_new_picture(self) -> None:
-        self.draw(self.orchestrator(Writer()), "mojito", [picture_turn()])
-        self.assertNotEqual(self.sent[0]["seed"], 4242)
-
-    def test_asking_for_another_one_is_a_new_picture(self) -> None:
-        self.draw(self.orchestrator(Writer()), "another mojito", [picture_turn()])
-        self.assertNotEqual(self.sent[0]["seed"], 4242)
-
-    def test_an_edit_using_new_or_different_keeps_the_seed(self) -> None:
-        for request in ("make the glass a different colour", "add a new straw"):
+    def test_no_request_sends_a_seed(self) -> None:
+        # NVIDIA's FLUX endpoints refuse a seed (HTTP 422), so every picture failed while one
+        # was sent, including one carried back from an older picture in the chat.
+        for request, history in (
+            ("a red fox", []),
+            ("add a new straw", [picture_turn()]),
+            ("mojito", [picture_turn()]),
+        ):
             self.sent.clear()
-            self.draw(self.orchestrator(Writer()), request, [picture_turn()])
-            self.assertEqual(self.sent[0]["seed"], 4242, request)
-
-    def test_asking_to_try_again_is_a_new_picture(self) -> None:
-        self.draw(self.orchestrator(Writer()), "mojito, try again", [picture_turn()])
-        self.assertNotEqual(self.sent[0]["seed"], 4242)
+            result = self.draw(self.orchestrator(Writer()), request, history)
+            self.assertNotIn("seed", self.sent[0], request)
+            self.assertNotIn("seed", result.data, request)
 
     def test_a_preamble_line_is_not_the_prompt(self) -> None:
         self.draw(self.orchestrator(Writer(f"Sure! Here's a detailed prompt\n{REWRITE}")), "Chatgpt in mojito")
@@ -135,18 +128,11 @@ class ImagePromptTests(unittest.TestCase):
         self.draw(self.orchestrator(Counting()), "Chatgpt in mojito")
         self.assertGreaterEqual(seen[0], 1000)
 
-    def test_a_seed_out_of_range_in_history_is_replaced(self) -> None:
-        for bad in (-5, 2**40):
-            self.sent.clear()
-            self.draw(self.orchestrator(Writer()), "Chatgpt in mojito", [picture_turn(dict(PREVIOUS, seed=bad))])
-            self.assertTrue(0 < self.sent[0]["seed"] < 2**31, bad)
-
     def test_only_the_latest_reply_counts_as_the_last_picture(self) -> None:
         writer = Writer()
         history = [picture_turn(), {"role": "user", "text": "thanks"}, {"role": "assistant", "text": "You're welcome."}]
         self.draw(self.orchestrator(writer), "a red fox", history)
         self.assertNotIn(PREVIOUS["prompt"], writer.asked[0])
-        self.assertNotEqual(self.sent[0]["seed"], 4242)
 
     def test_a_reply_without_picture_data_is_not_a_picture(self) -> None:
         writer = Writer()
@@ -183,28 +169,19 @@ class ImagePromptTests(unittest.TestCase):
         self.assertEqual(self.sent[0]["prompt"], REWRITE)
 
 
-class ImageToolSeedTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.sent: list[dict] = []
+class ImageToolBodyTests(unittest.TestCase):
+    def test_the_body_holds_only_what_the_endpoint_accepts(self) -> None:
+        sent: list[dict] = []
 
-    def tool(self) -> ImageTool:
         def backend(model: str, body: dict) -> dict:
-            self.sent.append(body)
+            sent.append(body)
             return {"artifacts": [{"base64": base64.b64encode(JPEG).decode()}]}
 
-        return ImageTool(api_key="", data_dir=Path(self._tmp.name), backend=backend)
-
-    def test_every_picture_carries_the_seed_it_was_drawn_from(self) -> None:
-        result = self.tool().generate("a fox")
-        self.assertIsInstance(self.sent[0]["seed"], int)
-        self.assertGreater(self.sent[0]["seed"], 0)
-        self.assertEqual(result.data["seed"], self.sent[0]["seed"])
-
-    def test_a_given_seed_is_used(self) -> None:
-        self.tool().generate("a fox", seed=4242, detail="A red fox asleep in deep snow")
-        self.assertEqual((self.sent[0]["seed"], self.sent[0]["prompt"]), (4242, "A red fox asleep in deep snow"))
+        with tempfile.TemporaryDirectory() as raw:
+            ImageTool(api_key="", data_dir=Path(raw), backend=backend).generate("a fox", detail="A red fox in snow")
+        self.assertEqual(set(sent[0]), {"prompt", "width", "height", "steps"})
+        self.assertEqual(sent[0]["prompt"], "A red fox in snow")
+        self.assertLessEqual(sent[0]["steps"], 4)
 
 
 if __name__ == "__main__":
