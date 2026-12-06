@@ -186,7 +186,8 @@ Tested, and exercised on the real app. Only these are claimed as working.
 - **Email:** inbox unread, digest and search, including by sender; drafts and sends ask first.
 - **Pictures:** text-to-image (NVIDIA FLUX); diagrams drawn as Mermaid in the reply (ER, flow,
   state, sequence, pie); bar, line and pie charts the chat model draws from a ```chart block,
-  and tables when an answer compares things.
+  and tables when an answer compares things; photos of real places, animals and things from
+  Wikimedia Commons, credited, from a ```picture block.
 - **Laptop:** arranging windows by voice, screenshots and reading the screen (vision), media
   keys and spoken volume levels, YouTube music, opening apps and shell commands (both ask first).
 - **Voice:** speech-to-text (Riva, Vosk, Whisper), text-to-speech in the desktop window and in

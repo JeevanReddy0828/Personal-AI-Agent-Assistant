@@ -41,6 +41,21 @@ type, a count of values that differs from the labels, or a value that is null, b
 word (missing data is never drawn as zero), or more than 30 bars / 120 points / 24 slices / 8
 lines. Speech already skips every fence, so a chart is never read out.
 
+**Pictures from the web come from a ```picture block** (2026-12-06). The block holds a common
+name ("Eiffel Tower"); `fillPicture` POSTs it to `/api/picture`, and the server
+(`tools/webpicture.py`) searches Wikimedia Commons, saves a bitmap under `data_dir/images` as
+`web-<hash>.jpg` with a `.json` credit beside it, and the page shows it from `/api/image` -
+so the CSP stays `img-src 'self'` and Save works as for a generated picture. A credit line
+names the file, the photographer and the licence, and links the Commons page. **Only
+Wikimedia is ever contacted**: the API at a fixed address and the two media hosts
+`thumb.wikimedia.org` and `upload.wikimedia.org`, over https, port unset; any other URL in an
+API reply is refused, and the body must be the image type it claims (magic bytes) and under
+4 MB. The lookup is a network read through the approval gate at MEDIUM, like weather.
+**Asked once per phrase**: a streaming reply re-renders on every chunk, so the page keeps one
+promise per phrase, and the server answers a repeated phrase from disk without the network
+(a reopened chat costs nothing). A phrase with no picture, or a picture that fails to load,
+removes its slot - no broken frame.
+
 **Nothing in the page may assume a secure context.** `http://<ip>` is not one, so the
 browser removes `crypto.randomUUID`, `navigator.clipboard` and `navigator.mediaDevices`
 outright. `send()` called `crypto.randomUUID()` on its first line, threw

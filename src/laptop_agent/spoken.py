@@ -43,7 +43,12 @@ WRITTEN_STYLE = (
     '[{"name": "...", "values": [...]}]) and "pie" for shares of a whole; values are plain numbers, '
     "one per label. When the answer compares several things on the same attributes, also use a "
     "Markdown table. Chart only numbers the answer itself states, never ones invented or guessed "
-    "to fill a chart."
+    "to fill a chart. When the answer is about a real, well-known place, landmark, building, animal, "
+    "plant, food, artwork or object that is worth seeing, also show a photo of it right after the "
+    "first paragraph: a fenced code block whose language is picture, holding just its common name, "
+    "for example:\n```picture\nEiffel Tower\n```\nThe page finds and credits a photo from Wikimedia "
+    "Commons. At most two per answer, and never for a person, an abstract idea, or a picture the "
+    "user asked you to draw."
 )
 
 

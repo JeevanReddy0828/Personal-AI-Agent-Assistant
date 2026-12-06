@@ -304,3 +304,11 @@ chart only figures the answer itself states: a chart lends invented numbers an a
 prose would not. The guidance sits in the written style rather than `_NO_TOOL_CLAIMS` because
 the voice style forbids Markdown; a spoken turn never sees it. The terminal clients print the
 block as JSON, as they already print Mermaid.
+
+**Why a written reply may show a photo.** `WRITTEN_STYLE` also asks for a ```picture block
+right after the first paragraph when an answer is about a real, well-known place, landmark,
+building, animal, plant, food, artwork or object worth seeing, at most two, and never for a
+person (a search by name can return the wrong one), an abstract idea, or a picture the user
+asked to have drawn (that is the image tool). Measured on the fast and smart tiers
+(2026-12-06), 10 of 10 right: both put a photo in for the Eiffel Tower and the axolotl, neither
+for recursion or a question about a person, and both still charted a data question.

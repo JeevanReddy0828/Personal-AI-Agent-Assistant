@@ -134,7 +134,7 @@ All screenshots come from a throwaway instance with its own port and data folder
 - 🛡️ **Approval gate** — every risky action is risk-classified and confirmed in whichever interface you are using; read-only/local work runs freely. A timeout denies.
 - 👥 **Optional accounts** — `dev` and `personal` roles, scrypt passwords, server-side sessions bound to the credentials they were granted under, and Google sign-in.
 - 🎙️ **Voice** — hands-free conversation that starts speaking the first sentence while the rest streams, barge-in that tells your voice from its own, hosted Parakeet speech-to-text (~1 s) with offline fallback, and voice notes.
-- 🎨 **Real output, not just text** — pictures (FLUX), PDF / Word / PowerPoint / Markdown documents, slide decks, Mermaid diagrams, and bar, line and pie charts drawn in the reply.
+- 🎨 **Real output, not just text** — pictures (FLUX), PDF / Word / PowerPoint / Markdown documents, slide decks, Mermaid diagrams, bar, line and pie charts drawn in the reply, and credited photos from Wikimedia Commons.
 - 🗂️ **Obsidian memory** — durable, human-readable notes with link-aware retrieval (`ask vault`) and a health `audit`; a local knowledge index fusing TF-IDF with embeddings.
 - 🤖 **Autonomy** — `solve` (researched advisor), `agent run` (plan → act → observe loop), `autopilot` (safe allowlist only), and a scheduler.
 - 👁️ **Vision & media** — screen and webcam vision, layout-aware OCR (hosted `nemotron-parse`, Tesseract offline), audio/video transcription, YouTube summaries.
@@ -412,6 +412,7 @@ the night the clocks go back.
 | A slide deck | "create a ppt for sun and planets" · "slides on X" *(needs the `docs` extra)* |
 | A diagram | "draw an ER diagram for a library" — Mermaid ER, flow, sequence and pie diagrams are drawn inline; tables get **Copy** / **CSV** |
 | A chart | "compare the populations of the five biggest countries" — the answer comes with a table and a bar, line or pie chart drawn inline |
+| A photo | "what does an axolotl look like" — the answer shows a photo from Wikimedia Commons, credited to its photographer and licence |
 
 ### 🗂️ Files & documents
 | Capability | How |
@@ -893,7 +894,7 @@ per-process token and a matching origin; with accounts, a session too.
 | `/api/reminders` · `/api/schedule` · `/api/agent-runs` · `/api/agents` | Due reminders · scheduled jobs · agent-run history · the control room |
 | `/api/approvals` · `/api/approve` · `/api/cancel` | Pending approval cards · answer one · stop a running turn |
 | `/api/map` · `/api/trip` · `/api/notes` · `/api/vault` | Map · trip planner · the memory-vault browser |
-| `/api/upload` · `/api/image` · `/api/document` | Attachments · generated pictures · generated documents |
+| `/api/upload` · `/api/image` · `/api/document` · `/api/picture` | Attachments · generated pictures · generated documents · a Wikimedia Commons photo for a reply |
 | `/api/recordings` · `/api/recording` · `/api/recordings/transcribe` | Save a voice note · play/download it · transcribe it on request |
 | `/api/transcribe` · `/api/tts` · `/api/window` | Server speech-to-text · offline speech · native window effects |
 | `/api/jobs` · `/api/pipeline` · `/api/copilot` · `/api/resume-pdf` | Job tracker · pipeline board · résumé CoPilot · PDF export |

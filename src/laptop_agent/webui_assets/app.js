@@ -405,6 +405,7 @@
   }
   function flash(btn,text){const was=btn.textContent;btn.textContent=text;setTimeout(()=>{btn.textContent=was;},1200);}
   function decorate(root){
+    root.querySelectorAll('.webpic:not([data-dec])').forEach(slot=>{slot.dataset.dec='1';fillPicture(slot);});
     root.querySelectorAll('img:not([data-dec])').forEach(img=>{
       img.dataset.dec='1';
       // A model sometimes writes its own ![...](/api/image?name=...) pointing at a file that
@@ -756,6 +757,39 @@
               : pieChart(s.labels, one);
     return chartCard(s.title, svg);
   }
+  /* ---- Pictures from the web ------------------------------------------------------
+     A ```picture block names a real thing ("Eiffel Tower"). The server finds a photo on
+     Wikimedia Commons and keeps it with its credit, and the reply shows it from /api/image,
+     so the CSP stays img-src 'self'. Asked once per phrase: a streaming reply re-renders on
+     every chunk, and a reopened chat is answered from the server's copy. A phrase with no
+     picture leaves nothing behind rather than a broken frame. */
+  const pictureLookups = new Map();
+  function pictureSlot(code){
+    const q = String(code || '').trim().split('\n')[0].trim().slice(0, 120);
+    return q ? '<div class="webpic" data-q="' + esc(q) + '"></div>' : null;
+  }
+  function lookupPicture(q){
+    const key = q.toLowerCase();
+    if (!pictureLookups.has(key)) pictureLookups.set(key, fetch('/api/picture', {method: 'POST',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify({query: q})})
+      .then(r => r.json()).catch(() => ({ok: false})));
+    return pictureLookups.get(key);
+  }
+  async function fillPicture(slot){
+    const d = await lookupPicture(slot.dataset.q);
+    if (!slot.isConnected) return;
+    if (!d || !d.ok || !d.name){ slot.remove(); return; }
+    const img = document.createElement('img');
+    img.src = '/api/image?name=' + encodeURIComponent(d.name); img.alt = d.title || slot.dataset.q;
+    img.addEventListener('error', () => slot.remove());
+    const cap = document.createElement('div'); cap.className = 'credit';
+    cap.textContent = [d.title, d.credit && 'Photo: ' + d.credit, d.license].filter(Boolean).join(' · ');
+    if (d.source){
+      const a = document.createElement('a'); a.href = d.source; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.textContent = 'Wikimedia Commons'; cap.append(cap.textContent ? ' · ' : '', a);
+    }
+    slot.replaceChildren(img); decorate(slot); slot.appendChild(cap);
+  }
   function chartCard(title, svg){
     if (!svg) return null;
     if (title) svg.setAttribute('aria-label', title + ' - ' + svg.getAttribute('aria-label'));
@@ -865,7 +899,7 @@
       }
       if(/^@@M\d+@@$/.test(t)){close();html+='<div class="mathblock">'+mathToHtml(esc(maths[+t.slice(3,-2)]))+'</div>';continue;}
       if(/^@@F\d+@@$/.test(t)){close();const f=fences[+t.slice(3,-2)];
-        const drawn=f.lang==='mermaid'?mermaidSvg(f.code):f.lang==='chart'?chartBlock(f.code):null;
+        const drawn=f.lang==='mermaid'?mermaidSvg(f.code):f.lang==='chart'?chartBlock(f.code):f.lang==='picture'?pictureSlot(f.code):null;
         // An unsupported diagram stays a readable code block rather than vanishing.
         html+=drawn||('<pre><code'+(f.lang?' data-lang="'+esc(f.lang)+'"':'')+'>'+esc(f.code)+'</code></pre>');continue;}
       if((m=raw.match(/^(#{1,3})\s+(.*)$/))){close();const lv=Math.min(m[1].length+2,4);html+='<h'+lv+'>'+inline(m[2])+'</h'+lv+'>';continue;}
