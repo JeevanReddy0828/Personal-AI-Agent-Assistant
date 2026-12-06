@@ -62,13 +62,6 @@ class ToolAccess:
 
     # The web client sends each reply's tool data back as one JSON line after this marker.
     _PICTURE_DATA = re.compile(r"\[tool result data, context only[^\]\n]*\]\s*(\{.*\})\s*$")
-    # Another take on the same picture. Narrow on purpose: "make the glass a different colour"
-    # and "add a new straw" are edits, and an edit keeps the seed.
-    _ANOTHER_PICTURE = re.compile(
-        r"\b(?:another|(?:a\s+)?(?:new|different)\s+(?:one|version|take|picture|image|photo)"
-        r"|variations?|(?:try|do\s+it|draw\s+it|make\s+it)\s+again|retry|redo|re-?draw|re-?generate)\b",
-        re.IGNORECASE,
-    )
     _PROMPT_PREAMBLE = re.compile(
         r"^(?:sure|okay|ok|absolutely|of course|certainly|here'?s|here is|got it)\b[^:]{0,60}[:.!]?\s*$",
         re.IGNORECASE,
@@ -82,7 +75,7 @@ class ToolAccess:
         mojito: the model does not know the name, and the turn before ("more lime") had
         drawn an unrelated glass, because every follow-up started from nothing. So the
         description is rewritten into a detailed prompt first, and a request that follows a
-        picture is drawn from that picture's prompt and seed, which keeps the scene."""
+        picture is drawn from that picture's prompt, which keeps the scene."""
         described, shape = request.strip(), "square"
         match = re.search(r"\s+(square|landscape|portrait|wide|tall)$", described, re.IGNORECASE)
         if match:
@@ -94,19 +87,12 @@ class ToolAccess:
         report_progress("Drawing the picture")
         previous = self._previous_picture(history_turns)
         detail = self._image_prompt(described, str(previous.get("prompt") or "") if previous else "")
-        seed = previous.get("seed") if previous else None
-        redraw = previous is not None and (
-            self._ANOTHER_PICTURE.search(described)
-            or described.lower().strip(" .!?") == str(previous.get("request") or "").lower().strip(" .!?")
-        )
-        if redraw or not isinstance(seed, int) or isinstance(seed, bool):
-            seed = None
-        return tool.generate(described, shape=shape, seed=seed, detail=detail)
+        return tool.generate(described, shape=shape, detail=detail)
 
     @classmethod
     def _previous_picture(cls, history_turns) -> dict | None:
         """The picture this chat's latest reply showed, from the tool data the web client
-        sends back with it: the prompt it was drawn from, the user's words and the seed."""
+        sends back with it: the prompt it was drawn from and the user's words."""
         for turn in reversed(history_turns or []):
             if turn.get("role") != "assistant":
                 continue

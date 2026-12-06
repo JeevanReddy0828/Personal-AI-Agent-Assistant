@@ -115,11 +115,11 @@ Tools (tools/): files (`scan files <path> by size` lists the largest across the 
             in mojito" drew a plain mojito, since the model knows no brand names. The fast
             tier rewrites the request (capped at 8 s; the user's words if it fails or talks
             about itself), while the caption and file name keep the user's words. Every
-            picture records its prompt and seed in the tool data, which the web client sends
-            back with the turn; a request right after a picture is written from that prompt
-            and drawn from that seed, so "more lime" keeps the glass and the patio (measured:
-            same seed, same composition; another seed, another layout). The same request
-            again, or one asking for "another" or "different", gets a new seed. NVIDIA's
+            picture records its prompt in the tool data, which the web client sends back
+            with the turn; a request right after a picture is written from that prompt, so
+            "more lime" keeps the glass and the patio. No seed is sent: the FLUX endpoints
+            refuse one with HTTP 422 since 2026-12 (measured on Klein and schnell), so the
+            same composition cannot be pinned any more. Klein takes at most 4 steps. NVIDIA's
             hosted Klein accepts only its own four sample images for editing, so a real
             edit of the user's picture is not available there.
             `_repair_target_command` is the same idea for every command that names a

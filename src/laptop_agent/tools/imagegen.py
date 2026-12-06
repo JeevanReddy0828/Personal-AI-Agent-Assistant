@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import json
 import re
-import secrets
 import time
 import urllib.error
 import urllib.request
@@ -149,7 +148,6 @@ class ImageTool:
         self,
         prompt: str,
         shape: str = "square",
-        seed: int | None = None,
         steps: int = 4,
         detail: str | None = None,
     ) -> ToolResult:
@@ -173,11 +171,10 @@ class ImageTool:
                 )
             )
         drawn = (detail or "").strip() or described
-        # Chosen here rather than left to the endpoint (0 means random there), so the reply
-        # can carry it and a follow-up can draw from the same seed, which keeps the scene.
-        # A seed read back from chat history is outside data: one out of range is replaced.
-        seed = seed if isinstance(seed, int) and 0 < seed < 2**31 else secrets.randbelow(2**31 - 1) + 1
-        body: dict[str, object] = {"prompt": drawn, "width": width, "height": height, "steps": steps, "seed": seed}
+        # No seed: NVIDIA's FLUX endpoints now refuse one (HTTP 422 "extra_forbidden", measured
+        # 2026-12-05 on flux.2-klein-4b and flux.1-schnell), so every picture failed while it
+        # was sent. A follow-up keeps its scene through the previous picture's prompt.
+        body: dict[str, object] = {"prompt": drawn, "width": width, "height": height, "steps": steps}
 
         candidates = [self.model] + ([self.fallback_model] if self.fallback_model else [])
         problems: list[str] = []
@@ -238,7 +235,6 @@ class ImageTool:
             url=url,
             prompt=drawn,
             request=described,
-            seed=seed,
             model=used,
             fell_back=used != self.model,
             width=width,

@@ -491,6 +491,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   if it fails), and a request right after a picture is written from that picture's prompt and
   drawn from its seed, which keeps the scene; the same request or "another" gets a new seed
   (`test_image_prompts.py`). The hosted Klein cannot edit an uploaded picture. (11-11)
+- **Every picture failed: "flux.2-klein-4b refused the request (HTTP 422)"** (12-05) -> NVIDIA's
+  FLUX endpoints began refusing a `seed` ("extra_forbidden"); flux.1-schnell too, and it and
+  flux.1-dev queue past 60-120 s; the SD/SDXL ids are 404 for this key -> the body is `prompt`,
+  `width`, `height`, `steps` (at most 4) and nothing else; a follow-up keeps its scene through
+  the last prompt only (`test_no_request_sends_a_seed`, `test_the_body_holds_only_what_the_endpoint_accepts`).
 
 ### Retrieval: knowledge, files, context
 - **`read file` of an SSH key, a token store or `credentials.json` would be read unasked, in an agent
