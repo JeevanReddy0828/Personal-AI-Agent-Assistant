@@ -421,10 +421,209 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(order, ["Slow Start", "Congestion Avoidance", "Fast Retransmit"])
 
     def test_an_unsupported_diagram_stays_a_readable_code_block(self):
-        block = "```mermaid" + NEWLINE + "pie title Votes" + NEWLINE + '    "A" : 10' + NEWLINE + "```"
+        block = "```mermaid" + NEWLINE + "gantt" + NEWLINE + "    title Plan" + NEWLINE + "```"
         self.page.evaluate("md=>renderMsg('bot', md)", block)
         self.assertEqual(self.page.locator(".msg .dgm").count(), 0)
-        self.assertIn("pie title Votes", self.page.locator(".msg .md pre").inner_text())
+        self.assertIn("title Plan", self.page.locator(".msg .md pre").inner_text())
+
+    def chart(self, spec):
+        import json
+
+        self.page.evaluate(
+            "md=>renderMsg('bot', md)",
+            "Here it is." + NEWLINE + NEWLINE + "```chart" + NEWLINE + json.dumps(spec) + NEWLINE + "```",
+        )
+        return self.page.locator(".msg .md")
+
+    def test_a_chart_block_is_drawn_as_a_bar_chart(self):
+        md = self.chart(
+            {
+                "type": "bar",
+                "title": "Population, millions",
+                "labels": ["India", "China", "USA"],
+                "values": [1428, 1425, 340],
+            }
+        )
+        self.assertEqual(md.locator(".dgm.chart svg.bchart").count(), 1)
+        self.assertEqual(md.locator(".dgm.chart svg.bchart rect").count(), 3)
+        self.assertEqual(md.locator(".dgm.chart .ctitle").inner_text(), "Population, millions")
+        self.assertIn("India", md.inner_text())
+        self.assertEqual(md.locator("pre").count(), 0)
+        # on screen, not merely in the DOM
+        self.assertGreater(md.locator(".dgm.chart svg").bounding_box()["height"], 40)
+
+    def test_a_line_chart_draws_one_line_per_series_with_a_legend(self):
+        md = self.chart(
+            {
+                "type": "line",
+                "title": "Rainfall",
+                "labels": ["Jan", "Feb", "Mar", "Apr"],
+                "series": [
+                    {"name": "London", "values": [55, 41, 42, 44]},
+                    {"name": "Paris", "values": [47, 41, 50, 52]},
+                ],
+            }
+        )
+        svg = md.locator(".dgm.chart svg.lchart")
+        self.assertEqual(svg.locator("polyline").count(), 2)
+        strokes = self.page.evaluate("[...document.querySelectorAll('.msg .lchart polyline')].map(p=>p.style.stroke)")
+        self.assertEqual(len(set(strokes)), 2, "two series drawn in one colour")
+        for token in ("London", "Paris", "Jan", "Apr"):
+            self.assertIn(token, svg.text_content())
+        self.assertEqual(svg.locator("circle title").first.text_content(), "London · Jan: 55")
+
+    def test_a_pie_chart_shows_shares_and_folds_the_tail(self):
+        labels = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
+        md = self.chart({"type": "pie", "labels": labels, "values": [40, 20, 10, 8, 7, 5, 4, 3, 2, 1]})
+        svg = md.locator(".dgm.chart svg.pchart")
+        self.assertEqual(svg.locator("path").count(), 8)
+        text = svg.text_content()
+        self.assertIn("40%", text)
+        self.assertIn("Other", text)
+        self.assertNotIn("J", text)
+
+    def test_a_chart_that_does_not_add_up_stays_a_code_block(self):
+        for spec in (
+            {"type": "bar", "labels": ["a", "b"], "values": [1]},
+            {"type": "bar", "labels": ["a", "b"], "values": [1, None]},
+            {"type": "bar", "labels": ["a", "b"], "values": [1, "lots"]},
+            {"type": "pie", "labels": ["a", "b"], "values": [3, -1]},
+            {"type": "radar", "labels": ["a", "b"], "values": [1, 2]},
+        ):
+            with self.subTest(spec=spec):
+                md = self.chart(spec)
+                self.assertEqual(md.last.locator("svg").count(), 0)
+                self.assertEqual(md.last.locator("pre").count(), 1)
+        self.page.evaluate("md=>renderMsg('bot', md)", "```chart" + NEWLINE + "{type: bar}" + NEWLINE + "```")
+        self.assertEqual(self.page.locator(".msg .md").last.locator("pre").count(), 1)
+
+    def test_a_chart_label_is_text_not_markup(self):
+        md = self.chart(
+            {
+                "type": "bar",
+                "title": "<img src=x onerror=window.__xss=1>",
+                "labels": ["<img src=x onerror=window.__xss=2>", "b"],
+                "values": [1, 2],
+            }
+        )
+        self.assertEqual(md.locator("img").count(), 0)
+        self.assertIsNone(self.page.evaluate("window.__xss"))
+        self.assertIn("<img", md.locator(".ctitle").inner_text())
+
+    def test_a_sequence_diagram_is_drawn_as_svg(self):
+        block = NEWLINE.join(
+            [
+                "```mermaid",
+                "sequenceDiagram",
+                "    participant B as Browser",
+                "    participant S as Server",
+                "    B->>S: GET /login",
+                "    S-->>B: 200 OK",
+                "    Note over B,S: TLS throughout",
+                "    S->>S: log it",
+                "```",
+            ]
+        )
+        self.page.evaluate("md=>renderMsg('bot', md)", block)
+        dgm = self.page.locator(".msg .dgm")
+        self.assertEqual(dgm.locator("svg").count(), 1)
+        for token in ("Browser", "Server", "GET /login", "200 OK", "TLS throughout", "log it"):
+            self.assertIn(token, dgm.inner_text())
+        # the browser column is to the left of the server column, and the reply is dashed
+        xs = self.page.evaluate("""() => [...document.querySelectorAll('.msg .dgm text')]
+            .filter(t=>['Browser','Server'].includes(t.textContent)).map(t=>+t.getAttribute('x'))""")
+        self.assertLess(xs[0], xs[1])
+        self.assertEqual(dgm.locator("line[stroke-dasharray='5 4']").count(), 1)
+
+    def test_a_mermaid_pie_is_drawn_as_a_pie_chart(self):
+        block = (
+            "```mermaid"
+            + NEWLINE
+            + "pie title Votes"
+            + NEWLINE
+            + '    "Yes" : 30'
+            + NEWLINE
+            + '    "No" : 10'
+            + NEWLINE
+            + "```"
+        )
+        self.page.evaluate("md=>renderMsg('bot', md)", block)
+        self.assertEqual(self.page.locator(".msg .dgm svg.pchart path").count(), 2)
+        self.assertEqual(self.page.locator(".msg .dgm .ctitle").inner_text(), "Votes")
+        self.assertIn("75%", self.page.locator(".msg .dgm").inner_text())
+
+    def pictures(self, pages):
+        from test_webpicture import Web
+
+        from laptop_agent.tools.webpicture import WebPictureTool
+
+        # A real 1x1 PNG: the page drops a picture the browser cannot decode.
+        png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d494844520000000100000001080600000"
+            "01f15c4890000000a49444154789c6360000002000100ffff0300000600"
+            "0557bfabd40000000049454e44ae426082"
+        )
+        web = Web(pages, body=png, kind="image/png")
+        webui._PICTURES = WebPictureTool(webui._CONFIG.data_dir / "images", transport=web.get, fetch=web.fetch)
+        self.addCleanup(setattr, webui, "_PICTURES", None)
+        asked = []
+        self.page.on("request", lambda r: asked.append(r.url) if "/api/picture" in r.url else None)
+        return asked
+
+    def test_a_picture_block_shows_a_credited_photo(self):
+        from test_webpicture import page
+
+        self.pictures([page(1)])
+        self.page.evaluate(
+            "md=>renderMsg('bot', md)",
+            "An axolotl:" + NEWLINE + NEWLINE + "```picture" + NEWLINE + "axolotl in a tank" + NEWLINE + "```",
+        )
+        self.wait_js(
+            "(()=>{const i=document.querySelector('.msg .webpic img');return i&&i.complete&&i.naturalWidth>0;})()"
+        )
+        pic = self.page.locator(".msg .webpic")
+        self.assertIn("Photo: Ann & Bo", pic.locator(".credit").inner_text())
+        self.assertIn("CC BY-SA 4.0", pic.locator(".credit").inner_text())
+        link = pic.locator(".credit a")
+        self.assertEqual(link.get_attribute("href"), "https://commons.wikimedia.org/wiki/File:Red_fox_in_snow.jpg")
+        self.assertEqual(link.get_attribute("rel"), "noopener noreferrer")
+        self.assertEqual(pic.locator(".figure .oact").inner_text(), "Save")
+        self.assertGreater(pic.locator("img").bounding_box()["height"], 0)
+        self.assertEqual(self.page.locator(".msg .md pre").count(), 0)
+
+    def test_a_phrase_with_no_picture_leaves_nothing_behind(self):
+        self.pictures([])
+        self.page.evaluate(
+            "md=>renderMsg('bot', md)",
+            "Text first." + NEWLINE + NEWLINE + "```picture" + NEWLINE + "zzqxv nothing at all" + NEWLINE + "```",
+        )
+        self.wait_js("document.querySelectorAll('.msg .webpic').length===0")
+        self.assertEqual(self.page.locator(".msg .md img").count(), 0)
+        self.assertIn("Text first.", self.page.locator(".msg .md").inner_text())
+
+    def test_a_reply_that_re_renders_asks_for_its_picture_once(self):
+        from test_webpicture import page
+
+        asked = self.pictures([page(1)])
+        block = "```picture" + NEWLINE + "red fox asked once" + NEWLINE + "```"
+        self.page.evaluate(
+            """md => { renderMsg('bot', md);
+            const el = document.querySelector('.msg:last-child .md') || document.querySelectorAll('.msg .md')[0];
+            for (let i = 0; i < 5; i++) setMd(el, 'Streaming ' + i + String.fromCharCode(10) + String.fromCharCode(10) + md); }""",
+            block,
+        )
+        self.wait_js("(()=>{const i=document.querySelector('.msg .webpic img');return i&&i.complete;})()")
+        self.page.wait_for_timeout(200)
+        self.assertEqual(len(asked), 1, asked)
+
+    def test_a_picture_phrase_is_text_not_markup(self):
+        self.pictures([])
+        self.page.evaluate(
+            "md=>renderMsg('bot', md)",
+            "```picture" + NEWLINE + '"><img src=x onerror=window.__xss=1>' + NEWLINE + "```",
+        )
+        self.page.wait_for_timeout(300)
+        self.assertIsNone(self.page.evaluate("window.__xss"))
 
     def test_a_model_cannot_smuggle_a_base64_image(self):
         # One reply arrived carrying a fabricated data:image/png;base64 blob.

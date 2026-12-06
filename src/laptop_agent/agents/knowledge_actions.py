@@ -310,7 +310,7 @@ class KnowledgeActions:
         if on:
             return ToolResult.success(
                 "I'm watching your screen now. Ask me anything about it and I'll take a fresh look each time. "
-                f"Say \"stop watching my screen\" to stop; I also stop after {SCREEN_WATCH_IDLE_SECONDS // 60} "
+                f'Say "stop watching my screen" to stop; I also stop after {SCREEN_WATCH_IDLE_SECONDS // 60} '
                 "minutes without a question.",
                 watching_screen=True,
             )

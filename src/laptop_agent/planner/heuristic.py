@@ -1883,9 +1883,7 @@ class HeuristicPlannerProvider:
         if _SCREEN_ASK.match(lowered):
             tail = _SCREEN_TAIL.search(raw.strip())
             question = tail.group(1).strip() if tail and not _NO_QUESTION.fullmatch(tail.group(1).strip()) else ""
-            return self._command(
-                f"read screen {question}".strip(), "User wants the agent to look at the screen.", 0.85
-            )
+            return self._command(f"read screen {question}".strip(), "User wants the agent to look at the screen.", 0.85)
 
         if _WEBCAM_ASK.match(lowered):
             return self._command("look at webcam", "User wants the webcam captured and described.", 0.84)

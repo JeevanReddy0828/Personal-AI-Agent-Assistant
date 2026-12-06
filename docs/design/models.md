@@ -290,3 +290,25 @@ image tool exists), and it must say there is **no follow-up turn** (without that
 answered "Let me create that for you now" and then never did). `_referent_topic` also skips
 an assistant turn that only talks about itself, which is how a back-reference once resolved
 to `I read "this" as I can't generate or attach images directly...`.
+
+**Why a written reply is told to show data.** The page drew tables, diagrams and (from tool
+results) charts, but the chat model answered nearly everything in prose because nothing told
+it otherwise. `WRITTEN_STYLE` in `spoken.py` (the written branch of `reply_style()`) now asks
+for a Markdown table when an answer compares several things on the same attributes, and a
+```chart block when it gives four or more numbers that rank, change over time or split a
+whole, with one whole fenced example in the exact shape `chartSpec` accepts (a test parses it).
+Measured on the fast and smart tiers (2026-12-06): worded as "also draw them", 0 of 6 data
+answers had a chart; told the page draws charts and that such an answer **must end** with the
+block, 4 of 6 did, every block drawable; the misses were short prose replies. It may
+chart only figures the answer itself states: a chart lends invented numbers an authority the
+prose would not. The guidance sits in the written style rather than `_NO_TOOL_CLAIMS` because
+the voice style forbids Markdown; a spoken turn never sees it. The terminal clients print the
+block as JSON, as they already print Mermaid.
+
+**Why a written reply may show a photo.** `WRITTEN_STYLE` also asks for a ```picture block
+right after the first paragraph when an answer is about a real, well-known place, landmark,
+building, animal, plant, food, artwork or object worth seeing, at most two, and never for a
+person (a search by name can return the wrong one), an abstract idea, or a picture the user
+asked to have drawn (that is the image tool). Measured on the fast and smart tiers
+(2026-12-06), 10 of 10 right: both put a photo in for the Eiffel Tower and the axolotl, neither
+for recursion or a question about a person, and both still charted a data question.

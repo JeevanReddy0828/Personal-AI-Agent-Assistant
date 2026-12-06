@@ -659,6 +659,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   "hand in" (Codex, #252). (10-08)
 
 ### Web server, sessions, security
+- **Every Wikimedia Commons picture was refused although the search found them** → the API
+  now hands out thumbnails on `thumb.wikimedia.org`, not `upload.wikimedia.org`, and the host
+  allowlist named only the latter → `MEDIA_HOSTS` holds exactly both, https and no port
+  (`test_webpicture.py` `test_only_wikimedia_media_hosts_are_ever_fetched`). Found by a live
+  call before wiring it in. (12-06)
 - **Hosted, a personal account could `describe image`, `ocr` or `transcribe` any path on the server**
   (12-03, review) -> the everyday card asked about the file but not whose it was -> on a hosted copy
   those forms take only a file under the uploads folder, resolved first (`access.refused_path`,
@@ -799,6 +804,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   re-navigate after the first redirect; future + deadline + cancel. (09-28)
 
 ### Page and UI
+- **Replies stayed prose even when they held a ranking or a series, and a sequence diagram
+  arrived as raw Mermaid** → the page could draw charts only from tool data, the prompt never
+  asked for a table or chart, and `mermaidSvg` had no `sequenceDiagram` or `pie` → ```chart
+  blocks (`chartBlock`), `mmSeqSvg`, `mmPie`, and `WRITTEN_STYLE` asking for tables and charts
+  (`test_browser_regressions.py` chart/sequence/pie tests and `test_spoken.py`, each guard
+  reverted and caught). (12-06)
 - **Live thinking: a model that thought but never answered held the turn for good, and its thoughts
   stayed above the next tier's reply** → a thought satisfied the 12 s first-word deadline and nothing
   timed the answer after it, and a tier ending with thoughts only never reset the page → the answer

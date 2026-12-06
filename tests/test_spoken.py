@@ -52,6 +52,28 @@ class SpokenStyleTests(unittest.TestCase):
         self.assertIn("Answer directly and helpfully in Markdown.", written)
         self.assertNotIn(VOICE_STYLE, written)
 
+    def test_a_written_turn_is_told_to_show_data_and_a_spoken_one_is_not(self) -> None:
+        # The page draws ```chart blocks and tables; the model answered in prose until told so.
+        self.assertIn("```chart", system_prompt(False))
+        self.assertIn("Markdown table", system_prompt(False))
+        self.assertNotIn("```chart", system_prompt(True))
+
+    def test_the_chart_example_in_the_prompt_is_one_the_page_draws(self) -> None:
+        # A model copies the example's shape, so it must be the shape chartSpec accepts.
+        from laptop_agent.spoken import WRITTEN_STYLE
+
+        example = json.loads(WRITTEN_STYLE[WRITTEN_STYLE.index("{") : WRITTEN_STYLE.index("}") + 1])
+        self.assertIn(example["type"], ("bar", "line", "pie"))
+        self.assertEqual(len(example["labels"]), len(example["values"]))
+        self.assertTrue(all(isinstance(v, (int, float)) for v in example["values"]))
+
+    def test_a_written_turn_may_show_a_photo_and_a_spoken_one_may_not(self) -> None:
+        # The page fills a ```picture block from Wikimedia Commons; a person is never looked up.
+        written = system_prompt(False)
+        self.assertIn("```picture", written)
+        self.assertIn("never for a person", written)
+        self.assertNotIn("```picture", system_prompt(True))
+
     def test_the_mark_ends_with_its_turn(self) -> None:
         with spoken_turn(True):
             self.assertEqual(reply_style(), VOICE_STYLE)

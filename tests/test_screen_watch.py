@@ -34,18 +34,20 @@ class WindowBehindTests(unittest.TestCase):
         self.assertIsNone(pick_window_behind([]))
 
     def test_nothing_the_user_cannot_see_is_picked(self) -> None:
-        picked = pick_window_behind([
-            window("J.A.R.V.I.S"),
-            window("hidden", visible=False),
-            window("minimised", minimized=True),
-            window("background app", cloaked=True),
-            window("tooltip", tool_window=True),
-            window(""),
-            window("J.A.R.V.I.S - Microsoft Edge"),
-            window("taskbar", class_name="Shell_TrayWnd"),
-            window("tiny", width=40, height=40),
-            window("Inbox - Outlook"),
-        ])
+        picked = pick_window_behind(
+            [
+                window("J.A.R.V.I.S"),
+                window("hidden", visible=False),
+                window("minimised", minimized=True),
+                window("background app", cloaked=True),
+                window("tooltip", tool_window=True),
+                window(""),
+                window("J.A.R.V.I.S - Microsoft Edge"),
+                window("taskbar", class_name="Shell_TrayWnd"),
+                window("tiny", width=40, height=40),
+                window("Inbox - Outlook"),
+            ]
+        )
         self.assertEqual(picked and picked.title, "Inbox - Outlook")
 
 
@@ -71,8 +73,11 @@ class ScreenRoutingTests(unittest.TestCase):
             self.assertEqual(self.plan(text), "watch screen off", text)
 
     def test_a_sentence_about_a_screen_does_not_watch(self) -> None:
-        for text in ("my screen is cracked, what should i do", "how do i share my screen on zoom",
-                     "should i watch my screen time"):
+        for text in (
+            "my screen is cracked, what should i do",
+            "how do i share my screen on zoom",
+            "should i watch my screen time",
+        ):
             self.assertNotIn(self.plan(text), ("watch screen", "watch screen off"), text)
 
 

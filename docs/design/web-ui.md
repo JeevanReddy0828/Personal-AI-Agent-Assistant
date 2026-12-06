@@ -19,12 +19,42 @@ instead, and undelimited LaTeX is shown as typed.
 by `mermaidSvg` in `webui_page.py` — not the Mermaid library: the CSP is
 `script-src 'nonce-…'` with **no `'self'`**, so no extra script can load, and vendoring
 3MB would fight the same "no chart CDN, offline-friendly" rule the Overview charts follow.
-It covers the two shapes that actually come up — `erDiagram` (entity boxes, columns,
-labelled relationships) and `flowchart`/`graph`/`stateDiagram` (nodes and labelled edges) —
-and anything else falls back to a readable code block rather than vanishing. Flow layering
+It covers the shapes that actually come up — `erDiagram` (entity boxes, columns,
+labelled relationships), `flowchart`/`graph`/`stateDiagram` (nodes and labelled edges),
+`sequenceDiagram` (participants across the top, one row per message or note; loop/alt
+blocks and activations are skipped, so the messages still read in order) and `pie` (the
+same donut a chart block draws) — and anything else falls back to a readable code block rather than vanishing. Flow layering
 is breadth-first **from the entry point, ignoring back-edges**: longest-path layering put
 TCP's Slow Start at the bottom once the timeout edge closed the cycle. Markdown images are
 restricted to same-origin paths — a model sent a fabricated `data:image/png;base64` blob.
+
+**Charts in a reply are drawn from a ```chart block** (2026-12-06). The chat model writes one
+JSON object — `{"type": "bar"|"line"|"pie", "title", "labels", "values"}`, or for a line
+`"series": [{"name", "values"}]` — and `chartBlock` draws it as DOM-built SVG inside the
+same `.dgm` card as a diagram, so a label is text, never markup. Bar reuses the tool's
+`barChart`; line and pie are new. One series keeps `--accent`; several take the dark
+categorical slots in fixed order (`SERIES_COLORS`, checked against `--surface` for
+colour-blind separation and 3:1 contrast), with a legend. Points and slices carry a `<title>`
+for the exact value on hover. A pie sorts largest first and folds past eight slices into
+"Other". **A block that does not add up stays a code block**: unparseable JSON, an unknown
+type, a count of values that differs from the labels, or a value that is null, blank or a
+word (missing data is never drawn as zero), or more than 30 bars / 120 points / 24 slices / 8
+lines. Speech already skips every fence, so a chart is never read out.
+
+**Pictures from the web come from a ```picture block** (2026-12-06). The block holds a common
+name ("Eiffel Tower"); `fillPicture` POSTs it to `/api/picture`, and the server
+(`tools/webpicture.py`) searches Wikimedia Commons, saves a bitmap under `data_dir/images` as
+`web-<hash>.jpg` with a `.json` credit beside it, and the page shows it from `/api/image` -
+so the CSP stays `img-src 'self'` and Save works as for a generated picture. A credit line
+names the file, the photographer and the licence, and links the Commons page. **Only
+Wikimedia is ever contacted**: the API at a fixed address and the two media hosts
+`thumb.wikimedia.org` and `upload.wikimedia.org`, over https, port unset; any other URL in an
+API reply is refused, and the body must be the image type it claims (magic bytes) and under
+4 MB. The lookup is a network read through the approval gate at MEDIUM, like weather.
+**Asked once per phrase**: a streaming reply re-renders on every chunk, so the page keeps one
+promise per phrase, and the server answers a repeated phrase from disk without the network
+(a reopened chat costs nothing). A phrase with no picture, or a picture that fails to load,
+removes its slot - no broken frame.
 
 **Nothing in the page may assume a secure context.** `http://<ip>` is not one, so the
 browser removes `crypto.randomUUID`, `navigator.clipboard` and `navigator.mediaDevices`

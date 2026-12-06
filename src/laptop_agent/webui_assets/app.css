@@ -370,6 +370,9 @@
   .md .frac .den{padding:0 .28em}
   .md sup,.md sub{font-size:.72em;line-height:0}
   .md .dgm{margin:.7em 0;padding:10px 12px;border:1px solid var(--hair-2);border-radius:var(--r-md);background:var(--surface);overflow-x:auto}
+  .md .dgm .ctitle{font:600 13px/1.3 var(--sans);color:var(--text);margin:2px 0 2px} .md .dgm.chart .fchart{margin:6px 0 0;max-width:none}
+  .md .webpic{margin:.7em 0;max-width:min(100%,560px)} .md .webpic:empty{height:140px;border-radius:var(--r-md);background:var(--surface-2)}
+  .md .webpic .figure img{margin:0} .md .webpic .credit{font-size:11.5px;line-height:1.4;color:var(--muted);margin-top:5px} .md .webpic .credit a{color:var(--text-2)}
   /* save / copy / export actions attached to a picture or a table */
   .md .figure{position:relative;display:inline-block;max-width:100%}
   .md .figure img{margin:.6em 0}
