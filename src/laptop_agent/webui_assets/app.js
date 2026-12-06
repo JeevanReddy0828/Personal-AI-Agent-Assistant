@@ -651,8 +651,193 @@
       const head = (code || '').trim().split('\n')[0] || '';
       if (/^erDiagram/i.test(head)) return mmErSvg(code);
       if (/^(flowchart|graph|stateDiagram)/i.test(head)) return mmFlowSvg(code, /\bLR\b|\bRL\b/i.test(head));
+      if (/^sequenceDiagram/i.test(head)) return mmSeqSvg(code);
+      if (/^pie\b/i.test(head)) return mmPie(code);
       return null;
     }catch(e){ return null; }      // a diagram we cannot draw must not break the message
+  }
+
+  // Participants across the top, one row per message or note, read top to bottom. Blocks
+  // (loop, alt, opt, end) and activations are skipped: the messages still read in order.
+  function mmSeqSvg(code){
+    const ids = [], names = new Map(), rows = [];
+    const meet = (id, name) => { id = id.trim(); if (!names.has(id)){ ids.push(id); names.set(id, id); } if (name) names.set(id, name); return id; };
+    for (const raw of code.split('\n').slice(1)){
+      const line = raw.trim();
+      if (!line || line.startsWith('%%')) continue;
+      let m = /^(?:participant|actor)\s+(.+?)(?:\s+as\s+(.+))?$/i.exec(line);
+      if (m){ meet(m[1], m[2] && mmText(m[2])); continue; }
+      m = /^note\s+(?:over|left of|right of)\s+([^:]+):\s*(.*)$/i.exec(line);
+      if (m){ rows.push({note: m[1].split(',').map(id => meet(id)), text: mmText(m[2])}); continue; }
+      m = /^([^\s:][^:]*?)\s*(-->>|->>|-->|->|--x|-x|--\)|-\))\s*[+-]?\s*([^:]+?)\s*:\s*(.*)$/.exec(line);
+      if (m) rows.push({from: meet(m[1]), to: meet(m[3]), dashed: m[2].startsWith('--'), text: mmText(m[4])});
+    }
+    if (!ids.length || !rows.length || ids.length > 8 || rows.length > 80) return null;
+    const span = r => Math.max(1, Math.abs(ids.indexOf(r.from) - ids.indexOf(r.to)));
+    const col = Math.min(240, Math.max(140, ...ids.map(id => mmWidth(names.get(id), MM_FONT) + 32),
+      ...rows.filter(r => !r.note).map(r => (mmWidth(r.text, MM_FONT - 1) + 24) / span(r))));
+    const cx = id => 12 + col * (ids.indexOf(id) + .5), top = 50, rowH = 34;
+    const W = 24 + col * ids.length, H = top + rows.length * rowH + 14;
+    const fit = (s, room) => { const n = Math.max(4, Math.floor(room / (MM_FONT * 0.62))); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+    let out = '';
+    ids.forEach(id => {
+      const x = cx(id), w = col - 24, name = fit(names.get(id), w - 12);
+      out += '<line x1="' + x + '" x2="' + x + '" y1="40" y2="' + (H - 6) + '" stroke="var(--hair-2)" stroke-dasharray="4 4"/>'
+           + '<rect x="' + (x - w / 2) + '" y="8" width="' + w + '" height="32" rx="9" fill="var(--surface-2)" stroke="var(--hair-2)"/>'
+           + '<text x="' + x + '" y="28" text-anchor="middle" font-size="' + (MM_FONT + 1) + '" font-weight="600" fill="var(--accent-2)">' + esc(name) + '</text>';
+    });
+    rows.forEach((r, k) => {
+      const y = top + k * rowH + 22;
+      if (r.note){
+        const xs = r.note.map(cx), x0 = Math.min(...xs) - col * .4, x1 = Math.max(...xs) + col * .4;
+        out += '<rect x="' + x0 + '" y="' + (y - 17) + '" width="' + (x1 - x0) + '" height="24" rx="6" fill="var(--surface-3)" stroke="var(--hair-2)"/>'
+             + '<text x="' + ((x0 + x1) / 2) + '" y="' + (y - 1) + '" text-anchor="middle" font-size="' + (MM_FONT - 1) + '" fill="var(--text-2)">' + esc(fit(r.text, x1 - x0 - 12)) + '</text>';
+        return;
+      }
+      const a = cx(r.from), b = cx(r.to), dash = r.dashed ? ' stroke-dasharray="5 4"' : '';
+      if (a === b){
+        out += '<path d="M' + a + ' ' + (y - 8) + ' h30 v12 h-28" fill="none" stroke="var(--hair-3)" stroke-width="1.2"' + dash + ' marker-end="url(#mmArrow)"/>'
+             + '<text x="' + (a + 36) + '" y="' + (y + 2) + '" font-size="' + (MM_FONT - 1) + '" fill="var(--text-2)">' + esc(fit(r.text, col - 44)) + '</text>';
+        return;
+      }
+      out += '<line x1="' + a + '" x2="' + (b + (b > a ? -2 : 2)) + '" y1="' + y + '" y2="' + y + '" stroke="var(--hair-3)" stroke-width="1.2"' + dash + ' marker-end="url(#mmArrow)"/>'
+           + '<text x="' + ((a + b) / 2) + '" y="' + (y - 6) + '" text-anchor="middle" font-size="' + (MM_FONT - 1) + '" fill="var(--text-2)">' + esc(fit(r.text, Math.abs(b - a) - 12)) + '</text>';
+    });
+    return mmWrap(out, W, H);
+  }
+
+  // `pie title Pets` then `"Dogs" : 386` lines: the same donut a ```chart pie draws.
+  function mmPie(code){
+    const lines = code.split('\n'), labels = [], values = [];
+    let title = (/\btitle\s+(.+)$/i.exec(lines[0]) || [])[1] || '';
+    for (const raw of lines.slice(1)){
+      const line = raw.trim(), t = /^title\s+(.+)$/i.exec(line);
+      if (t){ title = t[1]; continue; }
+      const m = /^"([^"]*)"\s*:\s*(-?[\d.]+)\s*$/.exec(line);
+      if (m){ labels.push(m[1]); values.push(Number(m[2])); }
+    }
+    return chartCard(mmText(title), labels.length ? pieChart(labels, values) : null);
+  }
+
+  /* ---- Charts the model draws -----------------------------------------------------
+     A ```chart block is JSON the chat model writes when an answer has numbers that rank,
+     trend or split a whole: {"type":"bar"|"line"|"pie","title":"...","labels":[...],
+     "values":[...]}, or for a line "series":[{"name":"...","values":[...]}]. Drawn as DOM
+     nodes like the tool charts, so a label is never read as markup; a block that does not
+     parse or does not add up stays a readable code block. */
+  // The dark categorical slots in fixed order, checked against --surface (#0c1017) for
+  // colour-blind separation and 3:1 contrast. One series keeps the page's accent.
+  const SERIES_COLORS = ['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'];
+  const CHART_LIMITS = {bar: 30, line: 120, pie: 24};
+  function chartNum(v){
+    if (typeof v === 'number') return v;
+    if (typeof v === 'string' && /\d/.test(v)) return Number(v.replace(/[,\s$€£%]/g, ''));
+    return NaN;   // null, a blank or a word is missing data, never zero
+  }
+  function chartFmt(v){return Math.abs(v)>=100?Math.round(v).toLocaleString():Math.abs(v)>=1||v===0?String(+v.toFixed(2)):String(+v.toPrecision(3));}
+  function chartSpec(code){
+    let s; try{ s = JSON.parse(code); }catch(e){ return null; }
+    if (!s || typeof s !== 'object') return null;
+    const type = String(s.type || s.kind || '').toLowerCase(), labels = Array.isArray(s.labels) ? s.labels.map(String) : [];
+    const raw = Array.isArray(s.series) ? s.series : Array.isArray(s.values) ? [{name: '', values: s.values}] : [];
+    const series = raw.filter(x => x && Array.isArray(x.values)).map(x => ({name: String(x.name || ''), values: x.values.map(chartNum)}));
+    const n = labels.length;
+    if (!CHART_LIMITS[type] || !n || n > CHART_LIMITS[type] || !series.length || series.length > SERIES_COLORS.length) return null;
+    if (series.some(x => x.values.length !== n || !x.values.every(Number.isFinite))) return null;
+    return {type, title: String(s.title || ''), labels, series};
+  }
+  function chartBlock(code){
+    const s = chartSpec(code);
+    if (!s) return null;
+    const one = s.series.length === 1 ? s.series[0].values : null;
+    const svg = s.type === 'line' ? lineChart(s.labels, s.series)
+              : !one ? null
+              : s.type === 'bar' ? barChart({title: '', labels: s.labels, values: one})
+              : pieChart(s.labels, one);
+    return chartCard(s.title, svg);
+  }
+  function chartCard(title, svg){
+    if (!svg) return null;
+    if (title) svg.setAttribute('aria-label', title + ' - ' + svg.getAttribute('aria-label'));
+    return '<div class="dgm chart">' + (title ? '<div class="ctitle">' + esc(title) + '</div>' : '') + svg.outerHTML + '</div>';
+  }
+  function chartSvg(W, H, kind, label){
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('class', 'fchart ' + kind);
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', label);
+    const add = (tag, attrs, text, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; (parent || svg).appendChild(e); return e; };
+    return {svg, add};
+  }
+  // A legend row (two or more series), wrapping onto a second line when the names run long.
+  function chartLegend(add, names, x0, y0, right){
+    let x = x0, y = y0;
+    names.forEach((name, k) => {
+      const w = 22 + mmWidth(name, 11);
+      if (x + w > right && x > x0){ x = x0; y += 18; }
+      add('rect', {x, y: y - 8, width: 12, height: 4, rx: 2, style: 'fill:' + SERIES_COLORS[k]});
+      add('text', {x: x + 17, y: y - 2, 'font-size': 11, style: 'fill:var(--text-2);font-family:var(--sans)'}, name);
+      x += w + 14;
+    });
+    return y;
+  }
+  function lineChart(labels, series){
+    const n = labels.length, multi = series.length > 1;
+    if (n < 2) return null;
+    const names = series.map((s, k) => s.name || 'Series ' + (k + 1));
+    const all = [].concat(...series.map(s => s.values));
+    let lo = Math.min(...all), hi = Math.max(...all);
+    if (hi === lo){ const d = Math.max(Math.abs(hi) * .05, 1); hi += d; lo -= d; }
+    const pad = (hi - lo) * .08, top = hi + pad, bottom = lo - pad, W = 600, L = 52, R = 14, B = 24;
+    const {svg, add} = chartSvg(W, 1, 'lchart', 'Line chart: ' + names.join(', ') + ' across ' + n + ' points');
+    const T = multi ? chartLegend(add, names, L, 14, W - R) + 14 : 12, H = T + 170 + B;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    const x = i => L + (W - L - R) * i / (n - 1), y = v => T + (H - T - B) * (1 - (v - bottom) / (top - bottom));
+    [lo, (lo + hi) / 2, hi].forEach(v => {
+      add('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), style: 'stroke:var(--hair);stroke-width:1'});
+      add('text', {x: L - 6, y: y(v) + 3, 'text-anchor': 'end', 'font-size': 10, style: 'fill:var(--muted);font-family:var(--sans)'}, chartFmt(v));
+    });
+    const step = Math.max(1, Math.ceil(n / 7));
+    for (let i = 0; i < n; i += step){
+      if (i && n - 1 - i < step * .6) continue;   // too close to the last label, which always shows
+      add('text', {x: x(i), y: H - 7, 'text-anchor': i ? 'middle' : 'start', 'font-size': 10, style: 'fill:var(--muted);font-family:var(--sans)'}, labels[i].slice(0, 14));
+    }
+    add('text', {x: x(n - 1), y: H - 7, 'text-anchor': 'end', 'font-size': 10, style: 'fill:var(--muted);font-family:var(--sans)'}, labels[n - 1].slice(0, 14));
+    series.forEach((s, k) => {
+      const color = multi ? SERIES_COLORS[k] : 'var(--accent)';
+      add('polyline', {points: s.values.map((v, i) => x(i) + ',' + y(v)).join(' '), style: 'fill:none;stroke:' + color + ';stroke-width:2;stroke-linejoin:round;stroke-linecap:round'});
+      if (n <= 40) s.values.forEach((v, i) => {
+        const dot = add('circle', {cx: x(i), cy: y(v), r: 3.2, style: 'fill:' + color + ';stroke:var(--surface);stroke-width:1.5'});
+        add('title', {}, (multi ? names[k] + ' · ' : '') + labels[i] + ': ' + chartFmt(v), dot);
+      });
+    });
+    return svg;
+  }
+  // A donut, largest slice first; past eight slices the smallest fold into "Other".
+  function pieChart(labels, values){
+    if (values.some(v => !Number.isFinite(v) || v < 0)) return null;
+    let items = labels.map((l, i) => ({l, v: values[i]})).filter(it => it.v > 0).sort((a, b) => b.v - a.v);
+    const total = items.reduce((t, it) => t + it.v, 0);
+    if (!items.length || !total) return null;
+    if (items.length > 8) items = items.slice(0, 7).concat({l: 'Other', v: items.slice(7).reduce((t, it) => t + it.v, 0)});
+    const R0 = 88, R1 = 52, C = 100, W = 600, H = Math.max(2 * C, items.length * 24 + 24);
+    const {svg, add} = chartSvg(W, H, 'pchart', 'Pie chart: ' + items.length + ' slices');
+    const pct = v => { const p = v / total * 100; return p < 1 ? '<1%' : Math.round(p) + '%'; };
+    const pt = (a, r) => (C + r * Math.sin(a)).toFixed(2) + ' ' + (C - r * Math.cos(a)).toFixed(2);
+    let a = 0;
+    items.forEach((it, k) => {
+      const b = a + it.v / total * 2 * Math.PI, big = b - a > Math.PI ? 1 : 0, color = SERIES_COLORS[k];
+      const slice = items.length === 1
+        ? add('circle', {cx: C, cy: C, r: (R0 + R1) / 2, style: 'fill:none;stroke:' + color + ';stroke-width:' + (R0 - R1)})
+        : add('path', {d: 'M' + pt(a, R0) + ' A' + R0 + ' ' + R0 + ' 0 ' + big + ' 1 ' + pt(b, R0) + ' L' + pt(b, R1) + ' A' + R1 + ' ' + R1 + ' 0 ' + big + ' 0 ' + pt(a, R1) + ' Z',
+                       style: 'fill:' + color + ';stroke:var(--surface);stroke-width:2'});
+      add('title', {}, it.l + ': ' + chartFmt(it.v) + ' (' + pct(it.v) + ')', slice);
+      const ly = (H - items.length * 24) / 2 + k * 24 + 16, name = it.l.length > 30 ? it.l.slice(0, 29) + '…' : it.l;
+      add('rect', {x: 2 * C + 40, y: ly - 9, width: 10, height: 10, rx: 2, style: 'fill:' + color});
+      add('text', {x: 2 * C + 58, y: ly, 'font-size': 12, style: 'fill:var(--text-2);font-family:var(--sans)'}, name);
+      add('text', {x: W - 8, y: ly, 'text-anchor': 'end', 'font-size': 12, style: 'fill:var(--muted);font-family:var(--sans)'}, chartFmt(it.v) + ' · ' + pct(it.v));
+      a = b;
+    });
+    return svg;
   }
 
   function mdToHtml(src){
@@ -680,7 +865,7 @@
       }
       if(/^@@M\d+@@$/.test(t)){close();html+='<div class="mathblock">'+mathToHtml(esc(maths[+t.slice(3,-2)]))+'</div>';continue;}
       if(/^@@F\d+@@$/.test(t)){close();const f=fences[+t.slice(3,-2)];
-        const drawn=f.lang==='mermaid'?mermaidSvg(f.code):null;
+        const drawn=f.lang==='mermaid'?mermaidSvg(f.code):f.lang==='chart'?chartBlock(f.code):null;
         // An unsupported diagram stays a readable code block rather than vanishing.
         html+=drawn||('<pre><code'+(f.lang?' data-lang="'+esc(f.lang)+'"':'')+'>'+esc(f.code)+'</code></pre>');continue;}
       if((m=raw.match(/^(#{1,3})\s+(.*)$/))){close();const lv=Math.min(m[1].length+2,4);html+='<h'+lv+'>'+inline(m[2])+'</h'+lv+'>';continue;}
