@@ -139,6 +139,8 @@ _SCRIPTS: tuple[tuple[str, str], ...] = (
     ("[؀-ۿ]", "ar"),
     ("[Ͱ-Ͽ]", "el"),
     ("[іїєґ]", "uk"),
+    # Bulgarian writes ъ inside words and has no ы, э or ё; every Cyrillic text was sent as Russian.
+    ("(?si)^(?!.*[ыэё]).*[а-я]ъ[а-я]", "bg"),
     ("[Ѐ-ӿ]", "ru"),
 )
 _UNSUPPORTED_SCRIPTS: tuple[tuple[str, str], ...] = (
