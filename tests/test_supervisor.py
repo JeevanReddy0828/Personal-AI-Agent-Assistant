@@ -56,6 +56,11 @@ class GroupsTests(unittest.TestCase):
         ]
         self.assertEqual(stale, [])
 
+    def test_a_read_inside_multi_is_a_read(self) -> None:
+        self.assertTrue(supervisor.is_read("multi research rust ;; help"))
+        self.assertTrue(supervisor.is_read("multi help ;; research rust"))
+        self.assertFalse(supervisor.is_read("multi help ;; memory"))
+
     def test_the_longest_form_decides(self) -> None:
         self.assertEqual(group_of("briefing")[0], "reads")
         self.assertEqual(group_of("briefing set news")[0], "guarded")

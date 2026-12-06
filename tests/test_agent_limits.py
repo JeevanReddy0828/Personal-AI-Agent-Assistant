@@ -232,6 +232,15 @@ class AppLimitTests(unittest.TestCase):
         self.assertFalse(sixth.ok)
         self.assertIn("remove one first", sixth.message)
 
+    def test_an_agent_run_wrapped_in_a_command_schedule_is_refused(self) -> None:
+        for spec in ("agent run check the news", "agent team plan a trip", "autopilot tidy my files"):
+            with self.subTest(spec):
+                refused = asyncio.run(self.orchestrator.handle(f"schedule every minute :: {spec}"))
+                self.assertFalse(refused.ok)
+                self.assertIn("schedule agent", refused.message)
+        self.assertEqual(self.orchestrator.context.scheduler.list_jobs(), [])
+        self.assertTrue(asyncio.run(self.orchestrator.handle("schedule every 30 minutes :: briefing")).ok)
+
     def test_a_scheduled_agent_runs_unattended_and_an_old_too_often_one_does_not_run(self) -> None:
         scheduler = self.orchestrator.context.scheduler
         now = datetime.now().astimezone()

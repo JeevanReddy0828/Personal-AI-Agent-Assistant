@@ -570,6 +570,18 @@ class AgentMode:
                 "e.g. 'schedule daily at 08:00 :: briefing' or 'schedule agent every 2 hours :: triage my unread email'"
             )
         when, spec = (part.strip() for part in expression.split("::", 1))
+        # "schedule every minute :: agent run <goal>" ran an agent each minute with none of the
+        # agent schedule's limits: no hourly floor, no cap, no unattended rule.
+        if kind == "command" and supervision.group_of(spec)[1] in {
+            "agent run",
+            "agent team",
+            "autopilot",
+            "schedule agent",
+        }:
+            return ToolResult.failure(
+                "An agent on a schedule is set with 'schedule agent <when> :: <goal>', which keeps it to "
+                "once an hour and a few schedules in all."
+            )
         try:
             if kind == "agent":
                 refused = _agent_schedule_refused(parse_schedule(when), self.context.scheduler.list_jobs())
