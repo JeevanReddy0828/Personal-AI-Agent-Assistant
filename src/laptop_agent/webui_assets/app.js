@@ -44,6 +44,30 @@
   const VOICE_COLOR=cssVar('--voice');                                  // violet shift in voice mode
   // planner.model can also be 'openrouter' / 'unavailable' (cross-provider fallback, nothing reachable)
   const TIER_NAME={fast:'fast model',smart:'smart model',ultra:'reasoning model',openrouter:'backup model',unavailable:'no model reachable'};
+// One line of the Route block for a step the server reports. Steps carry labels and timings only.
+function routeLine(st){
+  const secs=ms=>typeof ms==='number'?(ms<1000?ms+' ms':(ms/1000).toFixed(1)+' s'):'';
+  const tier=l=>['fast model','smart model','reasoning model'][Math.max(0,Math.min(2,l|0))];
+  const why={cue:'you asked for it',explicit_cue:'you asked for it',laya:'the tier picker judged it',heuristic:'judged by its length and wording'};
+  const verb=String(st.verb||'the tool');
+  switch(st.kind){
+    case 'route':
+      if(st.source==='direct')return 'Recognised an exact command';
+      return (st.source==='llm'?'The model router read the request':'Matched instantly by the everyday router')+(st.ms!=null?' · '+secs(st.ms):'');
+    case 'tool':
+      return st.status==='running'?'Running '+verb+'…':(st.status==='failed'?verb+' failed':'Ran '+verb)+(st.ms?' · '+secs(st.ms):'');
+    case 'web':
+      return st.status==='running'?'Time-sensitive: searching the web…':st.status==='done'?'Answered from live web results':'No useful web results; answering from the model';
+    case 'tier':
+      return 'Chose the '+tier(st.level)+' — '+(why[st.source]||String(st.source||''));
+    case 'model':
+      if(st.used==='unavailable')return 'No model could be reached';
+      return st.degraded?(TIER_NAME[st.requested]||st.requested)+' was busy, so the '+(TIER_NAME[st.used]||st.used)+' answered':'The '+(TIER_NAME[st.used]||st.used)+' answered';
+    case 'first_token':
+      return 'First words after '+secs(st.ms);
+  }
+  return '';
+}
   const tierName=t=>TIER_NAME[t]||t||'';
   function coreColor(){
     if(coreState==='listening')return VOICE_COLOR;
@@ -80,11 +104,11 @@
   }
   /* ---- 3D particle sphere: a cloud of light points that rotates, breathes,
         energises while J.A.R.V.I.S works, and scatters under the cursor ---- */
-  // Three times the points, every third of which is the docked sphere; the rest fade in
-  // with `focus`. Needed alongside the size magnification, not instead of it: magnifying
-  // alone keeps the dots apart, and the docked orb's glow comes from them OVERLAPPING
-  // under `lighter` compositing, which a sparser sphere cannot reproduce at any size.
-  const NP=2280, INFILL=3, pts=[];
+  // One even spiral of points, the same set docked and in focus. Focus once tripled the points
+  // and every one twinkled on its own clock, which at full-window size read as static; it now
+  // magnifies these, calms each point's flicker and jitter as it grows, and lets the glow come
+  // from the core and the bloom instead of a crowd of overlapping dots.
+  const NP=760, pts=[];
   (function(){const gold=Math.PI*(3-Math.sqrt(5));for(let i=0;i<NP;i++){const y=1-(i/(NP-1))*2,rr=Math.sqrt(1-y*y),th=gold*i;
     pts.push({x:Math.cos(th)*rr,y:y,z:Math.sin(th)*rr,ph:Math.random()*6.283,dx:0,dy:0});}})();
   const MAG=[208,74,255], CYAN=[95,208,230];      // two-tone gradient like the reference orb
@@ -237,10 +261,10 @@
     amb.addColorStop(0,'rgba('+acc[0]+','+acc[1]+','+acc[2]+','+(0.05+e*0.09).toFixed(3)+')');amb.addColorStop(.55,'rgba(120,80,220,0.025)');amb.addColorStop(1,'transparent');
     cctx.fillStyle=amb;cctx.fillRect(0,0,w,h);
     cctx.globalCompositeOperation='lighter';
+    const calm=1-0.75*focus;                       // 1 docked, 0.25 at full focus
+    const grow=1+(magnify-1)*0.7;
     for(let i=0;i<NP;i++){const p=pts[i];
-      const infill=(i%INFILL)!==0;
-      if(infill&&focus<0.02)continue;              // docked: the original 760 points, same cost
-      const jit=e*0.05*Math.sin(t*3+p.ph), s=1+jit;
+      const jit=e*0.05*calm*Math.sin(t*3+p.ph), s=1+jit;
       const bx=p.x*s,by=p.y*s,bz=p.z*s;
       const x1=bx*cosY+bz*sinY, z1=-bx*sinY+bz*cosY;
       const y2=by*cosX-z1*sinX, z2=by*sinX+z1*cosX;
@@ -251,11 +275,10 @@
       sx=cx+x1*breathe*persp+p.dx; sy=cy+y2*breathe*persp+p.dy;
       const mix=(x1+1)/2; let cr=MAG[0]+(CYAN[0]-MAG[0])*mix,cg=MAG[1]+(CYAN[1]-MAG[1])*mix,cb=MAG[2]+(CYAN[2]-MAG[2])*mix;
       if(tint){cr=(cr+tint[0])/2;cg=(cg+tint[1])/2;cb=(cb+tint[2])/2;}
-      const depth=(z2+1)/2, tw=0.62+0.38*Math.sin(t*2.2+p.ph);
-      let a=Math.min(1,(0.1+depth*0.8)*(0.55+e*0.55)*tw), sz=(0.5+depth*1.8)*persp*(1+e*0.35)*magnify;
-      if(infill)a*=focus;                          // the added points arrive with the growth
+      const depth=(z2+1)/2, tw=1-0.38*calm+0.38*calm*Math.sin(t*2.2+p.ph);
+      let a=Math.min(1,(0.1+depth*0.8)*(0.55+e*0.55)*tw), sz=(0.5+depth*1.8)*persp*(1+e*0.35)*grow;
       // scan band: particles the sweep crosses flare brighter and whiter
-      const near=expand*Math.max(0,1-Math.abs(by-scanLat)/0.16);
+      const near=expand*(0.4+0.6*calm)*Math.max(0,1-Math.abs(by-scanLat)/0.16);
       if(near>0){a=Math.min(1,a+near*0.55);sz*=1+near*1.3;cr=cr+(235-cr)*near;cg=cg+(248-cg)*near;cb=cb+(255-cb)*near;}
       cctx.fillStyle='rgba('+(cr|0)+','+(cg|0)+','+(cb|0)+','+a.toFixed(3)+')';
       cctx.beginPath();cctx.arc(sx,sy,sz,0,6.283);cctx.fill();
@@ -1105,6 +1128,20 @@
       box.scrollTop=box.scrollHeight;chat.scrollTop=chat.scrollHeight;};
     const foldThought=()=>{if(!thinkBox||thinkFolded)return;thinkFolded=true;thinkBox.open=false;thinkBox.classList.remove('live');
       thinkBox.querySelector('summary').textContent='Thought for '+Math.max(1,Math.round((performance.now()-thinkT0)/1000))+'s';};
+    // How the turn was worked out, step by step: which router matched, what ran, which model answered.
+    let routeBox=null;
+    const showRoute=(st)=>{
+      const line=routeLine(st);if(!line)return;
+      if(!routeBox){routeBox=document.createElement('details');routeBox.className='routeblk live';routeBox.open=true;
+        routeBox.innerHTML='<summary>Working it out…</summary><ol class="rsteps"></ol>';(thinkBox||md).before(routeBox);}
+      const list=routeBox.querySelector('.rsteps');
+      let row=st.kind==='tool'||st.kind==='web'?list.querySelector('li.running[data-k="'+st.kind+(st.verb||'')+'"]'):null;
+      if(!row){row=document.createElement('li');row.dataset.k=st.kind+(st.verb||'');list.appendChild(row);}
+      row.className=st.status||'done';row.textContent=line;chat.scrollTop=chat.scrollHeight;};
+    const foldRoute=()=>{if(!routeBox||!routeBox.classList.contains('live'))return;routeBox.classList.remove('live');routeBox.open=false;
+      routeBox.querySelectorAll('li.running').forEach(li=>li.className='done');
+      const n=routeBox.querySelectorAll('li').length;
+      routeBox.querySelector('summary').textContent='Route · '+n+' step'+(n===1?'':'s')+' · '+((performance.now()-t0)/1000).toFixed(1)+'s';};
     currentAbort=new AbortController();currentRequest=uuid();
     let myEpoch=ttsEpoch;                                // this turn's speech; a stop invalidates it
     try{
@@ -1126,7 +1163,8 @@
           else if(ev.type==='tts'){if(speakStream&&myEpoch===ttsEpoch)enqueueTTS(ev.text);}
           else if(ev.type==='approval'){showApproval(ev.request);}
           else if(ev.type==='status'){if(!streamed&&typeof ev.text==='string')showStatus(ev.text);}
-          else if(ev.type==='done'){stopStatus();foldThought();if(speakStream)vmark('done');done=ev;}
+          else if(ev.type==='route'){if(ev.step&&typeof ev.step==='object')showRoute(ev.step);}
+          else if(ev.type==='done'){stopStatus();foldThought();foldRoute();if(speakStream)vmark('done');done=ev;}
         }
       }
       const d=done||{ok:false,message:(streamed?streamed+'\n\n':'')+'Connection ended before the reply completed.',data:{}};
@@ -1671,7 +1709,9 @@
   /* multi-page router */
   const VIEWS=['chat','overview','jobs','pipeline','code'];
   function setView(v){
+    const sub=String(v||'').split('/')[1]||'';v=String(v||'').split('/')[0];
     if(VIEWS.indexOf(v)<0)v='chat';
+    if(v==='code'){let t=sub;if(!t)try{t=localStorage.getItem('jarvisCodeTab')||'';}catch(e){}codeTab(t||'course');}
     if(v!=='chat'&&orbFocus)setOrbFocus(false,false,true);   // the orb only exists on the chat view
     document.body.dataset.view=v;
     syncDock();                                            // the other views hide the stage
@@ -2838,7 +2878,8 @@
     {k:'memory',t:'Memory',d:'What I remember about you',x:'what do you remember about me|'},
     {k:'agent',t:'Agent mode',d:'Plan and act over several steps',run:()=>setAgentMode(!agentMode),dev:1},
     {k:'team',t:'Team mode',d:'A planner and helper agents share the goal',run:()=>setAgentMode(!(agentMode&&teamMode),true),dev:1},
-    {k:'code',t:'Code playground',d:'Write and run JavaScript, then ask why',run:()=>{location.hash='#/code';}},
+    {k:'code',t:'Code playground',d:'Write and run JavaScript, then ask why',run:()=>{location.hash='#/code/playground';}},
+    {k:'learn',t:'Code course',d:'Learn Python, SQL, Rust or JavaScript by typing it',run:()=>{location.hash='#/code/course';}},
     {k:'new',t:'New chat',d:'Start a fresh conversation',run:()=>{newSession();}},
     {k:'incognito',t:'Incognito chat',d:'A chat that is never saved',run:()=>document.getElementById('newGhost').click()},
     {k:'voice',t:'Voice mode',d:'Talk hands-free',run:()=>document.getElementById('voiceBtn').click()},
@@ -3009,12 +3050,200 @@
   function openInIde(code){
     ideStop(true);ideCode.value=String(code||'').replace(/\n$/,'');ideEdited();
     ideOut.textContent='';ideLinesOut=0;ideError='';ideExp.innerHTML='';
-    location.hash='#/code';setTimeout(()=>ideCode.focus(),0);
+    location.hash='#/code/playground';setTimeout(()=>ideCode.focus(),0);
   }
   ideRunBtn.onclick=ideRunCode;
   ideStopBtn.onclick=()=>ideStop(false);
   ideExplainBtn.onclick=ideExplain;
   document.getElementById('ideClear').onclick=()=>{ideOut.textContent='';ideLinesOut=0;ideError='';};
+
+  /* ---- the typed course (#/code/course): Python, SQL, Rust and JavaScript, basics to advanced.
+     The learner types each lesson's program; every key is checked against it. A wrong key is
+     never written: the page says what looks wrong and lets them try again, and on the third miss
+     at the same spot it shows the right character and what it does (course.py's hints), with
+     Ask J.A.R.V.I.S for more. Indentation after Enter is filled in. Progress stays in this browser. */
+  const C_KEY='jarvisCourse', C_TRIES=3;
+  const cEl=id=>document.getElementById(id);
+  const cInput=cEl('cInput'), cType=cEl('cType'), cFeedback=cEl('cFeedback');
+  let course=null, cLang='python', cLesson=null, cPos=0, cMiss=0, cSlips=0, cKeys=0, cT0=0, cRevealed=false, cAskAbort=null;
+  let cSaved={lang:'python',at:{},done:{}};
+  try{const s=JSON.parse(localStorage.getItem(C_KEY)||'null');if(s&&typeof s==='object')cSaved=Object.assign(cSaved,s);}catch(e){}
+  function cSave(){try{localStorage.setItem(C_KEY,JSON.stringify(cSaved));}catch(e){}}
+  // Hoisted and called by setView, which can run on load before the consts above exist: it
+  // reads only the document, and the course loads once this script has finished.
+  function codeTab(t){
+    const el=id=>document.getElementById(id);
+    t=t==='playground'?'playground':'course';
+    el('course').hidden=t!=='course';el('playground').hidden=t!=='playground';
+    document.querySelectorAll('.codetab').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===t)));
+    el('codeSub').textContent=t==='course'?'Learn by typing every line. J.A.R.V.I.S checks each key as you go.':'JavaScript, run in a sealed sandbox in this browser, with no access to the app or your files.';
+    try{localStorage.setItem('jarvisCodeTab',t);}catch(e){}
+    if(t==='course')queueMicrotask(()=>loadCourse());
+  }
+  document.querySelectorAll('.codetab').forEach(b=>{b.onclick=()=>{location.hash='#/code/'+b.dataset.tab;};});
+  async function loadCourse(){
+    if(course){return;}
+    try{
+      const r=await fetch('/api/course');const d=await r.json();
+      if(!r.ok||!d.ok)throw new Error(d.message||'The course did not load.');
+      course=d;
+    }catch(err){cEl('cTitle').textContent='The course could not load';cEl('cExplain').textContent=String((err&&err.message)||err);return;}
+    cLang=course.languages.some(l=>l.id===cSaved.lang)?cSaved.lang:'python';
+    cRenderLangs();cOpen(cSaved.at[cLang]);
+  }
+  function cLanguage(){return course.languages.find(l=>l.id===cLang);}
+  function cRenderLangs(){
+    const box=cEl('cLangs');box.textContent='';
+    course.languages.forEach(l=>{const b=document.createElement('button');b.type='button';b.className='clang';b.setAttribute('role','radio');
+      b.setAttribute('aria-checked',String(l.id===cLang));b.textContent=l.name;
+      b.onclick=()=>{cLang=l.id;cSaved.lang=l.id;cSave();cRenderLangs();cOpen(cSaved.at[l.id]);};box.appendChild(b);});
+  }
+  function cRenderList(){
+    const lang=cLanguage(), nav=cEl('cLessons');nav.textContent='';
+    const done=lang.lessons.filter(l=>cSaved.done[l.id]).length;
+    cEl('cProg').textContent=done+' of '+lang.lessons.length+' lessons done';
+    course.levels.forEach(level=>{
+      const items=lang.lessons.filter(l=>l.level===level);if(!items.length)return;
+      const h=document.createElement('div');h.className='clvl';h.textContent=level[0].toUpperCase()+level.slice(1);nav.appendChild(h);
+      items.forEach(l=>{const b=document.createElement('button');b.type='button';b.className='citem'+(cLesson&&l.id===cLesson.id?' on':'')+(cSaved.done[l.id]?' done':'');
+        b.textContent=l.title;if(cLesson&&l.id===cLesson.id)b.setAttribute('aria-current','true');
+        b.onclick=()=>cOpen(l.id,true);nav.appendChild(b);});
+    });
+  }
+  function cOpen(id,focus){
+    const lang=cLanguage();
+    cLesson=lang.lessons.find(l=>l.id===id)||lang.lessons.find(l=>!cSaved.done[l.id])||lang.lessons[0];
+    cSaved.at[cLang]=cLesson.id;cSave();
+    cPos=0;cMiss=0;cSlips=0;cKeys=0;cT0=0;cRevealed=false;
+    cEl('cLevel').textContent=lang.name+' · '+cLesson.level;cEl('cTitle').textContent=cLesson.title;
+    setMd(cEl('cExplain'),cLesson.explain+(cLang==='sql'?'\n\nThe tables you are querying: `people` (id, name, city, age) and `orders` (id, person_id, item, amount).':''));
+    cEl('cDone').hidden=true;cEl('cNext').hidden=true;cEl('cAsk').hidden=true;cEl('cExp').textContent='';
+    cSay('Type the code below, starting at the highlighted character. Indentation after Enter is filled in for you.','');
+    cRenderList();cRender();cStats();
+    if(focus)cInput.focus();
+  }
+  function cShow(ch){return ch==='\n'?'Enter':ch===' '?'a space':'"'+ch+'"';}
+  function cSay(text,kind){cFeedback.textContent=text;cFeedback.className='cfeedback'+(kind?' '+kind:'');}
+  function cRender(){
+    const code=cLesson.code;cType.textContent='';
+    const ok=document.createElement('span');ok.className='ok';ok.textContent=code.slice(0,cPos);cType.appendChild(ok);
+    if(cPos<code.length){
+      const ch=code[cPos], cur=document.createElement('span');
+      cur.className='cur'+(cMiss?' miss':'')+(cRevealed?' reveal':'');
+      cur.textContent=ch==='\n'?'↵\n':ch;cType.appendChild(cur);
+      const rest=document.createElement('span');rest.className='ghost';rest.textContent=code.slice(cPos+1);cType.appendChild(rest);
+      const shown=cur.offsetTop-cType.clientHeight/2;if(shown>0||cType.scrollTop)cType.scrollTop=Math.max(0,shown);
+    }
+  }
+  function cStats(){
+    const acc=cKeys?Math.round(100*(cKeys-cSlips)/cKeys):100, lines=cLesson.code.slice(0,cPos).split('\n').length;
+    cEl('cStats').textContent='Line '+lines+' of '+cLesson.code.split('\n').length+' · '+acc+'% accurate · '+cSlips+' slip'+(cSlips===1?'':'s');
+  }
+  // The word the cursor is in, so a hint can name it ("You are in the middle of print").
+  function cWord(){
+    const code=cLesson.code, w=/[A-Za-z0-9_]/;let a=cPos,b=cPos;
+    if(!w.test(code[cPos]||''))return '';
+    while(a>0&&w.test(code[a-1]))a--;while(b<code.length&&w.test(code[b]))b++;
+    return code.slice(a,b);
+  }
+  function cKeyword(word){
+    const k=(course.keywords[cLang]||{});
+    return k[word]||k[word.toUpperCase()]||'';
+  }
+  // What looks wrong about the key just pressed, without giving the answer away.
+  function cDiagnose(got,want){
+    const code=cLesson.code, word=cWord(), quotes='"\'`', brackets='()[]{}<>';
+    if(want==='\n')return got===' '?'No space here: this line is finished.':'This line is already complete.';
+    if(got==='\n')return 'Not the end of the line yet: there is more to type on it.';
+    if(got.toLowerCase()===want.toLowerCase())return 'Right letter, wrong case: '+(cLang==='sql'?'SQL keywords here are written in capitals.':'capitals matter here.');
+    if(got===code[cPos+1])return 'That is the character after the next one: one was skipped.';
+    if(want===' ')return 'Something comes before that: look at the gap.';
+    if(got===' ')return 'No space here.';
+    if(quotes.includes(got)&&quotes.includes(want))return 'A quote goes here, but a different kind.';
+    if(brackets.includes(got)&&brackets.includes(want))return 'A bracket goes here, but not that one.';
+    if(/\d/.test(got)&&/\d/.test(want))return 'Check the number.';
+    if(word)return cShow(got)+' is not next in '+(cKeyword(word)?'the keyword':'the name')+' "'+word+'".';
+    return cShow(got)+' is not the next character.';
+  }
+  function cHint(want){
+    const word=cWord(), sym=(course.language_symbols[cLang]||{})[want]||course.symbols[want]||'';
+    if(word&&/[A-Za-z0-9_]/.test(want)){const kw=cKeyword(word);return kw?kw:'It is part of the name "'+word+'".';}
+    return sym;
+  }
+  function cFeed(ch){
+    if(!cLesson||cPos>=cLesson.code.length)return;
+    if(!cT0)cT0=performance.now();
+    const code=cLesson.code, want=code[cPos];cKeys++;
+    if(ch===want){
+      cPos++;if(want==='\n')while(code[cPos]===' ')cPos++;
+      if(cRevealed)cSay('That is it. Keep going.','good');else if(cMiss)cSay('Fixed it. Keep going.','good');else if(cFeedback.classList.contains('bad'))cSay('','');
+      cMiss=0;cRevealed=false;cEl('cAsk').hidden=true;
+      if(cPos>=code.length){cFinish();return;}
+      cRender();cStats();return;
+    }
+    cMiss++;cSlips++;
+    cType.classList.remove('shake');void cType.offsetWidth;cType.classList.add('shake');
+    if(cMiss>=C_TRIES){
+      cRevealed=true;const hint=cHint(want);
+      cSay('The next character is '+cShow(want)+'.'+(hint?' '+hint:'')+' Type it to go on.','reveal');
+      cEl('cAsk').hidden=false;
+    }else{
+      const left=C_TRIES-cMiss;
+      cSay(cDiagnose(ch,want)+' Try again: '+left+' more '+(left===1?'try':'tries')+' before I show you.','bad');
+    }
+    cRender();cStats();
+  }
+  function cFinish(){
+    const secs=Math.max(1,Math.round((performance.now()-cT0)/1000)), acc=cKeys?Math.round(100*(cKeys-cSlips)/cKeys):100;
+    cSaved.done[cLesson.id]={acc:acc,secs:secs,at:Date.now()};cSave();
+    cRender();cStats();
+    cSay('Lesson complete: '+acc+'% accurate in '+secs+'s. '+(cLang==='sql'?'This is what the query returns:':'This is what it prints:'),'good');
+    cEl('cOutTitle').textContent=cLang==='sql'?'Result':'Output';cEl('cOut').textContent=cLesson.output;cEl('cDone').hidden=false;
+    const lessons=cLanguage().lessons, i=lessons.findIndex(l=>l.id===cLesson.id);
+    cEl('cNext').hidden=i>=lessons.length-1;cRenderList();
+  }
+  cInput.addEventListener('input',()=>{
+    const v=cInput.value;cInput.value='';
+    if(!v)return;
+    if(v.length>3){cSay('Type it yourself: pasting skips the part that teaches.','bad');return;}
+    for(const ch of v.replace(/\r/g,''))cFeed(ch);
+  });
+  cInput.addEventListener('keydown',e=>{
+    if(e.key==='Tab'){if(!e.shiftKey&&cLesson&&cLesson.code[cPos]===' '){e.preventDefault();while(cLesson.code[cPos]===' ')cFeed(' ');}return;}
+    if(e.key==='Backspace'){e.preventDefault();cSay('Nothing to delete: a wrong key is never written, so just type the right one.','');}
+  });
+  cType.addEventListener('mousedown',e=>{e.preventDefault();cInput.focus();});
+  cEl('cRestart').onclick=()=>cOpen(cLesson&&cLesson.id,true);
+  cEl('cNext').onclick=()=>{const ls=cLanguage().lessons, i=ls.findIndex(l=>l.id===cLesson.id);if(ls[i+1])cOpen(ls[i+1].id,true);};
+  cEl('cAsk').onclick=async()=>{
+    if(cAskAbort){cAskAbort.abort();return;}
+    const code=cLesson.code, want=code[cPos], line=code.slice(0,cPos).split('\n').length;
+    const out=cEl('cExp'), btn=cEl('cAsk'), request=uuid();cAskAbort=new AbortController();btn.textContent='Stop';
+    out.innerHTML='<span class="think" role="status" aria-label="Working"><i></i></span>';
+    let text='', done=null;
+    try{
+      const r=await fetch('/api/explain',{method:'POST',headers:{'Content-Type':'application/json','X-Jarvis-Request':request},signal:cAskAbort.signal,
+        body:JSON.stringify({code:code,language:cLang,stuck:'On line '+line+' they missed the next character three times; it is '+cShow(want)+'.'})});
+      if(!r.ok)throw new Error((await r.json()).message||'Request failed');
+      const reader=r.body.getReader(), dec=new TextDecoder();let buf='';
+      while(true){
+        const {done:fin,value}=await reader.read();if(fin)break;
+        buf+=dec.decode(value,{stream:true});let i;
+        while((i=buf.indexOf('\n\n'))>=0){
+          const ln=buf.slice(0,i);buf=buf.slice(i+2);if(!ln.startsWith('data:'))continue;
+          let ev;try{ev=JSON.parse(ln.slice(5).trim());}catch(err){continue;}
+          if(ev.type==='token'){text+=ev.text;out.innerHTML=mdToHtml(text);}
+          else if(ev.type==='reset'){text='';out.innerHTML='';}
+          else if(ev.type==='done')done=ev;
+        }
+      }
+      if(done&&!done.ok)out.textContent=done.message||'Could not explain that.';
+      else setMd(out,(done&&done.message)||text||'Connection ended before the explanation completed.');
+    }catch(err){
+      if(err&&err.name==='AbortError'){fetch('/api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:request})}).catch(()=>{});setMd(out,text||'_(stopped)_');}
+      else out.textContent='Could not explain: '+((err&&err.message)||err);
+    }finally{cAskAbort=null;btn.textContent='Ask J.A.R.V.I.S';cInput.focus();}
+  };
 
   renderSessions(); ta.focus();
   document.querySelectorAll('textarea,input,select,button').forEach(el=>{

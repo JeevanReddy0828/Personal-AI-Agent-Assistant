@@ -68,7 +68,7 @@ from laptop_agent.tools.watch import Watches
 from laptop_agent.tools.weather import WeatherTool
 from laptop_agent.tools.workspace import WorkspaceTool
 from laptop_agent.tools.youtube import YouTubeTool
-from laptop_agent.tracing import TraceStore, TurnTrace, begin_trace, current_trace, end_trace
+from laptop_agent.tracing import TraceStore, TurnTrace, begin_trace, current_trace, emit_step, end_trace
 
 
 class AgentOrchestrator(
@@ -332,6 +332,8 @@ class AgentOrchestrator(
             for dispatch in self._DISPATCH if allowed else ():
                 handled = await dispatch(self, command, lowered, history_turns)
                 if handled is not None:
+                    if _allow_planner:
+                        emit_step("route", source="direct", ok=handled.ok)
                     return handled
 
         if _allow_planner:
@@ -354,7 +356,9 @@ class AgentOrchestrator(
                 # LLM or the search returns nothing.
                 needs_fresh = planned.explanation != SMALL_TALK and self._needs_fresh_info(command)
                 if needs_fresh:
+                    emit_step("web", status="running")
                     grounded = self._grounded_news_answer(command, history_turns, on_token)
+                    emit_step("web", status="done" if grounded is not None else "empty")
                     if grounded is not None:
                         return grounded
                 response = planned.response or ""
@@ -446,6 +450,7 @@ class AgentOrchestrator(
                     )
                     model_used = "unavailable"
                 degraded = model_used != requested_label
+                emit_step("model", used=model_used, requested=requested_label, degraded=degraded)
                 trace = current_trace()
                 if trace is not None:
                     trace.kind = "chat"

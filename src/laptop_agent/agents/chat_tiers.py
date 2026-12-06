@@ -15,12 +15,13 @@ from datetime import datetime
 
 from laptop_agent.cancellation import check_cancelled
 from laptop_agent.context import accepts_context_query, accepts_keyword
+from laptop_agent.course import LANGUAGES
 from laptop_agent.model_status import DEGRADED
 from laptop_agent.planner import Planner
 from laptop_agent.planner.core import Thought
 from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.clock import asks_the_time
-from laptop_agent.tracing import TurnTrace, current_trace
+from laptop_agent.tracing import TurnTrace, current_trace, emit_step
 
 # How long a tier may take to start its answer before the next tier is asked instead. Healthy tiers
 # started within about 10s in the timing log; on 2026-11-11 two took 23-30s and nothing moved on.
@@ -159,11 +160,14 @@ class ChatTiers:
         if self.tier_decider is None:
             if trace is not None:
                 trace.tier_source = "heuristic"
-            return self._complexity(command), "heuristic"
+            level = self._complexity(command)
+            emit_step("tier", level=level, source="heuristic")
+            return level, "heuristic"
         decision = self.tier_decider.decide(command, history_turns)
         if trace is not None:
             trace.tier_source = decision.source
             trace.tier_ms = sum(ms for _, ms in decision.steps)
+        emit_step("tier", level=decision.level, source=decision.source)
         return decision.level, decision.source
 
     def _pick_chat_model(self, level: int):
@@ -411,12 +415,21 @@ class ChatTiers:
             unrecognised=True,
         )
 
-    def explain_code(self, code: str, error: str = "", on_token: Callable[[str], None] | None = None) -> ToolResult:
-        """Explain the code playground's JavaScript, or the error it raised, line by line.
+    def explain_code(
+        self,
+        code: str,
+        error: str = "",
+        on_token: Callable[[str], None] | None = None,
+        language: str = "javascript",
+        stuck: str = "",
+    ) -> ToolResult:
+        """Explain the code playground's JavaScript, or the error it raised, line by line; or, for
+        the typed course, the one character a learner keeps missing (`stuck`) in a lesson's code.
 
         Straight to the chat tiers, never through routing: code is full of words a router would
         read as a command ("open", "delete"), and an explanation must never run anything."""
-        code, error = code.strip(), error.strip()
+        code, error, stuck = code.strip(), error.strip(), stuck.strip()
+        name = LANGUAGES.get(language, "JavaScript")
         if not code:
             return ToolResult.failure("There is no code to explain yet. Write some first.")
         if len(code) > MAX_EXPLAIN_CHARS:
@@ -437,6 +450,13 @@ class ChatTiers:
             f"sandbox where console.log prints to an output pane. {ask} Refer to lines by number, keep "
             f"each explanation short and plain, and do not rewrite the whole program.\n\n```javascript\n{code}\n```"
         )
+        if stuck:
+            prompt = (
+                f"You are teaching someone {name} by having them type this program character by character. "
+                f"They are stuck: {stuck[:500]} In three or four short sentences, say what the correct "
+                "character does at that spot and why the line is written that way. Do not rewrite the "
+                f"program.\n\n```{language}\n{code}\n```"
+            )
         profile = self._facts()
         for planner, label in (
             (self.smart_planner, "smart"),

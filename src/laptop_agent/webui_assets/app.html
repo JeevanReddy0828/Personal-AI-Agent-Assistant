@@ -236,8 +236,39 @@
   </section>
 
   <section class="page" id="page-code">
-    <div class="pagehead"><h2>Code</h2><span class="sub">JavaScript, run in a sealed sandbox in this browser, with no access to the app or your files.</span></div>
-    <div class="ide">
+    <div class="pagehead"><h2>Code</h2>
+      <div class="codetabs" role="tablist" aria-label="Code">
+        <button type="button" role="tab" class="codetab" id="tabCourse" data-tab="course" aria-controls="course" aria-selected="true">Course</button>
+        <button type="button" role="tab" class="codetab" id="tabPlay" data-tab="playground" aria-controls="playground" aria-selected="false">Playground</button>
+      </div>
+      <span class="sub" id="codeSub">Learn by typing every line. J.A.R.V.I.S checks each key as you go.</span></div>
+    <div class="course" id="course" role="tabpanel" aria-labelledby="tabCourse">
+      <aside class="clist">
+        <div class="clangs" id="cLangs" role="radiogroup" aria-label="Language"></div>
+        <div class="cprog" id="cProg"></div>
+        <nav class="clessons" id="cLessons" aria-label="Lessons"></nav>
+      </aside>
+      <div class="cmain">
+        <div class="chead"><span class="clevel" id="cLevel"></span><h3 id="cTitle">Loading the course…</h3></div>
+        <div class="md cexplain" id="cExplain"></div>
+        <div class="ctypewrap">
+          <pre class="ctype" id="cType" aria-hidden="true"></pre>
+          <textarea class="cinput" id="cInput" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="Type the lesson's code here, one character at a time" aria-describedby="cFeedback"></textarea>
+        </div>
+        <div class="cfeedback" id="cFeedback" role="status" aria-live="polite"></div>
+        <div class="cbar">
+          <span class="cstats" id="cStats"></span>
+          <button type="button" class="idebtn" id="cAsk" hidden>Ask J.A.R.V.I.S</button>
+          <button type="button" class="idebtn" id="cRestart">Restart lesson</button>
+          <button type="button" class="idebtn primary" id="cNext" hidden>Next lesson</button>
+        </div>
+        <div class="cdone" id="cDone" hidden>
+          <div class="idepane"><div class="t" id="cOutTitle">Output</div><div class="ideout" id="cOut"></div></div>
+        </div>
+        <div class="md ideexp cexp" id="cExp" aria-live="polite"></div>
+      </div>
+    </div>
+    <div class="ide" id="playground" role="tabpanel" aria-labelledby="tabPlay" hidden>
       <div class="idebar">
         <span class="idelang">JavaScript</span>
         <button type="button" class="idebtn primary" id="ideRun" title="Run the code (Ctrl+Enter)">Run</button>

@@ -1133,6 +1133,6 @@ class Routing:
             self.control_room.finish(agent_id, str(exc) or "Stopped", ok=False)
             raise
         if trace is not None:
-            trace.tool_done()
+            trace.tool_done(result.ok)
         self.control_room.finish(agent_id, result.message, ok=result.ok)
         return result

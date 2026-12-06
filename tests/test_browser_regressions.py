@@ -1888,6 +1888,42 @@ class BrowserRegressions(unittest.TestCase):
             "the orb did not return to its docked size: " + repr((outcome["docked"], outcome["back"])),
         )
 
+    def test_the_focused_orb_is_no_busier_than_the_docked_one(self):
+        """Orb mode once drew three times the docked points, each twinkling on its own
+        clock, and at full-window size it read as static (Jeevan, 2026-12-06). The focused
+        sphere draws the docked set and flickers less, frame to frame, not more."""
+        page = self._motion_page()
+        outcome = page.evaluate(
+            """async () => {
+                const wait = ms => new Promise(r => setTimeout(r, ms));
+                const cv = document.getElementById('core'), ctx = cv.getContext('2d');
+                const arc = ctx.arc.bind(ctx), clear = ctx.clearRect.bind(ctx);
+                let n = 0, alphas = [], frames = [];
+                ctx.arc = (...a) => { n++; alphas.push(ctx.fillStyle); return arc(...a); };
+                ctx.clearRect = (...a) => { if (n) frames.push({ n: n, a: alphas }); n = 0; alphas = []; return clear(...a); };
+                // How much the same point's alpha moves between two frames, averaged.
+                const flicker = (f1, f2) => {
+                    const al = s => parseFloat(String(s).split(',')[3]) || 0;
+                    let sum = 0; const k = Math.min(f1.a.length, f2.a.length);
+                    for (let i = 0; i < k; i++) sum += Math.abs(al(f1.a[i]) - al(f2.a[i]));
+                    return sum / k;
+                };
+                await wait(300);
+                const d = frames.slice(-3);
+                document.getElementById('orbBtn').click();
+                await wait(1200);
+                const f = frames.slice(-3);
+                document.getElementById('orbBtn').click();
+                return { docked: d[1].n, focused: f[1].n, dockedFlicker: flicker(d[0], d[1]), focusedFlicker: flicker(f[0], f[1]) };
+            }"""
+        )
+        self.assertLessEqual(
+            outcome["focused"], outcome["docked"], "orb mode draws more points than docked: " + repr(outcome)
+        )
+        self.assertLess(
+            outcome["focusedFlicker"], outcome["dockedFlicker"], "orb mode flickers more than docked: " + repr(outcome)
+        )
+
     def test_orb_focus_lands_even_when_no_frame_is_ever_drawn(self):
         """requestAnimationFrame is throttled to nothing when the window is occluded
         (measured in a real embedded pane: 0 frames in 300ms with visibilityState still
@@ -2353,9 +2389,54 @@ class BrowserRegressions(unittest.TestCase):
         page.locator("#ideStop").click()
         self.assertEqual(page.locator("#ideHost iframe").count(), 0)
 
+    def test_the_course_checks_every_key_and_shows_the_answer_on_the_third_miss(self):
+        page = self.page
+        page.evaluate("() => { localStorage.removeItem('jarvisCourse'); location.hash = '#/code/course'; }")
+        self.wait_js("() => document.getElementById('cTitle').textContent === 'Your first line'")
+        self.assertTrue(page.locator("#course").is_visible())
+        self.assertFalse(page.locator("#playground").is_visible())
+        page.focus("#cInput")
+        feedback = lambda: page.inner_text("#cFeedback")  # noqa: E731
+        page.keyboard.type("P")
+        self.assertIn("wrong case", feedback())
+        self.assertIn("2 more tries", feedback())
+        page.keyboard.press("Backspace")
+        page.keyboard.type("x")
+        self.assertIn("1 more try", feedback())
+        self.assertTrue(page.locator("#cAsk").is_hidden(), "Ask appeared before the answer was shown")
+        page.keyboard.type("q")
+        self.assertIn('The next character is "p".', feedback())
+        self.assertIn("print writes values to the screen", feedback())
+        self.assertTrue(page.locator("#cAsk").is_visible())
+        self.assertEqual(page.inner_text("#cType .ok"), "", "a wrong key was written")
+        page.keyboard.type('print("Hello, world!")')
+        self.wait_js("() => !document.getElementById('cDone').hidden")
+        self.assertEqual(page.inner_text("#cOut"), "Hello, world!")
+        self.assertIn("Lesson complete", feedback())
+        self.assertIn("3 slips", page.inner_text("#cStats"))
+        self.assertTrue(page.locator("#cNext").is_visible())
+        self.assertIn("1 of", page.inner_text("#cProg"))
+        # Enter fills in the next line's indentation; a paste is refused.
+        page.evaluate("() => cOpen('py-for', true)")
+        page.keyboard.type("for n in range(1, 4):")
+        page.keyboard.press("Enter")
+        page.keyboard.type("print(")
+        self.assertEqual(page.inner_text("#cType .ok"), "for n in range(1, 4):" + NEWLINE + "    print(")
+        page.evaluate("() => { const i = cInput; i.value = 'n, n * n)'; i.dispatchEvent(new Event('input')); }")
+        self.assertIn("pasting", feedback())
+        # Every language has a curriculum from basics to advanced.
+        page.locator(".clang", has_text="Rust").click()
+        self.wait_js("() => document.getElementById('cLevel').textContent.startsWith('Rust')")
+        levels = [text.lower() for text in page.locator("#cLessons .clvl").all_inner_texts()]
+        self.assertEqual(levels, ["basics", "intermediate", "advanced"])
+        for width in (390, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            dims = page.evaluate("({width: innerWidth, scroll: document.documentElement.scrollWidth})")
+            self.assertLessEqual(dims["scroll"], dims["width"], (width, dims))
+
     def test_the_code_editor_indents_numbers_lines_and_lets_focus_leave(self):
         page = self.page
-        page.evaluate("() => { location.hash = '#/code'; }")
+        page.evaluate("() => { location.hash = '#/code/playground'; }")
         self.wait_js("() => document.body.dataset.view === 'code'")
         page.evaluate("() => { ideCode.value = ''; ideEdited(); }")
         page.focus("#ideCode")
@@ -2379,7 +2460,7 @@ class BrowserRegressions(unittest.TestCase):
 
     def test_explain_streams_an_explanation_of_the_code_and_its_error(self):
         page = self.page
-        page.evaluate("() => { location.hash = '#/code'; }")
+        page.evaluate("() => { location.hash = '#/code/playground'; }")
         self.wait_js("() => document.body.dataset.view === 'code'")
         self.run_code("nope();", "Finished")
         page.evaluate("() => {" + self.STREAM_JS + "}")
@@ -2428,7 +2509,7 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(buttons.count(), 1, "a shell command was offered to the JavaScript playground")
 
     def test_explain_never_sends_an_error_from_code_since_edited(self):
-        self.page.evaluate("location.hash = '#/code'")
+        self.page.evaluate("location.hash = '#/code/playground'")
         self.run_code("nope();", "nope")
         self.assertIn("nope", self.page.evaluate("ideError"))
         self.page.focus("#ideCode")
@@ -2437,7 +2518,7 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(self.page.evaluate("ideError"), "", "an edit kept the old code's error for Explain")
 
     def test_the_playground_runs_a_unicode_regular_expression_for_a_comment_opener(self):
-        self.page.evaluate("location.hash = '#/code'")
+        self.page.evaluate("location.hash = '#/code/playground'")
         lines = self.run_code(
             "const re = /<!--(.*?)-->/u;" + NEWLINE + "console.log('matched', re.test('<!--a-->'));", "Finished"
         )
