@@ -7,6 +7,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 
+from laptop_agent.failures import record_failure
 from laptop_agent.safety import ApprovalGate, ApprovalRequest, RiskLevel
 from laptop_agent.tools.base import ToolResult
 
@@ -82,12 +83,23 @@ class TravelTool:
         self._gate = approval_gate
 
     def _guard(self, action: str) -> None:
+        self._unreachable = False  # each request starts with the services assumed up
         if self._gate is not None:
             self._gate.require(
                 ApprovalRequest(
                     action=action, risk=RiskLevel.MEDIUM, reason="Travel lookups call external map services."
                 )
             )
+
+    def _service_down(self, where: str, exc: Exception) -> None:
+        record_failure(where, exc)
+        self._unreachable = True
+
+    def _missing(self, place: str) -> str:
+        """Not found, or not asked: "I couldn't find 'Austin'" was said when the map service was down."""
+        if getattr(self, "_unreachable", False):
+            return f"The map service could not be reached, so I couldn't look up '{place}'. Try again in a moment."
+        return f"I couldn't find '{place}'."
 
     def _geocode(self, place: str) -> dict | None:
         place = (place or "").strip().strip("?.!,'\"")
@@ -96,7 +108,8 @@ class TravelTool:
         for candidate in _geocode_candidates(place):
             try:
                 geo = self._get(f"{self.GEOCODE}?name={urllib.parse.quote(candidate)}&count=1&language=en&format=json")
-            except Exception:  # pragma: no cover - network failure path.
+            except Exception as exc:
+                self._service_down("travel/geocode", exc)
                 return None
             results = geo.get("results") or []
             if results:
@@ -127,10 +140,10 @@ class TravelTool:
                 "I couldn't tell where you are from your IP address. Say where you're starting from: "
                 '"distance <from> to <to>".'
                 if here
-                else f"I couldn't find '{origin}'."
+                else self._missing(origin)
             )
         if b is None:
-            return ToolResult.failure(f"I couldn't find '{destination}'.")
+            return ToolResult.failure(self._missing(destination))
         straight = _haversine_mi(a["latitude"], a["longitude"], b["latitude"], b["longitude"])
         route = self._route([(a["longitude"], a["latitude"]), (b["longitude"], b["latitude"])])
         drive_mi = route["distance"] / 1609.34 if route else None
@@ -164,7 +177,8 @@ class TravelTool:
         query = "overview=full&geometries=geojson" if geometry else "overview=false"
         try:
             data = self._get(f"{self.OSRM}/{path}?{query}")
-        except Exception:  # pragma: no cover - network failure path.
+        except Exception as exc:
+            self._service_down("travel/route", exc)
             return None
         routes = data.get("routes") or []
         return routes[0] if routes else None
@@ -180,7 +194,7 @@ class TravelTool:
         for stop in stops:
             spot = self._geocode(stop)
             if spot is None:
-                return ToolResult.failure(f"I couldn't find '{stop}'.")
+                return ToolResult.failure(self._missing(stop))
             spots.append(spot)
         labels = [s["label"] for s in spots]
         points = [{"label": s["label"], "latitude": s["latitude"], "longitude": s["longitude"]} for s in spots]
@@ -240,7 +254,7 @@ class TravelTool:
         self._guard(f"Find {category} near {near}")
         spot = self._geocode(near)
         if spot is None:
-            return ToolResult.failure(f"I couldn't find '{near}'.")
+            return ToolResult.failure(self._missing(near))
         return self._nearby_at(category, tag, spot["latitude"], spot["longitude"], spot["label"], limit, radius_m)
 
     def here(self) -> ToolResult:
@@ -279,9 +293,9 @@ class TravelTool:
             origin, destination = query[: split.start()].strip(), query[split.end() :].strip()
             a, b = self._geocode(origin), self._geocode(destination)
             if a is None:
-                return ToolResult.failure(f"I couldn't find '{origin}'.")
+                return ToolResult.failure(self._missing(origin))
             if b is None:
-                return ToolResult.failure(f"I couldn't find '{destination}'.")
+                return ToolResult.failure(self._missing(destination))
             points = [
                 {"label": a["label"], "latitude": a["latitude"], "longitude": a["longitude"], "role": "origin"},
                 {"label": b["label"], "latitude": b["latitude"], "longitude": b["longitude"], "role": "destination"},
@@ -307,7 +321,7 @@ class TravelTool:
             )
         spot = self._geocode(query)
         if spot is None:
-            return ToolResult.failure(f"I couldn't find '{query}'.")
+            return ToolResult.failure(self._missing(query))
         point = {"label": spot["label"], "latitude": spot["latitude"], "longitude": spot["longitude"], "role": "place"}
         box = _bbox([(spot["latitude"], spot["longitude"])])
         return ToolResult.success(
@@ -331,7 +345,8 @@ class TravelTool:
     def _locate_self(self) -> dict | None:
         try:
             data = self._get(self.GEOLOCATE)
-        except Exception:  # pragma: no cover - network failure path.
+        except Exception as exc:
+            self._service_down("travel/locate", exc)
             return None
         if not data or data.get("status") == "fail":
             return None
