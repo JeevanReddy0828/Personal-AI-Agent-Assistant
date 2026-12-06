@@ -489,6 +489,24 @@ class SupervisedRunTests(unittest.TestCase):
             [("fallback", "refuse", "trust"), ("fallback", "allow", "safe")],
         )
 
+    def test_a_step_from_a_backup_pool_member_may_not_act(self) -> None:
+        """A pool of free providers is still the backup tier: no member gains the authority to act."""
+        from laptop_agent.model_pool import Member, ModelPool
+
+        brain = Script(step("open url https://example.com/cats"), step("knowledge stats"))
+
+        class Provider:
+            def answer(self, text, memory_profile, model=None, history=None, max_tokens=None, **_: object):
+                return brain.answer(text, memory_profile, model, history)
+
+        self.orchestrator.fallback_planner = Planner(ModelPool([Member("groq", Provider(), 1000)]))
+        result = asyncio.run(self.orchestrator.run_agent("look into cats"))
+        self.assertEqual(self.opened, [])
+        self.assertEqual([s["status"] for s in result.data["steps"]], ["failed", "ok"])
+        self.assertEqual(
+            [(e["tier"], e["verdict"]) for e in self.audit()], [("fallback", "refuse"), ("fallback", "allow")]
+        )
+
     def test_a_command_the_router_model_picks_is_recorded_and_held_to_its_trust(self) -> None:
         from unittest.mock import patch
 
