@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import ipaddress
 import re
+import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from html.parser import HTMLParser
@@ -188,13 +191,39 @@ class _TextExtractor(HTMLParser):
         return " ".join(self.parts)
 
 
+def _public_web(url: str) -> bool:
+    """An http(s) address that is not this laptop or its network. A search result redirected to
+    http://127.0.0.1:8770/api/vault put local notes in the report sent to the model's provider."""
+    if not url.lower().startswith(("http://", "https://")):
+        return False
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if not host or host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except OSError:
+        return True  # unresolved: the fetch itself fails
+    for address in addresses:
+        ip = ipaddress.ip_address(str(address).split("%", 1)[0])
+        if not ip.is_global:
+            return False
+    return True
+
+
+class _PublicRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        if not _public_web(newurl):
+            raise urllib.error.HTTPError(newurl, code, "Redirected off the public web.", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def fetch_page_text(url: str, max_chars: int = 8000, max_bytes: int = 2_000_000) -> str:
     # A search result names the page, and urllib would read file:///C:/... into the model's context.
-    if not url.lower().startswith(("http://", "https://")):
+    if not _public_web(url):
         return ""
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
+        with urllib.request.build_opener(_PublicRedirects).open(request, timeout=20) as response:
             content_type = response.headers.get_content_type()
             raw = response.read(max_bytes)
     except (urllib.error.URLError, TimeoutError):
