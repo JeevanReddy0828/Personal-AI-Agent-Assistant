@@ -140,7 +140,9 @@ class ReminderDeliveryInTheBrowser(unittest.TestCase):
             ),
             "a long reminder scrolls sideways inside the card",
         )
-        self.page.get_by_role("button", name="Deny").click()
+        # A keystroke meant for the chat lands on the focused button: that must be Deny.
+        self.assertEqual(self.page.evaluate("document.activeElement.textContent"), "Deny")
+        self.page.keyboard.press("Enter")
         self.page.wait_for_function("() => !document.querySelector('.apcard')", timeout=6000)
         self.assertEqual(len(self.store.list()), 2, "denied, so nothing is removed")
 
