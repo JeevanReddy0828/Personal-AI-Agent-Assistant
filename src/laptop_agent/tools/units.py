@@ -120,7 +120,9 @@ _SPELLINGS: dict[str, tuple[str, ...]] = {
 }
 _LOOKUP = {spelling: unit for unit, spellings in _SPELLINGS.items() for spelling in spellings}
 _UNIT = "(?:" + "|".join(re.escape(s) for s in sorted(_LOOKUP, key=len, reverse=True)) + ")"
-_NUMBER = r"-?\d+(?:[.,]\d+)?"
+# "1,000" is a thousand: read as a decimal comma it converted 1 metre. "1,5" stays one and a half.
+_THOUSANDS = r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+_NUMBER = rf"(?:{_THOUSANDS}|-?\d+(?:[.,]\d+)?)"
 # "how long is 90 minutes in hours" went to the chat model: only tall and heavy were here.
 _SIZE_WORDS = "tall|heavy|long|far|big|hot|cold|warm|fast"
 
@@ -249,7 +251,8 @@ def _parse_one(cleaned: str) -> tuple[float, str, str] | None:
             source = "kilometre"
         if target == "kelvin" and match.group("to").strip().lower() == "k" and _FACTORS[source][0] == "length":
             target = "kilometre"
-        amount = float((match.group("n") or "1").replace(",", "."))
+        said = match.group("n") or "1"
+        amount = float(said.replace(",", "") if re.fullmatch(_THOUSANDS, said) else said.replace(",", "."))
         return amount, source, target
     return None
 

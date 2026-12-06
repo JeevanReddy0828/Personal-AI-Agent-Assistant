@@ -120,7 +120,8 @@ _MERIDIEM = r"(?:am|pm|a\.m\.|p\.m\.)"
 # A bare hour only counts as a time when "at" introduces it: "buy 2 apples" must not
 # become 2 o'clock. With am/pm attached it needs no introduction.
 _TIME_PATTERNS = (
-    rf"\b(?P<h1>\d{{1,2}})(?::(?P<m1>\d{{2}}))?\s*(?P<mer1>{_MERIDIEM})",
+    # Not followed by a letter: "read 3 amazing books" set an alarm for 3 AM.
+    rf"\b(?P<h1>\d{{1,2}})(?::(?P<m1>\d{{2}}))?\s*(?P<mer1>{_MERIDIEM})(?![a-z])",
     r"\b(?P<h2>[01]?\d|2[0-3]):(?P<m2>[0-5]\d)\b",
     r"\bat\s+(?P<h3>\d{1,2})\b(?!\s*[:\d])",
 )
@@ -224,7 +225,7 @@ def parse_when(text: str, now: datetime | None = None, default_half: str = "", l
 
     resolvers = (
         lambda text, now: _iso(text, now, local),
-        _duration,
+        lambda text, now: _duration(text, now, local),
         lambda text, now: _day_and_time(text, now, default_half, local),
         _right_now,
     )
@@ -336,14 +337,20 @@ def _iso(text: str, now: datetime, local: bool = False) -> When | None:
     year, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
     hour = int(match.group(4)) if match.group(4) else DEFAULT_HOUR
     minute = int(match.group(5)) if match.group(5) else 0
+    end = match.end()
+    # "2026-12-25 at 5pm" was set for 09:00: the clock after the date was never read.
+    later = None if match.group(4) else _find_time(text[end:])
+    if later is not None:
+        (hour, minute), _, later_end = later
+        end += later_end
     try:
         at = _apply(date(year, month, day), (hour, minute), now, local)
     except ValueError as exc:  # 2026-02-30, 25:00
         raise TimeParseError(str(exc)) from exc
-    return When(at, match.start(), match.end())
+    return When(at, match.start(), end)
 
 
-def _duration(text: str, now: datetime) -> When | None:
+def _duration(text: str, now: datetime, local: bool = False) -> When | None:
     """ "in 20 minutes", "in an hour and a half", "in 2 hours and 30 minutes". The whole
     length is one span: "in an hour and a half to stretch" was set an hour out and filed
     as "and a half to stretch"."""
@@ -373,6 +380,11 @@ def _duration(text: str, now: datetime) -> When | None:
         raise TimeParseError("A reminder cannot be set for no time at all.")
     if seconds > _LONGEST_WAIT:
         raise TimeParseError("That's too far ahead for me to keep track of. Pick a date within the next few years.")
+    # "in 3 days at 5pm" is that day at five, not 72 hours on with the 5pm dropped.
+    clock = _find_time(text[end:]) if seconds % 86400 == 0 else None
+    if clock is not None:
+        day = now.date() + timedelta(days=int(seconds // 86400))
+        return When(_apply(day, clock[0], now, local), match.start(), end + clock[2])
     return When(now + timedelta(seconds=seconds), match.start(), end)
 
 
@@ -555,8 +567,12 @@ def _day_and_time(text: str, now: datetime, default_half: str = "", local: bool 
     # A weekday that resolves to today with a time already gone means the one coming.
     # "today"/"tonight" are exempt: the user named today, so a time that has passed is a
     # mistake worth reporting, not one to silently move a week.
+    # Only a weekday moves: "december 15 at 8am" or "on the 15th at 8am", said on the 15th
+    # after eight, named that date and was set for the 22nd.
+    weekdays = "|".join(sorted(WEEKDAYS, key=len, reverse=True))
+    said_weekday = re.search(rf"\b(?:{weekdays})\b", text[day_start:day_end]) is not None
     said_today = re.search(r"\b(today|tonight)\b", text) is not None
-    if at <= now and target == now.date() and not said_today:
+    if at <= now and target == now.date() and said_weekday and not said_today:
         at = _apply(target + timedelta(days=7), clock, now, local)
     return When(at, start, end)
 

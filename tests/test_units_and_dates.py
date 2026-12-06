@@ -54,6 +54,18 @@ class UnitTests(unittest.TestCase):
             self.assertTrue(result.ok, f"{text}: {result.message}")
             self.assertIn(f"**{expected}**", result.message, text)
 
+    def test_a_thousands_comma_is_not_a_decimal_point(self) -> None:
+        cases = {
+            "convert 1,000 meters to km": "1 kilometre",
+            "convert 2,500 grams to kg": "2.5 kilograms",
+            "convert 1,234,567 meters to km": "1,234.57 kilometres",
+            "convert 1,5 km to m": "1,500 metres",
+        }
+        for text, expected in cases.items():
+            result = UnitTool().convert(text)
+            self.assertTrue(result.ok, f"{text}: {result.message}")
+            self.assertIn(f"**{expected}**", result.message, text)
+
     def test_an_amount_said_as_a_fraction(self) -> None:
         # "how many tablespoons in a quarter cup" went to the chat model.
         cases = {

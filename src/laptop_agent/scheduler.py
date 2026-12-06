@@ -284,6 +284,10 @@ class SchedulerStore:
                 if not job.enabled or job.last_status == "running":
                     continue
                 last = _parse_iso(job.last_run_at)
+                if last is None and job.schedule.kind == "daily":
+                    # A daily target that had already passed when the job was made is not owed:
+                    # "every weekday at 7" set at 21:00 rang at 21:00.
+                    last = _parse_iso(job.created_at)
                 if job.schedule.is_due(now, last, local=local):
                     due.append(job)
             return due
