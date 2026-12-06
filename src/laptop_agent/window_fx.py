@@ -83,6 +83,8 @@ def apply_window_effects(
             insert_after = _HWND_TOPMOST if on_top else _HWND_NOTOPMOST
             if user32.SetWindowPos(hwnd, insert_after, 0, 0, 0, 0, _SWP_NOMOVE | _SWP_NOSIZE):
                 applied["on_top"] = bool(on_top)
-    except Exception:  # pragma: no cover - defensive; native calls must never crash chat
-        pass
+    except Exception as exc:  # pragma: no cover - defensive; native calls must never crash chat
+        from laptop_agent.failures import record_failure
+
+        record_failure("window/fx", exc)
     return applied

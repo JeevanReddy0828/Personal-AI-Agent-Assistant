@@ -433,7 +433,8 @@ def warm_whisper() -> bool:
     try:
         _load_whisper_model(os.environ.get("LAPTOP_AGENT_WHISPER_MODEL", "base"))
         return True
-    except Exception:  # pragma: no cover - depends on the live engine/model download.
+    except Exception as exc:  # pragma: no cover - depends on the live engine/model download.
+        record_failure("stt/warm-whisper", exc)
         return False
 
 
@@ -729,8 +730,8 @@ def warm_stt() -> bool:
         try:
             _load_vosk_model(_resolve_vosk_model_path())  # type: ignore[arg-type]
             return True
-        except Exception:  # pragma: no cover - depends on the model files.
-            pass
+        except Exception as exc:  # pragma: no cover - depends on the model files.
+            record_failure("stt/warm-vosk", exc)
     if engine == "vosk":
         return False
     if engine == "auto" and _riva_available():
