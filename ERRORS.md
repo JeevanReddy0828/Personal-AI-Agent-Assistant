@@ -791,6 +791,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   re-navigate after the first redirect; future + deadline + cancel. (09-28)
 
 ### Page and UI
+- **Replies stayed prose even when they held a ranking or a series, and a sequence diagram
+  arrived as raw Mermaid** → the page could draw charts only from tool data, the prompt never
+  asked for a table or chart, and `mermaidSvg` had no `sequenceDiagram` or `pie` → ```chart
+  blocks (`chartBlock`), `mmSeqSvg`, `mmPie`, and `WRITTEN_STYLE` asking for tables and charts
+  (`test_browser_regressions.py` chart/sequence/pie tests and `test_spoken.py`, each guard
+  reverted and caught). (12-06)
 - **Live thinking: a model that thought but never answered held the turn for good, and its thoughts
   stayed above the next tier's reply** → a thought satisfied the 12 s first-word deadline and nothing
   timed the answer after it, and a tier ending with thoughts only never reset the page → the answer

@@ -134,7 +134,7 @@ All screenshots come from a throwaway instance with its own port and data folder
 - 🛡️ **Approval gate** — every risky action is risk-classified and confirmed in whichever interface you are using; read-only/local work runs freely. A timeout denies.
 - 👥 **Optional accounts** — `dev` and `personal` roles, scrypt passwords, server-side sessions bound to the credentials they were granted under, and Google sign-in.
 - 🎙️ **Voice** — hands-free conversation that starts speaking the first sentence while the rest streams, barge-in that tells your voice from its own, hosted Parakeet speech-to-text (~1 s) with offline fallback, and voice notes.
-- 🎨 **Real output, not just text** — pictures (FLUX), PDF / Word / PowerPoint / Markdown documents, slide decks, and Mermaid diagrams drawn in the reply.
+- 🎨 **Real output, not just text** — pictures (FLUX), PDF / Word / PowerPoint / Markdown documents, slide decks, Mermaid diagrams, and bar, line and pie charts drawn in the reply.
 - 🗂️ **Obsidian memory** — durable, human-readable notes with link-aware retrieval (`ask vault`) and a health `audit`; a local knowledge index fusing TF-IDF with embeddings.
 - 🤖 **Autonomy** — `solve` (researched advisor), `agent run` (plan → act → observe loop), `autopilot` (safe allowlist only), and a scheduler.
 - 👁️ **Vision & media** — screen and webcam vision, layout-aware OCR (hosted `nemotron-parse`, Tesseract offline), audio/video transcription, YouTube summaries.
@@ -410,7 +410,8 @@ the night the clocks go back.
 | A picture | "draw me a picture of a red fox in snow" · `image <description> [square\|landscape\|portrait]` — **Save** it from the reply. Your words become a detailed prompt (the fast tier, 8 s cap), and a follow-up such as "more lime" is drawn from the last picture's prompt, so the scene stays close |
 | A document | "write a brief on solar power as a pdf" · `document <request> as pdf\|word\|powerpoint\|markdown` |
 | A slide deck | "create a ppt for sun and planets" · "slides on X" *(needs the `docs` extra)* |
-| A diagram | "draw an ER diagram for a library" — Mermaid ER and flow diagrams are drawn inline; tables get **Copy** / **CSV** |
+| A diagram | "draw an ER diagram for a library" — Mermaid ER, flow, sequence and pie diagrams are drawn inline; tables get **Copy** / **CSV** |
+| A chart | "compare the populations of the five biggest countries" — the answer comes with a table and a bar, line or pie chart drawn inline |
 
 ### 🗂️ Files & documents
 | Capability | How |
