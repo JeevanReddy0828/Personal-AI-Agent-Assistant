@@ -441,6 +441,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   `test_diagnose_names_the_failing_members_settings`). Same review: an abandoned stream was handed
   to the next member in the background (`HAND_ON_SECONDS`), a raising member ended the failover,
   and members retried 429s that each cost a free request. All reverted and caught. (12-04)
+- **`ocr <image>` answered only "Tesseract OCR binary not found"** with a key set (12-04) → NVIDIA
+  retired `nvidia/nemotron-parse` on 11-16 (HTTP 410), the chooser recorded that and fell back,
+  and the reply carried only the fallback's error → OCR reads with `nvidia/nemotron-3.5-parse`
+  (its own multipart `/parse` endpoint, PNG/JPEG only), and when both engines fail the error
+  names both (`test_when_both_engines_fail_the_reply_names_both_reasons`).
 - **Everyday questions waited for the smart or reasoning model** ("explain how DNS works", "compare
   X and Y", "prove that...") → `_complexity` treated topic words as difficulty, so 81 of 257 requests
   the fast model answered well went up (outcome labels, 2026-11-21) → those cues are gone from
@@ -667,6 +672,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   reads it, once. Then its own attachment carded a local read too (12-04): a file under its own
   `.owner` asks only before an upload (`access.is_own_upload`,
   `test_a_personal_accounts_own_attachment_asks_only_before_an_upload`).
+- **A personal account's question about its attached picture was refused** (live run, 12-04) ->
+  a typed message with an attachment went through the router, which picked `extract text` (a
+  developer's) for "what is the total" -> one picture or clip with text now runs
+  `describe image|video <path> :: <text>`, and `describe image` reads the `::` question
+  (`test_a_personal_accounts_question_goes_to_the_model_that_looks`,
+  `test_a_question_after_the_path_is_what_the_vision_model_is_asked`).
 - **`open url file://server/share/x.exe` reached the Windows shell with no card** (audit, 11-11) →
   a link was anything with a host-like netloc, `open url` is MEDIUM (no card in the web app) and
   `os.startfile` starts whatever handles the scheme (`file:`, `ms-msdt:`, `search-ms:`) → only

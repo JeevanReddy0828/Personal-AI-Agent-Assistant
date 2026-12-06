@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import tempfile
 import unittest
 import urllib.error
@@ -175,6 +176,15 @@ class DescribeImageAsksFirstTests(unittest.TestCase):
         (request,) = self.asked
         self.assertEqual((request.risk, request.everyday), (RiskLevel.HIGH, True))
         self.assertEqual(len(self.sent), 1)
+
+    def test_a_question_after_the_path_is_what_the_vision_model_is_asked(self) -> None:
+        # A personal account's typed question arrives as `describe image <path> :: <question>`.
+        for verb in ("describe image", "look at image"):
+            self.sent.clear()
+            with self.subTest(verb), acting_as(Principal("p1", "family", "personal")):
+                result = asyncio.run(self.o.handle(f"{verb} {self.photo} :: what is the total"))
+                self.assertEqual(result.message, "A beach.")
+                self.assertIn("what is the total", json.dumps(self.sent))
 
     def test_a_file_that_is_not_a_picture_is_refused_before_any_card(self) -> None:
         # One card used to send `~/.ssh/id_ed25519` to the vision model's provider.
