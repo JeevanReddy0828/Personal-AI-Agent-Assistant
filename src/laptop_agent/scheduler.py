@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from laptop_agent.storage import atomic_write_text, positive_int, read_json, synchronized
+from laptop_agent.failures import record_failure
+from laptop_agent.storage import StoreUnreadable, atomic_write_text, positive_int, read_json, synchronized
 from laptop_agent.timeparse import DURATION_UNITS, TimeParseError, on_laptop_clock, parse_clock
 
 
@@ -227,6 +228,8 @@ class SchedulerStore:
         # request threads may add/remove, so every read and mutation is serialized.
         self._lock = threading.RLock()
         self._running: set[int] = set()
+        self._unreadable = False
+        self._unparsed: list[dict] = []
         self._load()
 
     @synchronized
@@ -321,28 +324,37 @@ class SchedulerStore:
             return
         try:
             data = read_json(self.path, {})
-        except (OSError, ValueError):
+        except OSError as exc:
+            record_failure("scheduler.load", exc, path=str(self.path))
+            self._unreadable = True
             return
+        except ValueError:
+            return
+        self._unreadable = False
         if not isinstance(data, dict):
             return
         self._jobs = []
+        self._unparsed = []
         jobs = data.get("jobs")
         if isinstance(jobs, list):
             for raw in jobs:
                 if isinstance(raw, dict):
                     try:
                         self._jobs.append(ScheduledJob.from_dict(raw))
-                    except (KeyError, ValueError, TypeError):
-                        continue
+                    except (KeyError, ValueError, TypeError) as exc:
+                        # Kept as written: dropped, the next save erased a job nobody was told of.
+                        record_failure("scheduler.load-skip", exc, id=raw.get("id"))
+                        self._unparsed.append(raw)
         ids = [job.id for job in self._jobs]
         self._next_id = max([positive_int(data.get("next_id"))] + [i + 1 for i in ids])
 
     @synchronized
     def _save(self) -> None:
+        if self._unreadable:
+            raise StoreUnreadable("scheduled jobs", self.path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(
-            self.path, json.dumps({"next_id": self._next_id, "jobs": [job.to_dict() for job in self._jobs]}, indent=2)
-        )
+        jobs = [job.to_dict() for job in self._jobs] + self._unparsed
+        atomic_write_text(self.path, json.dumps({"next_id": self._next_id, "jobs": jobs}, indent=2))
 
 
 def _parse_iso(value: str | None) -> datetime | None:
