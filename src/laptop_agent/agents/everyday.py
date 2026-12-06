@@ -171,6 +171,12 @@ class Everyday:
                 ):
                     while first[0] > today:
                         first = (first[0] - timedelta(days=7), first[1])
+            # Each date came round on its own: "between december 1 and march 1" said in December
+            # took NEXT December and answered 275 days. The first one said is the earlier one.
+            elif first[0] > second[0] and not says_a_year(what, today) and not says_a_year(other, today):
+                earlier = resolve_date(f"{what} {first[0].year - 1}", now, profile)
+                if earlier is not None and earlier[0] <= second[0]:
+                    first = earlier
             days = abs((second[0] - first[0]).days)
             return ToolResult.success(
                 f"**{days} day{'s' if days != 1 else ''}** between {first[1]} ({first[0]:%A %d %B %Y}) and {second[1]} "

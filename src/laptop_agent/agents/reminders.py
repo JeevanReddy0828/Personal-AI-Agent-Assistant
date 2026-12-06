@@ -362,6 +362,12 @@ class Reminders:
             cleaned[: repeat.start()] + " " + (weekday.group(1) if weekday else "") + " " + cleaned[repeat.end() :]
         ).strip()
         now = datetime.now().astimezone()
+        # The rule is cut out of the body, so its part-of-day word has to say the half itself:
+        # "every night at 9" was set for 09:00 and "every morning at 6" for 18:00.
+        if re.search(r"\b(?:night|evening)\b", rule):
+            default_half = "pm"
+        elif re.search(r"\bmorning\b", rule):
+            default_half = "am"
         try:
             when = parse_when(body, now, default_half=default_half, local=True)
         except TimeParseError as exc:

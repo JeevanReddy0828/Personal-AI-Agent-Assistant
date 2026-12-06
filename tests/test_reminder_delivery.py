@@ -199,6 +199,17 @@ class ReminderConversationTests(unittest.TestCase):
         self.assertIn("Stopped the repeating reminder", self.say("cancel the vitamins reminder"))
         self.assertEqual(self.everyday.orchestrator.context.scheduler.list_jobs(), [])
 
+    def test_a_repeat_keeps_its_part_of_the_day(self) -> None:
+        # The rule was cut out before the time was read, so "night" never reached the parser.
+        cases = {
+            "remind me every night at 9 to lock the door": "daily at 21:00",
+            "remind me every evening at 7 to stretch": "daily at 19:00",
+            "remind me every morning at 6 to run": "daily at 06:00",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertIn(expected, self.say(text))
+
     def test_the_cancel_hint_names_a_phrasal_verb_whole(self) -> None:
         # "stand up" was offered as "cancel the up reminder": the last word names nothing, and
         # matched as a substring it cancels "eat supper" when that was set first.

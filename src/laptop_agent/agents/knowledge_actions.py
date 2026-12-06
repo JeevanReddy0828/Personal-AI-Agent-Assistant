@@ -88,6 +88,9 @@ class KnowledgeActions:
         sources = gathered.data.get("sources", []) or []
         # The summary was already in `data` and the message announced a count instead.
         headline = f"**{cleaned}** — from {len(sources)} source(s)"
+        unread = int(gathered.data.get("unread") or 0)
+        if unread:
+            headline += f" ({unread} of {len(sources)} pages could not be read; search snippets stand in)"
         body = summary.strip() or "No summary could be drawn from the sources."
         cited = NL.join(f"- {str(s)[:110]}" for s in sources[:5])
         return ToolResult.success(

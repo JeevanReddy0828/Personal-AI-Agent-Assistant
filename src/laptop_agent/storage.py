@@ -201,6 +201,17 @@ class StorageDamaged(RuntimeError):
     """A store that exists but cannot be read as what it should hold."""
 
 
+class StoreUnreadable(RuntimeError):
+    """A store whose file could not be read is not saved: written from the empty copy it was
+    left with, the next change erased every real entry (a scan holding the file at startup)."""
+
+    def __init__(self, what: str, path: Path) -> None:
+        super().__init__(
+            f"Your {what} could not be read, so nothing was changed. "
+            f"Check that {Path(path).name} is not open in another program, then try again."
+        )
+
+
 def read_json_strict(path: Path, default):
     """`read_json` for stores where an older copy is worse than none: accounts, where a backup
     can restore a deleted account, an old password or an old role, and sessions, where it can

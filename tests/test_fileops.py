@@ -53,6 +53,15 @@ class FileOpsTests(unittest.TestCase):
         self.assertFalse(self.report.exists())
         self.assertIs(self.cards[0].risk, RiskLevel.HIGH)
 
+    def test_a_move_whose_undo_note_fails_still_says_it_moved(self) -> None:
+        from unittest import mock
+
+        with mock.patch("laptop_agent.tools.fileops.atomic_write_text", side_effect=PermissionError("locked")):
+            result = self.ops.move("report.pdf", "my desktop")
+        self.assertTrue(result.ok, result.message)
+        self.assertTrue((self.home / "Desktop" / "report.pdf").exists())
+        self.assertIn("undo won't reverse", result.message)
+
     def test_nothing_is_overwritten(self) -> None:
         (self.home / "Desktop" / "report.pdf").write_text("mine", encoding="utf-8")
         self.assertFalse(self.ops.move(str(self.report), "desktop").ok)

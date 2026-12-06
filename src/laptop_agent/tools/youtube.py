@@ -31,7 +31,7 @@ def _default_transcript(video_id: str) -> str:
         to_raw = getattr(fetched, "to_raw_data", None)
         items = to_raw() if callable(to_raw) else [{"text": getattr(s, "text", "")} for s in fetched]
     else:
-        items = YouTubeTranscriptApi.get_transcript(video_id, languages=langs)
+        items = YouTubeTranscriptApi.get_transcript(video_id, languages=langs)  # type: ignore[attr-defined]  # <1.0
     return " ".join(str(item.get("text", "")) for item in items if item.get("text"))
 
 

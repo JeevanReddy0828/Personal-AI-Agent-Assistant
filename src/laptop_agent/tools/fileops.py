@@ -21,6 +21,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from laptop_agent.failures import record_failure
 from laptop_agent.safety import ApprovalGate, ApprovalRequest, RiskLevel
 from laptop_agent.storage import atomic_write_text, file_lock, read_json
 from laptop_agent.tools.base import ToolResult
@@ -176,11 +177,18 @@ class FileOps:
             return ToolResult.failure(f"There's no folder {target}. Make it first, or name the file as well.")
         return target
 
-    def _record(self, entry: dict[str, str]) -> None:
-        with file_lock(self._journal):
-            history = read_json(self._journal, [])
-            history = (history if isinstance(history, list) else []) + [entry]
-            atomic_write_text(self._journal, json.dumps(history[-JOURNAL_KEPT:], indent=2))
+    def _record(self, entry: Callable[[], dict[str, str]]) -> str:
+        """Notes a change for "undo that"; what to add to the reply if it could not. The file had
+        already moved when a failed journal write raised, so the reply said it failed."""
+        try:
+            with file_lock(self._journal):
+                history = read_json(self._journal, [])
+                history = (history if isinstance(history, list) else []) + [entry()]
+                atomic_write_text(self._journal, json.dumps(history[-JOURNAL_KEPT:], indent=2))
+        except Exception as exc:
+            record_failure("fileops/journal", exc)
+            return " I couldn't note it for \"undo that\", so undo won't reverse this one."
+        return ""
 
     def _checked(self, *paths: Path) -> ToolResult | None:
         for path in paths:
@@ -219,8 +227,8 @@ class FileOps:
             (shutil.copytree if source.is_dir() else shutil.copy2)(source, target)
         else:
             shutil.move(str(source), str(target))
-        self._record(
-            {
+        note = self._record(
+            lambda: {
                 "op": "copy" if copy else "move",
                 "src": str(source),
                 "dst": str(target),
@@ -229,7 +237,7 @@ class FileOps:
             }
         )
         return ToolResult.success(
-            f"{'Copied' if copy else 'Moved'} {source.name} to {target}.", src=str(source), dst=str(target)
+            f"{'Copied' if copy else 'Moved'} {source.name} to {target}.{note}", src=str(source), dst=str(target)
         )
 
     def rename(self, src: str, name: str) -> ToolResult:
@@ -263,8 +271,8 @@ class FileOps:
             )
         )
         source.rename(target)
-        self._record(
-            {
+        note = self._record(
+            lambda: {
                 "op": "move",
                 "src": str(source),
                 "dst": str(target),
@@ -272,7 +280,7 @@ class FileOps:
                 "at": datetime.now().astimezone().isoformat(),
             }
         )
-        return ToolResult.success(f"Renamed {source.name} to {target.name}.", src=str(source), dst=str(target))
+        return ToolResult.success(f"Renamed {source.name} to {target.name}.{note}", src=str(source), dst=str(target))
 
     def delete(self, src: str) -> ToolResult:
         if self._recycle is None:
@@ -292,8 +300,8 @@ class FileOps:
             )
         )
         self._recycle(source)
-        self._record({"op": "delete", "src": str(source), "at": datetime.now().astimezone().isoformat()})
-        return ToolResult.success(f"Moved {source.name} to the Recycle Bin.", src=str(source))
+        note = self._record(lambda: {"op": "delete", "src": str(source), "at": datetime.now().astimezone().isoformat()})
+        return ToolResult.success(f"Moved {source.name} to the Recycle Bin.{note}", src=str(source))
 
     def _drop(self, entry: dict) -> None:
         with file_lock(self._journal):

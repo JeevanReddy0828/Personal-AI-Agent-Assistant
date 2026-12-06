@@ -126,6 +126,15 @@ class SchedulerStoreTests(unittest.TestCase):
             self.assertEqual(len(store.due_jobs(_t(10, 45))), 1)  # 45 min later -> due
             self.assertEqual(store.list_jobs()[0].run_count, 1)
 
+    def test_a_new_daily_job_waits_for_its_next_time(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            store = SchedulerStore(Path(raw) / "s.json")
+            store.add("command", "briefing", "daily at 07:00", _t(21))
+            self.assertEqual(store.due_jobs(_t(21, 1)), [])
+            self.assertEqual(len(store.due_jobs(_t(7, 1) + timedelta(days=1))), 1)
+            store.add("command", "tasks", "daily at 08:00", _t(6))
+            self.assertEqual([job.spec for job in store.due_jobs(_t(8, 1))], ["tasks"])
+
     def test_disabled_jobs_not_due(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             store = SchedulerStore(Path(raw) / "s.json")

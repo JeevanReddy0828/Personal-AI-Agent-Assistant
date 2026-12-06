@@ -32,6 +32,18 @@ class FailureLogTests(unittest.TestCase):
         self.assertEqual(entry["context"]["model"], "some-model")
         self.assertIn("ValueError", str(entry["trace_tail"]))
 
+    def test_secrets_never_reach_the_log(self) -> None:
+        log = FailureLog()
+        key = "nvapi-" + "Ab3" * 12
+        try:
+            raise ValueError(f"download https://x.example/f?sig=Q9xT2vLm8RkP4wZs7NbY1cHe6JdUa3Gf failed with {key}")
+        except ValueError as exc:
+            log.record("web/download", exc, url="https://x.example/f?password=hunter2", goal=f"use {key}")
+        text = str(log.recent()[0])
+        for secret in (key, "Q9xT2vLm8RkP4wZs7NbY1cHe6JdUa3Gf", "hunter2"):
+            self.assertNotIn(secret, text)
+        self.assertIn("[redacted]", text)
+
     def test_newest_first(self) -> None:
         log = FailureLog()
         log.record("a", "first")

@@ -1088,7 +1088,9 @@
     no.onclick=()=>answer(false); yes.onclick=()=>answer(true);
     row.appendChild(no);row.appendChild(yes);card.appendChild(row);
     host.appendChild(card);
-    yes.focus();
+    // Deny, not Approve: the card arrives while you may be typing, and the next Enter pressed
+    // the focused button - a CRITICAL "run command" was approved by a keystroke meant for chat.
+    no.focus();
   }
 
   /* ---- reminders: deliver what is due ----

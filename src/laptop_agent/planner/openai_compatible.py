@@ -624,10 +624,6 @@ class OpenAICompatiblePlannerProvider:
             return None
         return self._strip_reasoning(content).strip() or None
 
-    def warmup(self) -> None:
-        """Fire a tiny request so the first real message does not pay cold-start cost."""
-        self.ping()
-
     def ping(self, on_failure: Callable[[str, str], None] | None = None) -> bool:
         """Tiny request to check the endpoint is reachable. Returns True on success."""
         payload: dict[str, object] = {

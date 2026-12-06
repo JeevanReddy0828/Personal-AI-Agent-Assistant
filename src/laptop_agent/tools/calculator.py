@@ -44,7 +44,8 @@ def _mean(listed: str) -> str:
     return f"(({'+'.join(numbers)})/{len(numbers)})"
 
 
-_PERCENT = r"\s*(?:%|percent|per\s+cent)"
+# Followed by a number, % is modulo: "10 - 3 % 2" was read as "10 minus 3 percent" and failed.
+_PERCENT = r"\s*(?:%|percent|per\s+cent)(?!\s*[\d(.])"
 _PHRASES = (
     # "increase 80 by 15%", "80 plus 15 percent", "decrease 80 by 15%", "80 minus 15%": a change
     # by a share of the number, which reached the chat model.
@@ -378,7 +379,10 @@ class _Parser:
                 )
                 if abs(exponent) * size > _MAX_RESULT_BITS:
                     raise CalculatorError("That result is too large to compute safely.")
-            return base**exponent
+            result = base**exponent
+            if isinstance(result, complex):  # (-4)**0.5 printed (1.2e-16+2j)
+                raise CalculatorError("That has no real-number answer.")
+            return result
         return base
 
     def atom(self):
@@ -439,6 +443,14 @@ def normalize(text: str) -> str:
     # 1,234,567 is one number; a comma inside digits is a separator, not an argument. Before
     # the phrases, which read numbers too: after them "average of 1,000 and 2,000" was 0.75
     # and "15% of 1,500" failed (Codex's review of #246). "4, 8 and 15" has spaces, so stays a list.
+    # Inside min() and max() a bare comma separates arguments: "max(5,100)" became max(5100).
+    # Arguments already spaced ("max(1,000, 2,000)") keep their thousands commas.
+    cleaned = re.sub(
+        r"\b(min|max)\(([^()]*)\)",
+        lambda m: m.group(0) if ", " in m.group(2) else m.group(1) + "(" + m.group(2).replace(",", ", ") + ")",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
     cleaned = re.sub(r"(?<=\d),(?=\d{3}\b)", "", cleaned)
     for pattern, replacement in _PHRASES:
         cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)

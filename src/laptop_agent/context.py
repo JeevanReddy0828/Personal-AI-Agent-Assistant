@@ -369,7 +369,10 @@ def _compute_summary(prefix: tuple[tuple[str, str], ...]) -> None:
     prompt = _SUMMARY_PROMPT.format(limit=_SUMMARY_WORDS, previous=previous or "(none)", turns=new_turns)
     try:
         summary = (summarizer(prompt) or "").strip()
-    except Exception:  # the model is best-effort here; the outline stands in
+    except Exception as exc:  # the model is best-effort here; the outline stands in, but on record
+        from laptop_agent.failures import record_failure
+
+        record_failure("context/summary", exc)
         summary = ""
     with _LOCK:
         _IN_FLIGHT.discard(prefix)

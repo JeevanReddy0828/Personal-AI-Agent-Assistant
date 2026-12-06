@@ -225,6 +225,14 @@ class MetricsCacheTests(unittest.TestCase):
         metrics._cached_at = 0
         metrics._refresh_thread = None
 
+    def test_a_probe_that_keeps_failing_stops_showing_old_numbers(self):
+        metrics.system_metrics(force=True)
+        self.collect.side_effect = RuntimeError("nvidia-smi gone")
+        with patch.object(metrics.time, "monotonic", return_value=time.monotonic() + 5):
+            self.assertEqual(metrics.system_metrics(force=True)["cpu_percent"], 12.5)  # a blip keeps the last
+        with patch.object(metrics.time, "monotonic", return_value=time.monotonic() + 60):
+            self.assertIsNone(metrics.system_metrics(force=True)["cpu_percent"])
+
     def test_second_call_within_ttl_is_cached(self):
         first = metrics.system_metrics(force=True)
         self.assertEqual(metrics.system_metrics(), first)

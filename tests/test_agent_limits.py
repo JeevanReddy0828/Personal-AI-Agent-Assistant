@@ -232,6 +232,29 @@ class AppLimitTests(unittest.TestCase):
         self.assertFalse(sixth.ok)
         self.assertIn("remove one first", sixth.message)
 
+    def test_an_agent_run_wrapped_in_a_command_schedule_is_refused(self) -> None:
+        for spec in ("agent run check the news", "agent team plan a trip", "autopilot tidy my files"):
+            with self.subTest(spec):
+                refused = asyncio.run(self.orchestrator.handle(f"schedule every minute :: {spec}"))
+                self.assertFalse(refused.ok)
+                self.assertIn("schedule agent", refused.message)
+        self.assertEqual(self.orchestrator.context.scheduler.list_jobs(), [])
+        self.assertTrue(asyncio.run(self.orchestrator.handle("schedule every 30 minutes :: briefing")).ok)
+
+    def test_a_scheduled_job_that_crashes_is_recorded(self) -> None:
+        from unittest import mock
+
+        scheduler = self.orchestrator.context.scheduler
+        now = datetime.now().astimezone()
+        scheduler.add("command", "briefing", "every 2 hours", now)
+        with (
+            mock.patch.object(type(self.orchestrator), "handle", side_effect=RuntimeError("boom")),
+            mock.patch("laptop_agent.agents.agent_mode.record_failure") as recorded,
+        ):
+            asyncio.run(self.orchestrator.run_due_schedules(now + timedelta(seconds=1)))
+        self.assertEqual(recorded.call_args.args[0], "scheduler/job")
+        self.assertEqual(scheduler.list_jobs()[0].last_status, "failed")
+
     def test_a_scheduled_agent_runs_unattended_and_an_old_too_often_one_does_not_run(self) -> None:
         scheduler = self.orchestrator.context.scheduler
         now = datetime.now().astimezone()
