@@ -651,7 +651,10 @@ class AgentMode:
                 # Kept only as last_status, a job that crashed never reached the failure log or Setup.
                 record_failure("scheduler/job", exc, id=job.id, kind=job.kind)
                 status, message = "failed", str(exc)
-            self.context.scheduler.mark_ran(job.id, datetime.now().astimezone(), status)
+            try:
+                self.context.scheduler.mark_ran(job.id, datetime.now().astimezone(), status)
+            except Exception as exc:  # unsaved, it is still released; the next jobs must be too
+                record_failure("scheduler/mark-ran", exc, id=job.id)
             ran.append({"id": job.id, "kind": job.kind, "spec": job.spec, "status": status, "message": message})
         if not ran:
             return ToolResult.success("No scheduled jobs are due.", ran=[])

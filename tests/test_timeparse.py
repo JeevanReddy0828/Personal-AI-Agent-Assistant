@@ -164,6 +164,12 @@ class AuditRegressionTests(unittest.TestCase):
         self.assertEqual(found.at, at(2026, 9, 19, 8))
         self.assertEqual("in 2 days at 8am to call mom"[found.end :].strip(), "to call mom")
         self.assertEqual(parse_when("in 3 hours", NOW).at, NOW + timedelta(hours=3))
+        # Only a clock said straight after: a time word further on is the message's.
+        text = "in 2 days to finish the evening report"
+        found = parse_when(text, NOW)
+        self.assertEqual(found.at, NOW + timedelta(days=2))
+        self.assertEqual(text[found.end :].strip(), "to finish the evening report")
+        self.assertEqual(parse_when("2026-12-25 to say good night to grandma", NOW).at, at(2026, 12, 25, 9))
 
     def test_am_or_pm_must_end_the_word(self) -> None:
         self.assertEqual(parse_when("tomorrow to read 3 amazing books", NOW).at, at(2026, 9, 18, 9))

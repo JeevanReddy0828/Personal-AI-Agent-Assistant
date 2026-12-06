@@ -443,10 +443,11 @@ def normalize(text: str) -> str:
     # 1,234,567 is one number; a comma inside digits is a separator, not an argument. Before
     # the phrases, which read numbers too: after them "average of 1,000 and 2,000" was 0.75
     # and "15% of 1,500" failed (Codex's review of #246). "4, 8 and 15" has spaces, so stays a list.
-    # Inside min() and max() a comma separates arguments: "max(5,100)" became max(5100).
+    # Inside min() and max() a bare comma separates arguments: "max(5,100)" became max(5100).
+    # Arguments already spaced ("max(1,000, 2,000)") keep their thousands commas.
     cleaned = re.sub(
         r"\b(min|max)\(([^()]*)\)",
-        lambda m: m.group(1) + "(" + re.sub(r",\s*", ", ", m.group(2)) + ")",
+        lambda m: m.group(0) if ", " in m.group(2) else m.group(1) + "(" + m.group(2).replace(",", ", ") + ")",
         cleaned,
         flags=re.IGNORECASE,
     )

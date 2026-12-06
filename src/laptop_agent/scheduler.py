@@ -299,11 +299,20 @@ class SchedulerStore:
     def claim_due_jobs(self, now: datetime, local: bool = False) -> list[ScheduledJob]:
         with self._lock:
             due = [job for job in self.due_jobs(now, local=local) if job.id not in self._running]
+            before = {job.id: job.last_status for job in due}
             self._running.update(job.id for job in due)
             for job in due:
                 job.last_status = "running"
             if due:
-                self._save()
+                try:
+                    self._save()
+                except Exception:
+                    # Left claimed, a job that could not be saved as running never ran again
+                    # until a restart: due_jobs skips everything in _running.
+                    self._running.difference_update(before)
+                    for job in due:
+                        job.last_status = before[job.id]
+                    raise
             return due
 
     @synchronized

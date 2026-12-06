@@ -339,15 +339,26 @@ def _iso(text: str, now: datetime, local: bool = False) -> When | None:
     minute = int(match.group(5)) if match.group(5) else 0
     end = match.end()
     # "2026-12-25 at 5pm" was set for 09:00: the clock after the date was never read.
-    later = None if match.group(4) else _find_time(text[end:])
+    later = None if match.group(4) else _clock_right_after(text[end:])
     if later is not None:
-        (hour, minute), _, later_end = later
+        (hour, minute), later_end = later
         end += later_end
     try:
         at = _apply(date(year, month, day), (hour, minute), now, local)
     except ValueError as exc:  # 2026-02-30, 25:00
         raise TimeParseError(str(exc)) from exc
     return When(at, match.start(), end)
+
+
+def _clock_right_after(rest: str) -> tuple[tuple[int, int], int] | None:
+    """A clock said straight after a date or a span of days ("at 5pm"), and where it ends. Only
+    the next word or two: searched further, "in 2 days to finish the evening report" was set for
+    18:00 and kept "report" as the message."""
+    head = re.match(rf"\s*(?:(?:at|by|around|about)\s+)?\S+(?:\s*{_MERIDIEM}(?![a-z]))?", rest)
+    if head is None:
+        return None
+    found = _find_time(head.group(0))
+    return (found[0], found[2]) if found is not None else None
 
 
 def _duration(text: str, now: datetime, local: bool = False) -> When | None:
@@ -381,10 +392,10 @@ def _duration(text: str, now: datetime, local: bool = False) -> When | None:
     if seconds > _LONGEST_WAIT:
         raise TimeParseError("That's too far ahead for me to keep track of. Pick a date within the next few years.")
     # "in 3 days at 5pm" is that day at five, not 72 hours on with the 5pm dropped.
-    clock = _find_time(text[end:]) if seconds % 86400 == 0 else None
+    clock = _clock_right_after(text[end:]) if seconds % 86400 == 0 else None
     if clock is not None:
         day = now.date() + timedelta(days=int(seconds // 86400))
-        return When(_apply(day, clock[0], now, local), match.start(), end + clock[2])
+        return When(_apply(day, clock[0], now, local), match.start(), end + clock[1])
     return When(now + timedelta(seconds=seconds), match.start(), end)
 
 

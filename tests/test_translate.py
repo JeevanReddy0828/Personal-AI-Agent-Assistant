@@ -79,6 +79,9 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(script_language("Привіт"), "uk")
         self.assertEqual(script_language("Къде е гарата?"), "bg")
         self.assertEqual(script_language("Объявление в подъезде, вы видели?"), "ru")  # ъ, but ы says Russian
+        self.assertEqual(script_language("Объявление в подъезде"), "ru")  # ъ before я and е is Russian's
+        self.assertEqual(script_language("Съезд партии"), "ru")
+        self.assertEqual(script_language("България"), "bg")
         self.assertIsNone(script_language("bonjour"))
 
 

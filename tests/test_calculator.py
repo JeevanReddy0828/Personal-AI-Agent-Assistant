@@ -170,6 +170,7 @@ class AuditRegressionTests(unittest.TestCase):
 
         self.assertEqual(evaluate("max(5,100)"), 100)
         self.assertEqual(evaluate("min(3,200)"), 3)
+        self.assertEqual(evaluate("max(1,000, 2,000)"), 2000)  # spaced: the commas are thousands
         self.assertEqual(evaluate("10 - 3 % 2"), 9)
         self.assertEqual(evaluate("80 minus 15%"), 68)
         with self.assertRaises(CalculatorError):

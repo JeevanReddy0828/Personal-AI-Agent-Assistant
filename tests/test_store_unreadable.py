@@ -68,6 +68,17 @@ class UnreadableStoreTests(unittest.TestCase):
         store.add("command", "tasks", "hourly", datetime.now(UTC))
         self.assertEqual(len(SchedulerStore(path).list_jobs()), 1)
 
+    def test_a_claim_that_could_not_be_saved_is_released(self) -> None:
+        # Left in _running, the job was skipped by every later tick until a restart.
+        path = self._written("s.json", {"next_id": 1, "jobs": []})
+        store = SchedulerStore(path)
+        store.add("command", "tasks", "every 30 minutes", datetime(2026, 6, 16, 9, tzinfo=UTC))
+        later = datetime(2026, 6, 16, 10, tzinfo=UTC)
+        with mock.patch("laptop_agent.scheduler.read_json", side_effect=_LOCKED):
+            with self.assertRaises(StoreUnreadable):
+                store.claim_due_jobs(later)
+        self.assertEqual([job.spec for job in store.claim_due_jobs(later)], ["tasks"])
+
     def test_a_job_that_cannot_be_read_is_kept_not_erased(self) -> None:
         broken = {"id": 7, "kind": "command", "spec": "x", "schedule": {"kind": "daily", "hour": "seven"}}
         path = self._written("s.json", {"next_id": 8, "jobs": [broken]})
