@@ -651,6 +651,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   "hand in" (Codex, #252). (10-08)
 
 ### Web server, sessions, security
+- **Every Wikimedia Commons picture was refused although the search found them** → the API
+  now hands out thumbnails on `thumb.wikimedia.org`, not `upload.wikimedia.org`, and the host
+  allowlist named only the latter → `MEDIA_HOSTS` holds exactly both, https and no port
+  (`test_webpicture.py` `test_only_wikimedia_media_hosts_are_ever_fetched`). Found by a live
+  call before wiring it in. (12-06)
 - **Hosted, a personal account could `describe image`, `ocr` or `transcribe` any path on the server**
   (12-03, review) -> the everyday card asked about the file but not whose it was -> on a hosted copy
   those forms take only a file under the uploads folder, resolved first (`access.refused_path`,

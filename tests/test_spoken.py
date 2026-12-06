@@ -67,6 +67,13 @@ class SpokenStyleTests(unittest.TestCase):
         self.assertEqual(len(example["labels"]), len(example["values"]))
         self.assertTrue(all(isinstance(v, (int, float)) for v in example["values"]))
 
+    def test_a_written_turn_may_show_a_photo_and_a_spoken_one_may_not(self) -> None:
+        # The page fills a ```picture block from Wikimedia Commons; a person is never looked up.
+        written = system_prompt(False)
+        self.assertIn("```picture", written)
+        self.assertIn("never for a person", written)
+        self.assertNotIn("```picture", system_prompt(True))
+
     def test_the_mark_ends_with_its_turn(self) -> None:
         with spoken_turn(True):
             self.assertEqual(reply_style(), VOICE_STYLE)

@@ -552,6 +552,79 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(self.page.locator(".msg .dgm .ctitle").inner_text(), "Votes")
         self.assertIn("75%", self.page.locator(".msg .dgm").inner_text())
 
+    def pictures(self, pages):
+        from test_webpicture import Web
+
+        from laptop_agent.tools.webpicture import WebPictureTool
+
+        # A real 1x1 PNG: the page drops a picture the browser cannot decode.
+        png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d494844520000000100000001080600000"
+            "01f15c4890000000a49444154789c6360000002000100ffff0300000600"
+            "0557bfabd40000000049454e44ae426082"
+        )
+        web = Web(pages, body=png, kind="image/png")
+        webui._PICTURES = WebPictureTool(webui._CONFIG.data_dir / "images", transport=web.get, fetch=web.fetch)
+        self.addCleanup(setattr, webui, "_PICTURES", None)
+        asked = []
+        self.page.on("request", lambda r: asked.append(r.url) if "/api/picture" in r.url else None)
+        return asked
+
+    def test_a_picture_block_shows_a_credited_photo(self):
+        from test_webpicture import page
+
+        self.pictures([page(1)])
+        self.page.evaluate(
+            "md=>renderMsg('bot', md)",
+            "An axolotl:" + NEWLINE + NEWLINE + "```picture" + NEWLINE + "axolotl in a tank" + NEWLINE + "```",
+        )
+        self.wait_js(
+            "(()=>{const i=document.querySelector('.msg .webpic img');return i&&i.complete&&i.naturalWidth>0;})()"
+        )
+        pic = self.page.locator(".msg .webpic")
+        self.assertIn("Photo: Ann & Bo", pic.locator(".credit").inner_text())
+        self.assertIn("CC BY-SA 4.0", pic.locator(".credit").inner_text())
+        link = pic.locator(".credit a")
+        self.assertEqual(link.get_attribute("href"), "https://commons.wikimedia.org/wiki/File:Red_fox_in_snow.jpg")
+        self.assertEqual(link.get_attribute("rel"), "noopener noreferrer")
+        self.assertEqual(pic.locator(".figure .oact").inner_text(), "Save")
+        self.assertGreater(pic.locator("img").bounding_box()["height"], 0)
+        self.assertEqual(self.page.locator(".msg .md pre").count(), 0)
+
+    def test_a_phrase_with_no_picture_leaves_nothing_behind(self):
+        self.pictures([])
+        self.page.evaluate(
+            "md=>renderMsg('bot', md)",
+            "Text first." + NEWLINE + NEWLINE + "```picture" + NEWLINE + "zzqxv nothing at all" + NEWLINE + "```",
+        )
+        self.wait_js("document.querySelectorAll('.msg .webpic').length===0")
+        self.assertEqual(self.page.locator(".msg .md img").count(), 0)
+        self.assertIn("Text first.", self.page.locator(".msg .md").inner_text())
+
+    def test_a_reply_that_re_renders_asks_for_its_picture_once(self):
+        from test_webpicture import page
+
+        asked = self.pictures([page(1)])
+        block = "```picture" + NEWLINE + "red fox asked once" + NEWLINE + "```"
+        self.page.evaluate(
+            """md => { renderMsg('bot', md);
+            const el = document.querySelector('.msg:last-child .md') || document.querySelectorAll('.msg .md')[0];
+            for (let i = 0; i < 5; i++) setMd(el, 'Streaming ' + i + String.fromCharCode(10) + String.fromCharCode(10) + md); }""",
+            block,
+        )
+        self.wait_js("(()=>{const i=document.querySelector('.msg .webpic img');return i&&i.complete;})()")
+        self.page.wait_for_timeout(200)
+        self.assertEqual(len(asked), 1, asked)
+
+    def test_a_picture_phrase_is_text_not_markup(self):
+        self.pictures([])
+        self.page.evaluate(
+            "md=>renderMsg('bot', md)",
+            "```picture" + NEWLINE + '"><img src=x onerror=window.__xss=1>' + NEWLINE + "```",
+        )
+        self.page.wait_for_timeout(300)
+        self.assertIsNone(self.page.evaluate("window.__xss"))
+
     def test_a_model_cannot_smuggle_a_base64_image(self):
         # One reply arrived carrying a fabricated data:image/png;base64 blob.
         self.page.evaluate("""() => {

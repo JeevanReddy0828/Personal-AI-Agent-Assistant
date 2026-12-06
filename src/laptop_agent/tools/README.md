@@ -132,6 +132,7 @@ in words, and add a contract row in `selfcheck.py`. Then `tests/test_<tool>.py`.
 | `email.py` | IMAP search, unread and digest; SMTP and OAuth (Gmail, Outlook) drafts and sends, which ask first. |
 | `obsidian.py` | Your Obsidian vault: search, read, save notes, link-aware answers, an audit. |
 | `imagegen.py` | Text-to-image through NVIDIA's hosted FLUX models. |
+| `webpicture.py` | A photo for a reply from Wikimedia Commons, saved under `images/` with its credit; contacts Wikimedia hosts only. |
 | `__init__.py` | Package marker. |
 
 ## Read next
