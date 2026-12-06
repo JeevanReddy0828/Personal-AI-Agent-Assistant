@@ -648,6 +648,8 @@ class AgentMode:
                     self.context.scheduler.mark_ran(pending.id, moment, "stopped")
                 raise
             except Exception as exc:
+                # Kept only as last_status, a job that crashed never reached the failure log or Setup.
+                record_failure("scheduler/job", exc, id=job.id, kind=job.kind)
                 status, message = "failed", str(exc)
             self.context.scheduler.mark_ran(job.id, datetime.now().astimezone(), status)
             ran.append({"id": job.id, "kind": job.kind, "spec": job.spec, "status": status, "message": message})

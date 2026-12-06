@@ -789,12 +789,15 @@ def _schedule_ticker(interval: float = 60.0) -> None:
         while not stop.wait(interval):
             try:
                 asyncio.run(_orchestrator.run_due_schedules())
-                _housekeeping()
             except Exception as exc:
                 # Never let one scheduled run take down the ticker - but a ticker that
                 # swallows failures silently means scheduled jobs can stop working and
                 # nobody finds out until they are missed.
                 record_failure("scheduler/tick", exc)
+            try:  # apart: a scheduling error skipped that minute's housekeeping too
+                _housekeeping()
+            except Exception as exc:
+                record_failure("housekeeping", exc)
 
     threading.Thread(target=loop, daemon=True).start()
 
