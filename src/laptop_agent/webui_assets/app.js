@@ -3057,16 +3057,20 @@ function routeLine(st){
   ideExplainBtn.onclick=ideExplain;
   document.getElementById('ideClear').onclick=()=>{ideOut.textContent='';ideLinesOut=0;ideError='';};
 
-  /* ---- the typed course (#/code/course): Python, SQL, Rust and JavaScript, basics to advanced.
-     The learner types each lesson's program; every key is checked against it. A wrong key is
-     never written: the page says what looks wrong and lets them try again, and on the third miss
-     at the same spot it shows the right character and what it does (course.py's hints), with
-     Ask J.A.R.V.I.S for more. Indentation after Enter is filled in. Progress stays in this browser. */
-  const C_KEY='jarvisCourse', C_TRIES=3;
+  /* ---- the course (#/code/course): Python, SQL, Rust and JavaScript, basics to advanced.
+     Each lesson is three steps. Learn: the idea with worked examples. Example: the lesson's
+     program run a line at a time, each line's effect drawn on the stage (variables as boxes,
+     lists, calls, output; for SQL the order a query really runs in and the rows that made it).
+     Try it: a task on a blank editor, read as it is typed. Finished lines are checked at once
+     here (typos of names the language knows, colons, brackets, quotes), the goal list ticks as
+     the code meets it, and J.A.R.V.I.S reads each finished line too. A mistake is pointed at
+     first; what to write appears only on the third time the line is left still wrong, and the
+     hints go one at a time. JavaScript runs in the sealed sandbox and SQL on a throwaway copy
+     of the course database on the server; Python and Rust are judged by J.A.R.V.I.S. The
+     stage's runs come from course_visuals.py; nothing of the learner's is run but JS and SQL. */
+  const C_KEY='jarvisCourse', C_CHANCES=3;
   const cEl=id=>document.getElementById(id);
-  const cInput=cEl('cInput'), cType=cEl('cType'), cFeedback=cEl('cFeedback');
-  let course=null, cLang='python', cLesson=null, cPos=0, cMiss=0, cSlips=0, cKeys=0, cT0=0, cRevealed=false, cAskAbort=null;
-  let cSaved={lang:'python',at:{},done:{}};
+  let course=null, cLang='python', cLesson=null, cStep='learn', cSaved={lang:'python',at:{},done:{},xp:0,days:[]};
   try{const s=JSON.parse(localStorage.getItem(C_KEY)||'null');if(s&&typeof s==='object')cSaved=Object.assign(cSaved,s);}catch(e){}
   function cSave(){try{localStorage.setItem(C_KEY,JSON.stringify(cSaved));}catch(e){}}
   // Hoisted and called by setView, which can run on load before the consts above exist: it
@@ -3076,20 +3080,20 @@ function routeLine(st){
     t=t==='playground'?'playground':'course';
     el('course').hidden=t!=='course';el('playground').hidden=t!=='playground';
     document.querySelectorAll('.codetab').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===t)));
-    el('codeSub').textContent=t==='course'?'Learn by typing every line. J.A.R.V.I.S checks each key as you go.':'JavaScript, run in a sealed sandbox in this browser, with no access to the app or your files.';
+    el('codeSub').textContent=t==='course'?'Learn it, watch it run, then write it yourself while J.A.R.V.I.S reads along.':'JavaScript, run in a sealed sandbox in this browser, with no access to the app or your files.';
     try{localStorage.setItem('jarvisCodeTab',t);}catch(e){}
     if(t==='course')queueMicrotask(()=>loadCourse());
   }
   document.querySelectorAll('.codetab').forEach(b=>{b.onclick=()=>{location.hash='#/code/'+b.dataset.tab;};});
   async function loadCourse(){
-    if(course){return;}
+    if(course)return;
     try{
       const r=await fetch('/api/course');const d=await r.json();
       if(!r.ok||!d.ok)throw new Error(d.message||'The course did not load.');
       course=d;
-    }catch(err){cEl('cTitle').textContent='The course could not load';cEl('cExplain').textContent=String((err&&err.message)||err);return;}
+    }catch(err){cEl('cTitle').textContent='The course could not load';cEl('cTeach').textContent=String((err&&err.message)||err);return;}
     cLang=course.languages.some(l=>l.id===cSaved.lang)?cSaved.lang:'python';
-    cRenderLangs();cOpen(cSaved.at[cLang]);
+    cRenderLangs();cOpen(cSaved.at[cLang]);cHud();
   }
   function cLanguage(){return course.languages.find(l=>l.id===cLang);}
   function cRenderLangs(){
@@ -3098,6 +3102,7 @@ function routeLine(st){
       b.setAttribute('aria-checked',String(l.id===cLang));b.textContent=l.name;
       b.onclick=()=>{cLang=l.id;cSaved.lang=l.id;cSave();cRenderLangs();cOpen(cSaved.at[l.id]);};box.appendChild(b);});
   }
+  function cStars(n){return '\u2605'.repeat(n)+'\u2606'.repeat(3-n);}
   function cRenderList(){
     const lang=cLanguage(), nav=cEl('cLessons');nav.textContent='';
     const done=lang.lessons.filter(l=>cSaved.done[l.id]).length;
@@ -3107,143 +3112,431 @@ function routeLine(st){
       const h=document.createElement('div');h.className='clvl';h.textContent=level[0].toUpperCase()+level.slice(1);nav.appendChild(h);
       items.forEach(l=>{const b=document.createElement('button');b.type='button';b.className='citem'+(cLesson&&l.id===cLesson.id?' on':'')+(cSaved.done[l.id]?' done':'');
         b.textContent=l.title;if(cLesson&&l.id===cLesson.id)b.setAttribute('aria-current','true');
-        b.onclick=()=>cOpen(l.id,true);nav.appendChild(b);});
+        const d=cSaved.done[l.id];if(d&&d.stars){const s=document.createElement('span');s.className='cst';s.textContent=cStars(d.stars);b.appendChild(s);}
+        b.onclick=()=>cOpen(l.id);nav.appendChild(b);});
     });
   }
-  function cOpen(id,focus){
+  function cOpen(id){
     const lang=cLanguage();
     cLesson=lang.lessons.find(l=>l.id===id)||lang.lessons.find(l=>!cSaved.done[l.id])||lang.lessons[0];
     cSaved.at[cLang]=cLesson.id;cSave();
-    cPos=0;cMiss=0;cSlips=0;cKeys=0;cT0=0;cRevealed=false;
-    cEl('cLevel').textContent=lang.name+' · '+cLesson.level;cEl('cTitle').textContent=cLesson.title;
-    setMd(cEl('cExplain'),cLesson.explain+(cLang==='sql'?'\n\nThe tables you are querying: `people` (id, name, city, age) and `orders` (id, person_id, item, amount).':''));
-    cEl('cDone').hidden=true;cEl('cNext').hidden=true;cEl('cAsk').hidden=true;cEl('cExp').textContent='';
-    cSay('Type the code below, starting at the highlighted character. Indentation after Enter is filled in for you.','');
-    cRenderList();cRender();cStats();
-    if(focus)cInput.focus();
+    cEl('cLevel').textContent=lang.name+' \u00b7 '+cLesson.level;cEl('cTitle').textContent=cLesson.title;
+    setMd(cEl('cTeach'),cLesson.teach);
+    cEl('cNext').hidden=true;
+    cExampleReset();cTryReset();cRenderList();cGo('learn');
   }
-  function cShow(ch){return ch==='\n'?'Enter':ch===' '?'a space':'"'+ch+'"';}
-  function cSay(text,kind){cFeedback.textContent=text;cFeedback.className='cfeedback'+(kind?' '+kind:'');}
-  function cRender(){
-    const code=cLesson.code;cType.textContent='';
-    const ok=document.createElement('span');ok.className='ok';ok.textContent=code.slice(0,cPos);cType.appendChild(ok);
-    if(cPos<code.length){
-      const ch=code[cPos], cur=document.createElement('span');
-      cur.className='cur'+(cMiss?' miss':'')+(cRevealed?' reveal':'');
-      cur.textContent=ch==='\n'?'↵\n':ch;cType.appendChild(cur);
-      const rest=document.createElement('span');rest.className='ghost';rest.textContent=code.slice(cPos+1);cType.appendChild(rest);
-      const shown=cur.offsetTop-cType.clientHeight/2;if(shown>0||cType.scrollTop)cType.scrollTop=Math.max(0,shown);
+  function cGo(step){
+    cStep=step;
+    ['learn','example','try'].forEach(s=>{cEl('c'+s[0].toUpperCase()+s.slice(1)).hidden=s!==step;});
+    document.querySelectorAll('.cstep').forEach(b=>{const on=b.dataset.step===step;b.setAttribute('aria-selected',String(on));b.classList.toggle('on',on);});
+    if(step==='try')setTimeout(()=>cEl('cEditor').focus(),0);
+  }
+  document.querySelectorAll('.cstep').forEach(b=>{b.onclick=()=>cGo(b.dataset.step);});
+  cEl('cToExample').onclick=()=>cGo('example');
+  cEl('cToTry').onclick=()=>cGo('try');
+
+  /* -- the stage: what a line just did -- */
+  const TYPE_WORD={int:'number',float:'decimal',str:'text',bool:'true/false',none:'nothing',list:'list',dict:'dictionary',function:'function',class:'type',object:'object',generator:'generator',other:'value'};
+  const SQL_ORDER=['FROM','JOIN','WHERE','GROUP BY','HAVING','SELECT','ORDER BY','LIMIT'];
+  const SQL_WHY={'FROM':'first it picks the table','JOIN':'then pairs rows with the second table','WHERE':'then throws away rows that fail the test','GROUP BY':'then deals rows into groups','HAVING':'then throws away groups that fail','SELECT':'only now picks the columns','ORDER BY':'then sorts what is left','LIMIT':'and finally keeps the first few'};
+  const ORDINAL=['1st','2nd','3rd','4th','5th','6th','7th','8th'];
+  let cPrevVars=[], cExLine=0, cPlayT=0, cQueue=[], cAuto=0;
+  function cBox(v,state){
+    const el=document.createElement('div');el.className='vbox t-'+(TYPE_WORD[v.type]?v.type:'other')+(state?' '+state:'');
+    const name=document.createElement('div');name.className='vname';name.textContent=v.name;
+    const kind=document.createElement('div');kind.className='vtype';kind.textContent=v.type==='object'?v.value:(TYPE_WORD[v.type]||v.type);
+    let body;
+    if(v.type==='list'&&v.items){
+      body=document.createElement('div');body.className='vlist';
+      if(!v.items.length){const e=document.createElement('span');e.className='vempty';e.textContent='empty';body.appendChild(e);}
+      v.items.forEach((item,i)=>{const cell=document.createElement('div');cell.className='vcell';cell.appendChild(cCube(item));
+        const ix=document.createElement('span');ix.className='vix';ix.textContent='['+i+']';cell.appendChild(ix);body.appendChild(cell);});
+    }else if((v.type==='dict'&&v.pairs)||(v.type==='object'&&v.fields)){
+      body=document.createElement('div');body.className='vcards';const rows=v.pairs||v.fields;
+      if(!rows.length){const e=document.createElement('span');e.className='vempty';e.textContent='empty';body.appendChild(e);}
+      rows.forEach(([k,val])=>{const r=document.createElement('div');r.className='vcard';
+        const kk=document.createElement('span');kk.className='vk';kk.textContent=k;const vv=document.createElement('span');vv.className='vv';vv.textContent=val;
+        r.append(kk,vv);body.appendChild(r);});
+    }else body=cCube(v.type==='function'?'\u0192':v.type==='class'?'T':v.type==='generator'?'\u27f3':v.value);
+    el.append(name,body,kind);return el;
+  }
+  function cCube(text){
+    const cube=document.createElement('div');cube.className='cube';
+    const front=document.createElement('div');front.className='f front'+(String(text).length>6?' long':'');front.textContent=text;
+    const top=document.createElement('div');top.className='f top';const side=document.createElement('div');side.className='f side';
+    cube.append(front,top,side);return cube;
+  }
+  const cSame=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  function cCaption(run,line){
+    if(run.skipped)return 'Line '+line+' is skipped: the test before it was false, so this branch never runs.';
+    if(cLang==='sql'){
+      const n=run.result?run.result.rows.length:0;
+      return run.result?'Line '+line+': the query runs. '+n+' row'+(n===1?'':'s')+' made it into the result: they are the bright ones in the table, and the faded rows were left out.'
+        :'Line '+line+': '+(run.note?run.note[0].toUpperCase()+run.note.slice(1):'done')+'. The tables show the data as it is now.';
     }
+    const bits=[], before=new Map(cPrevVars.map(v=>[v.name,v]));
+    (run.vars||[]).forEach(v=>{const was=before.get(v.name);
+      if(!was)bits.push('made '+v.name+(['function','class','list','dict','object','generator'].indexOf(v.type)>=0?' (a '+TYPE_WORD[v.type]+')':' = '+v.value));
+      else if(!cSame(was,v))bits.push(v.name+' is now '+(['list','dict','object'].indexOf(v.type)>=0?'changed':v.value));});
+    if(run.frame)bits.push('inside '+run.frame.name+'()');
+    if(run.out&&run.out.length)bits.push('printed '+run.out.map(o=>'"'+o+'"').join(', '));
+    let text='Line '+line+': '+(bits.length?bits.join(', '):'sets things up for what comes next');
+    if(run.note)text+='. '+run.note[0].toUpperCase()+run.note.slice(1);
+    return text+'.';
   }
-  function cStats(){
-    const acc=cKeys?Math.round(100*(cKeys-cSlips)/cKeys):100, lines=cLesson.code.slice(0,cPos).split('\n').length;
-    cEl('cStats').textContent='Line '+lines+' of '+cLesson.code.split('\n').length+' · '+acc+'% accurate · '+cSlips+' slip'+(cSlips===1?'':'s');
+  function cPlayRun(run,line){
+    const cap=cEl('cCaption');cap.textContent=cCaption(run,line);cap.classList.remove('pop');void cap.offsetWidth;cap.classList.add('pop');
+    cMarkLine(line,run.skipped?'skip':'ran');
+    if(run.skipped)return;
+    if(cLang==='sql'){cSqlShow(cEl('cSql'),run,cLesson.code);return;}
+    const mem=cEl('cMem'), before=new Map(cPrevVars.map(v=>[v.name,v]));mem.textContent='';
+    (run.vars||[]).forEach(v=>{const was=before.get(v.name);mem.appendChild(cBox(v,!was?'new':cSame(was,v)?'':'changed'));});
+    cPrevVars=run.vars||[];
+    const fr=cEl('cFrame');
+    if(run.frame){fr.hidden=false;fr.textContent='';const h=document.createElement('div');h.className='cframe-h';h.textContent=run.frame.name+'() \u2014 its own variables';fr.appendChild(h);
+      const box=document.createElement('div');box.className='cmem';(run.frame.vars||[]).forEach(v=>box.appendChild(cBox(v,'new')));fr.appendChild(box);}
+    else fr.hidden=true;
+    (run.out||[]).forEach(o=>{const ln=document.createElement('div');ln.className='ctl new';ln.textContent=o;cEl('cTermOut').appendChild(ln);});
+    cEl('cTermOut').scrollTop=cEl('cTermOut').scrollHeight;
   }
-  // The word the cursor is in, so a hint can name it ("You are in the middle of print").
-  function cWord(){
-    const code=cLesson.code, w=/[A-Za-z0-9_]/;let a=cPos,b=cPos;
-    if(!w.test(code[cPos]||''))return '';
-    while(a>0&&w.test(code[a-1]))a--;while(b<code.length&&w.test(code[b]))b++;
-    return code.slice(a,b);
+  function cMarkLine(line,kind){
+    cEl('cCode').querySelectorAll('.cl').forEach((el,i)=>{el.classList.toggle('now',i===line-1);if(i===line-1){el.classList.remove('ran','skip');el.classList.add(kind);}});
   }
-  function cKeyword(word){
-    const k=(course.keywords[cLang]||{});
-    return k[word]||k[word.toUpperCase()]||'';
+  function cExampleReset(){
+    clearTimeout(cPlayT);cPlayT=0;cQueue=[];cPrevVars=[];cExLine=0;
+    const code=cEl('cCode');code.textContent='';
+    cLesson.code.split('\n').forEach((text,i)=>{const row=document.createElement('div');row.className='cl';
+      const n=document.createElement('span');n.className='cln';n.textContent=i+1;const t=document.createElement('span');t.textContent=text||' ';row.append(n,t);code.appendChild(row);});
+    cEl('cMem').textContent='';cEl('cTermOut').textContent='';cEl('cFrame').hidden=true;
+    const sql=cLang==='sql';cEl('cMemWrap').hidden=sql;cEl('cTerm').hidden=sql;cEl('cSql').hidden=!sql;
+    if(sql)cSqlBase(cEl('cSql'),cLesson.code);
+    cEl('cCaption').textContent=sql?'Press Run to see the order SQL really works in. It is not the order you write it.':'Press Run line 1 and watch what the computer does with it.';
+    cEl('cToTry').classList.remove('glow');
+    cExButton();
   }
-  // What looks wrong about the key just pressed, without giving the answer away.
-  function cDiagnose(got,want){
-    const code=cLesson.code, word=cWord(), quotes='"\'`', brackets='()[]{}<>';
-    if(want==='\n')return got===' '?'No space here: this line is finished.':'This line is already complete.';
-    if(got==='\n')return 'Not the end of the line yet: there is more to type on it.';
-    if(got.toLowerCase()===want.toLowerCase())return 'Right letter, wrong case: '+(cLang==='sql'?'SQL keywords here are written in capitals.':'capitals matter here.');
-    if(got===code[cPos+1])return 'That is the character after the next one: one was skipped.';
-    if(want===' ')return 'Something comes before that: look at the gap.';
-    if(got===' ')return 'No space here.';
-    if(quotes.includes(got)&&quotes.includes(want))return 'A quote goes here, but a different kind.';
-    if(brackets.includes(got)&&brackets.includes(want))return 'A bracket goes here, but not that one.';
-    if(/\d/.test(got)&&/\d/.test(want))return 'Check the number.';
-    if(word)return cShow(got)+' is not next in '+(cKeyword(word)?'the keyword':'the name')+' "'+word+'".';
-    return cShow(got)+' is not the next character.';
+  function cExButton(){
+    const total=cLesson.code.split('\n').length, b=cEl('cStepBtn');
+    b.textContent=cExLine>=total?'Run again':'Run line '+(cExLine+1);
+    cEl('cExStat').textContent=cExLine?cExLine+' of '+total+' lines run':'';
+    if(cExLine>=total)cEl('cToTry').classList.add('glow');
   }
-  function cHint(want){
-    const word=cWord(), sym=(course.language_symbols[cLang]||{})[want]||course.symbols[want]||'';
-    if(word&&/[A-Za-z0-9_]/.test(want)){const kw=cKeyword(word);return kw?kw:'It is part of the name "'+word+'".';}
-    return sym;
+  function cRunNext(){
+    const lines=cLesson.code.split('\n'), runs=(course.visuals[cLesson.id]||[]);
+    if(cExLine>=lines.length){cExampleReset();}
+    while(cExLine<lines.length-1&&!lines[cExLine].trim())cExLine++;   // blank lines have nothing to show
+    const index=cExLine++, list=runs[index]||[];
+    if(!list.length){cMarkLine(index+1,'ran');const cap=cEl('cCaption');
+      cap.textContent='Line '+(index+1)+': '+(cLang==='sql'?(cSqlLight(cEl('cSql'),lines.slice(0,cExLine).join('\n'))||'part of the statement; it runs when the statement ends with ;'):'structure only: nothing happens on this line by itself.');}
+    else if(cLang==='sql')cSqlLight(cEl('cSql'),lines.slice(0,cExLine).join('\n'));
+    list.forEach(run=>cQueue.push([run,index+1]));
+    if(!cPlayT)cPump();
+    cExButton();
   }
-  function cFeed(ch){
-    if(!cLesson||cPos>=cLesson.code.length)return;
-    if(!cT0)cT0=performance.now();
-    const code=cLesson.code, want=code[cPos];cKeys++;
-    if(ch===want){
-      cPos++;if(want==='\n')while(code[cPos]===' ')cPos++;
-      if(cRevealed)cSay('That is it. Keep going.','good');else if(cMiss)cSay('Fixed it. Keep going.','good');else if(cFeedback.classList.contains('bad'))cSay('','');
-      cMiss=0;cRevealed=false;cEl('cAsk').hidden=true;
-      if(cPos>=code.length){cFinish();return;}
-      cRender();cStats();return;
-    }
-    cMiss++;cSlips++;
-    cType.classList.remove('shake');void cType.offsetWidth;cType.classList.add('shake');
-    if(cMiss>=C_TRIES){
-      cRevealed=true;const hint=cHint(want);
-      cSay('The next character is '+cShow(want)+'.'+(hint?' '+hint:'')+' Type it to go on.','reveal');
-      cEl('cAsk').hidden=false;
-    }else{
-      const left=C_TRIES-cMiss;
-      cSay(cDiagnose(ch,want)+' Try again: '+left+' more '+(left===1?'try':'tries')+' before I show you.','bad');
-    }
-    cRender();cStats();
+  function cPump(){const next=cQueue.shift();if(!next){cPlayT=0;return;}cPlayRun(next[0],next[1]);cPlayT=setTimeout(cPump,reducedMotion.matches?80:(cQueue.length>2?520:850));}
+  cEl('cStepBtn').onclick=()=>{clearInterval(cAuto);cAuto=0;cRunNext();};
+  cEl('cPlayAll').onclick=()=>{clearInterval(cAuto);cExampleReset();cRunNext();
+    cAuto=setInterval(()=>{if(cExLine>=cLesson.code.split('\n').length){clearInterval(cAuto);cAuto=0;return;}if(!cQueue.length&&!cPlayT)cRunNext();},reducedMotion.matches?150:600);};
+  cEl('cRestartEx').onclick=()=>{clearInterval(cAuto);cAuto=0;cExampleReset();};
+  /* -- SQL on the stage: the run order, the tables, the result -- */
+  function cSqlBase(box,code){
+    box.textContent='';
+    const pipe=document.createElement('div');pipe.className='cpipe';
+    SQL_ORDER.forEach((s,i)=>{const chip=document.createElement('div');chip.className='cchip';chip.dataset.stage=s;
+      const n=document.createElement('b');n.textContent=i+1;const t=document.createElement('span');t.textContent=s;chip.append(n,t);pipe.appendChild(chip);});
+    const tables=document.createElement('div');tables.className='ctables';
+    Object.keys(course.sql_tables).filter(name=>new RegExp('\\b'+name+'\\b','i').test(code)).forEach(name=>tables.appendChild(cTable(name,course.sql_tables[name],null)));
+    const res=document.createElement('div');res.className='cresult';
+    box.append(pipe,tables,res);
   }
-  function cFinish(){
-    const secs=Math.max(1,Math.round((performance.now()-cT0)/1000)), acc=cKeys?Math.round(100*(cKeys-cSlips)/cKeys):100;
-    cSaved.done[cLesson.id]={acc:acc,secs:secs,at:Date.now()};cSave();
-    cRender();cStats();
-    cSay('Lesson complete: '+acc+'% accurate in '+secs+'s. '+(cLang==='sql'?'This is what the query returns:':'This is what it prints:'),'good');
-    cEl('cOutTitle').textContent=cLang==='sql'?'Result':'Output';cEl('cOut').textContent=cLesson.output;cEl('cDone').hidden=false;
-    const lessons=cLanguage().lessons, i=lessons.findIndex(l=>l.id===cLesson.id);
-    cEl('cNext').hidden=i>=lessons.length-1;cRenderList();
+  function cTable(name,t,reached){
+    const card=document.createElement('div');card.className='ctable';
+    const h=document.createElement('div');h.className='ctable-h';h.textContent=name;card.appendChild(h);
+    const grid=document.createElement('table'), head=document.createElement('tr');
+    (t.cols||[]).forEach(c=>{const th=document.createElement('th');th.textContent=c;head.appendChild(th);});grid.appendChild(head);
+    (t.rows||[]).forEach((row,i)=>{const tr=document.createElement('tr');if(reached)tr.className=reached.indexOf(i)>=0?'hit':'miss';
+      row.forEach(c=>{const td=document.createElement('td');td.textContent=c;tr.appendChild(td);});grid.appendChild(tr);});
+    card.appendChild(grid);return card;
   }
-  cInput.addEventListener('input',()=>{
-    const v=cInput.value;cInput.value='';
-    if(!v)return;
-    if(v.length>3){cSay('Type it yourself: pasting skips the part that teaches.','bad');return;}
-    for(const ch of v.replace(/\r/g,''))cFeed(ch);
-  });
-  cInput.addEventListener('keydown',e=>{
-    if(e.key==='Tab'){if(!e.shiftKey&&cLesson&&cLesson.code[cPos]===' '){e.preventDefault();while(cLesson.code[cPos]===' ')cFeed(' ');}return;}
-    if(e.key==='Backspace'){e.preventDefault();cSay('Nothing to delete: a wrong key is never written, so just type the right one.','');}
-  });
-  cType.addEventListener('mousedown',e=>{e.preventDefault();cInput.focus();});
-  cEl('cRestart').onclick=()=>cOpen(cLesson&&cLesson.id,true);
-  cEl('cNext').onclick=()=>{const ls=cLanguage().lessons, i=ls.findIndex(l=>l.id===cLesson.id);if(ls[i+1])cOpen(ls[i+1].id,true);};
-  cEl('cAsk').onclick=async()=>{
-    if(cAskAbort){cAskAbort.abort();return;}
-    const code=cLesson.code, want=code[cPos], line=code.slice(0,cPos).split('\n').length;
-    const out=cEl('cExp'), btn=cEl('cAsk'), request=uuid();cAskAbort=new AbortController();btn.textContent='Stop';
-    out.innerHTML='<span class="think" role="status" aria-label="Working"><i></i></span>';
-    let text='', done=null;
-    try{
-      const r=await fetch('/api/explain',{method:'POST',headers:{'Content-Type':'application/json','X-Jarvis-Request':request},signal:cAskAbort.signal,
-        body:JSON.stringify({code:code,language:cLang,stuck:'On line '+line+' they missed the next character three times; it is '+cShow(want)+'.'})});
-      if(!r.ok)throw new Error((await r.json()).message||'Request failed');
-      const reader=r.body.getReader(), dec=new TextDecoder();let buf='';
-      while(true){
-        const {done:fin,value}=await reader.read();if(fin)break;
-        buf+=dec.decode(value,{stream:true});let i;
-        while((i=buf.indexOf('\n\n'))>=0){
-          const ln=buf.slice(0,i);buf=buf.slice(i+2);if(!ln.startsWith('data:'))continue;
-          let ev;try{ev=JSON.parse(ln.slice(5).trim());}catch(err){continue;}
-          if(ev.type==='token'){text+=ev.text;out.innerHTML=mdToHtml(text);}
-          else if(ev.type==='reset'){text='';out.innerHTML='';}
-          else if(ev.type==='done')done=ev;
-        }
-      }
-      if(done&&!done.ok)out.textContent=done.message||'Could not explain that.';
-      else setMd(out,(done&&done.message)||text||'Connection ended before the explanation completed.');
-    }catch(err){
-      if(err&&err.name==='AbortError'){fetch('/api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:request})}).catch(()=>{});setMd(out,text||'_(stopped)_');}
-      else out.textContent='Could not explain: '+((err&&err.message)||err);
-    }finally{cAskAbort=null;btn.textContent='Ask J.A.R.V.I.S';cInput.focus();}
+  // Lights the stages the statement being written has, in the order SQL runs them; says what a new one does.
+  function cSqlLight(box,typed){
+    const text=typed.toUpperCase().replace(/'[^']*'?/g,"''"), stmt=text.slice(text.lastIndexOf(';',text.length-2)+1);
+    let said='';
+    SQL_ORDER.forEach((s,i)=>{const chip=box.querySelector('.cchip[data-stage="'+s+'"]');if(!chip)return;
+      const on=new RegExp('\\b'+s.replace(' ','\\s+')+'\\b').test(stmt), was=chip.classList.contains('lit');
+      chip.classList.toggle('lit',on);
+      if(on&&!was){chip.classList.remove('pop');void chip.offsetWidth;chip.classList.add('pop');said=s+' runs '+ORDINAL[i]+': '+SQL_WHY[s]+'.'+(s==='SELECT'?' You write it first, but it waits for the rows.':'');}});
+    return said;
+  }
+  function cSqlShow(box,run,code){
+    const tables=box.querySelector('.ctables'), res=box.querySelector('.cresult');
+    const result=run.result||(run.cols?{cols:run.cols,rows:run.rows}:null);
+    tables.textContent='';
+    Object.keys(run.tables||{}).filter(name=>new RegExp('\\b'+name+'\\b','i').test(code))
+      .forEach(name=>tables.appendChild(cTable(name,run.tables[name],result?((run.reached||{})[name]||[]):null)));
+    res.textContent='';
+    if(result){const card=cTable('result',result,null);card.classList.add('isresult');res.appendChild(card);}
+  }
+
+  /* -- Try it: a blank editor, read line by line -- */
+  let cTried=0, cHintsUsed=0, cIssueSeen={}, cLastLine=-1, cReviewAt=0, cReviewed='', cReviewAbort=null, cLintT=0;
+  const cEditor=cEl('cEditor');
+  function cTryReset(){
+    cTried=0;cHintsUsed=0;cIssueSeen={};cLastLine=-1;cReviewed='';cRun=0;
+    if(cReviewAbort){cReviewAbort.abort();cReviewAbort=null;}
+    const ch=cLesson.challenge;
+    setMd(cEl('cTask'),ch.task);
+    const goals=cEl('cGoals');goals.textContent='';
+    ch.goals.forEach(([label])=>{const li=document.createElement('li');li.textContent=label;goals.appendChild(li);});
+    const exp=cEl('cExpect');exp.textContent='';
+    if(ch.expected.cols)exp.appendChild(cTable('expected',ch.expected,null));else exp.textContent=ch.expected.output;
+    cEditor.value=(cSaved.drafts&&cSaved.drafts[cLesson.id])||'';
+    cEl('cTutor').textContent='';cEl('cHintBox').textContent='';cEl('cHint').textContent='Hint (3 left)';cEl('cCombo').hidden=true;
+    const sql=cLang==='sql';cEl('cTrySql').hidden=!sql;cEl('cTryOut').hidden=sql;cEl('cTryOutText').textContent='';
+    if(sql)cSqlBase(cEl('cTrySql'),'people orders');
+    cEl('cCheck').textContent=(cLang==='python'||cLang==='rust')?'Check with J.A.R.V.I.S':'Run & check';
+    cTryLines();cLint(false);
+  }
+  function cTryLines(){
+    const n=cEditor.value.split('\n').length;let s='';for(let i=1;i<=n;i++)s+=i+'\n';cEl('cGut').textContent=s;cEl('cGut').scrollTop=cEditor.scrollTop;
+  }
+  function cCursorLine(){return cEditor.value.slice(0,cEditor.selectionStart).split('\n').length-1;}
+  // Names each language knows, so a near miss ("pirnt") can be named a typo.
+  const C_KNOWN={
+    python:['print','input','len','range','int','str','float','list','dict','set','tuple','sum','max','min','sorted','return','def','class','import','from','for','while','if','elif','else','True','False','None','and','or','not','in','is','try','except','finally','raise','with','as','yield','async','await','lambda','pass','break','continue','self','append','upper','lower','items','keys','values','asyncio','dataclass','dataclasses','contextmanager','contextlib','gather','sleep','enumerate','isinstance','ZeroDivisionError','ValueError'],
+    sql:['SELECT','FROM','WHERE','ORDER','GROUP','BY','HAVING','LIMIT','JOIN','LEFT','INNER','ON','AS','AND','OR','NOT','IN','LIKE','COUNT','SUM','AVG','MIN','MAX','DISTINCT','INSERT','INTO','VALUES','UPDATE','SET','DELETE','CREATE','TABLE','INDEX','PRIMARY','KEY','INTEGER','TEXT','REAL','NULL','UNIQUE','WITH','CASE','WHEN','THEN','ELSE','END','OVER','PARTITION','ROW_NUMBER','RANK','DESC','ASC','COALESCE','people','orders','name','city','age','item','amount','person_id'],
+    rust:['fn','main','let','mut','println','format','struct','impl','enum','match','trait','for','in','if','else','while','loop','return','use','std','String','Vec','Option','Some','None','Result','Ok','Err','self','Self','push','len','iter','map','filter','collect','sum','unwrap','thread','spawn','join','move','HashMap','collections','insert','i32','u32','usize','f64','str','bool','true','false','vec','pub','const','from'],
+    javascript:['console','log','const','let','var','function','return','if','else','for','of','in','while','class','new','this','true','false','null','undefined','async','await','try','catch','finally','throw','JSON','stringify','parse','Object','keys','map','filter','reduce','length','toUpperCase','Promise','setTimeout','resolve','yield','constructor']
   };
+  function cDist(a,b){
+    if(Math.abs(a.length-b.length)>2)return 9;
+    const d=[];for(let i=0;i<=a.length;i++)d[i]=[i];for(let j=1;j<=b.length;j++)d[0][j]=j;
+    for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+    return d[a.length][b.length];
+  }
+  // Blanks the inside of each string so a word or bracket in text is never read as code.
+  function cStrip(line){return line.replace(/(["'`])(?:\\.|(?!\1).)*\1/g,m=>m[0]+' '.repeat(Math.max(0,m.length-2))+m[m.length-1]);}
+  function cComment(line){const m=cLang==='python'?line.indexOf('#'):cLang==='sql'?line.indexOf('--'):line.indexOf('//');return m>=0?line.slice(0,m):line;}
+  // What is wrong on the finished lines: what to say now, and the fix to show on the third try.
+  function cIssues(code,current){
+    const lines=code.split('\n'), out=[], known=C_KNOWN[cLang]||[], lang=cLanguage().name;
+    const declared=new Set();
+    const grab=(re,pick)=>{let m;while((m=re.exec(code)))pick(m).forEach(w=>declared.add(w));};
+    grab(/\b(?:def|class|let|const|var|function|fn|struct|enum|trait|mut)\s+([A-Za-z_]\w*)/g,m=>[m[1]]);
+    grab(/^\s*([A-Za-z_]\w*)\s*(?::[^=]*)?=/gm,m=>[m[1]]);
+    grab(/\bfor\s+(?:\(\s*(?:const|let)\s+)?([A-Za-z_]\w*)/g,m=>[m[1]]);
+    grab(/\(([^()]*)\)\s*(?::|=>|->|\{)/g,m=>m[1].match(/[A-Za-z_]\w*/g)||[]);
+    grab(/\bAS\s+([A-Za-z_]\w*)/gi,m=>[m[1]]);
+    grab(/\b([A-Za-z_]\w*)\s*:/g,m=>[m[1]]);   // object keys, struct fields, type hints
+    const depth=[];
+    lines.forEach((raw,i)=>{
+      const done=i!==current, line=cComment(cStrip(raw)), t=line.trim();
+      for(let k=0;k<line.length;k++){const c=line[k];
+        if('([{'.includes(c))depth.push([c,i]);
+        else if(')]}'.includes(c)){const want={')':'(',']':'[','}':'{'}[c];const open=depth.pop();
+          if(!open||open[0]!==want){if(done)out.push({line:i,key:'close'+c,say:'there is a '+c+' here with no '+want+' opening it',fix:'remove this '+c+', or add the '+want+' it closes'});if(open)depth.push(open);}}}
+      if(!done||!t)return;
+      const quotes=cLang==='rust'?['"']:['"',"'"];
+      quotes.forEach(q=>{const n=(raw.replace(/\\./g,'').split(q).length-1);
+        if(n%2)out.push({line:i,key:'q'+q,say:'a '+(q==='"'?'double':'single')+' quote is opened and never closed',fix:'add the closing '+q+' at the end of the text'});});
+      (line.match(/(^|[^.\w])([A-Za-z_]\w{2,})/g)||[]).map(w=>w.replace(/^[^A-Za-z_]+/,'')).forEach(w=>{
+        if(declared.has(w)||known.indexOf(w)>=0)return;
+        if(cLang==='sql'&&known.some(k=>k.toUpperCase()===w.toUpperCase()))return;
+        const cased=known.find(k=>k.toLowerCase()===w.toLowerCase());
+        if(cased){out.push({line:i,key:'case'+w,say:'"'+w+'": capital letters matter in '+lang,fix:'write it as "'+cased+'"'});return;}
+        let best='',bd=9;known.forEach(k=>{if(k.length<3)return;const d=cLang==='sql'?cDist(w.toUpperCase(),k.toUpperCase()):cDist(w,k);if(d<bd){bd=d;best=k;}});
+        if(bd>0&&bd<=(w.length>4?2:1))out.push({line:i,key:'typo'+w,say:'"'+w+'" is not a word '+lang+' knows',fix:'you meant "'+best+'"'});
+      });
+      if(cLang==='python'){
+        if(/^(if|elif|else|for|while|def|class|try|except|finally|with)\b/.test(t)&&!/:$/.test(t))out.push({line:i,key:'colon',say:'this line starts a block, and a block header ends with a colon',fix:'put : at the end of the line'});
+        if(/^(if|elif|while)\b[^=!<>]*[^=!<>]=[^=]/.test(t))out.push({line:i,key:'eq',say:'one = stores a value, but this line is comparing',fix:'use == to compare'});
+        if(/^print\s+[^(\s]/.test(t))out.push({line:i,key:'printp',say:'print needs brackets around what it prints',fix:'write print(...)'});
+        const next=lines[i+1];
+        if(/:$/.test(t)&&next!==undefined&&next.trim()&&i+1!==current&&next.match(/^\s*/)[0].length<=raw.match(/^\s*/)[0].length)out.push({line:i+1,key:'indent',say:'the line under a colon belongs to that block, so it is indented',fix:'add 4 spaces at the start of this line'});
+      }
+      if(cLang==='sql'){
+        if(/"[^"]*"/.test(raw))out.push({line:i,key:'dq',say:'SQL text values go in single quotes',fix:"write 'London', not \"London\""});
+        if(/==/.test(line))out.push({line:i,key:'eqeq',say:'SQL compares with a single =',fix:'use = instead of =='});
+      }
+      if(cLang==='rust'){
+        if(/\bprintln\s*\(/.test(line))out.push({line:i,key:'macro',say:'println is a macro, and macros are called with !',fix:'write println!(...)'});
+        if(/^let\b/.test(t)&&!/[;{(,.=|]$/.test(t))out.push({line:i,key:'semi',say:'a let statement ends with a semicolon',fix:'put ; at the end of the line'});
+        if(/'[^'\\]{2,}'/.test(raw)&&!/(<|&)\s*'[a-z]/.test(raw))out.push({line:i,key:'sq',say:'single quotes hold one character in Rust',fix:'use double quotes for text'});
+      }
+      if(cLang==='javascript'&&/\b(if|while)\s*\([^=!<>]*[^=!<>]=[^=]/.test(line))out.push({line:i,key:'eq',say:'one = stores a value, but this condition should compare',fix:'use === to compare'});
+    });
+    const unclosed=depth.find(d=>d[1]!==current&&d[1]<lines.length-1);
+    if(unclosed&&!(unclosed[0]==='{')&&current>unclosed[1]+1)out.push({line:unclosed[1],key:'open'+unclosed[0],say:'a '+unclosed[0]+' opened here is never closed',fix:'add the '+{'(':')','[':']','{':'}'}[unclosed[0]]+' that closes it'});
+    return out;
+  }
+  // Re-read the code. Leaving a line still wrong counts as a try at it; the fix shows on the third.
+  function cLint(left){
+    const code=cEditor.value, cur=cCursorLine(), issues=cIssues(code,cur), box=cEl('cIssues');
+    box.textContent='';
+    const live=new Set();
+    issues.forEach(is=>{const id=is.line+':'+is.key;live.add(id);
+      if(left&&is.line===cLastLine)cIssueSeen[id]=(cIssueSeen[id]||0)+1;
+      const tries=Math.max(1,cIssueSeen[id]||0), left_=C_CHANCES-tries, li=document.createElement('li');
+      li.className=tries>=C_CHANCES?'reveal':'bad';
+      const b=document.createElement('b');b.textContent='Line '+(is.line+1)+': ';li.appendChild(b);
+      li.appendChild(document.createTextNode(is.say+(tries>=C_CHANCES?'. '+is.fix[0].toUpperCase()+is.fix.slice(1)+'.':'. Have another look ('+left_+' more '+(left_===1?'go':'goes')+' before I show you).')));
+      box.appendChild(li);});
+    // A line being edited is not judged, so its count waits; a count goes once the line is fixed.
+    Object.keys(cIssueSeen).forEach(id=>{if(!live.has(id)&&Number(id.split(':')[0])!==cur)delete cIssueSeen[id];});
+    const bad=new Set(issues.map(i=>i.line));
+    let s='';code.split('\n').forEach((_,i)=>{s+=(bad.has(i)?'\u25cf ':'')+(i+1)+'\n';});cEl('cGut').textContent=s;
+    cEl('cDot').className='cdot'+(issues.length?' bad':code.trim()?' ok':'');
+    if(!issues.length){const li=document.createElement('li');li.className='good';li.textContent=code.trim()?'Every finished line reads fine so far.':'Start typing. I read each line as you finish it.';box.appendChild(li);}
+    const goals=cEl('cGoals').children;
+    cLesson.challenge.goals.forEach(([,pattern],i)=>{let flags=cLang==='sql'?'i':'',src=pattern;if(src.startsWith('(?m)')){src=src.slice(4);flags+='m';}
+      let met=false;try{met=new RegExp(src,flags).test(code);}catch(e){}
+      const g=goals[i];if(!g)return;const was=g.classList.contains('met');g.classList.toggle('met',met);
+      if(met&&!was){g.classList.add('pop');setTimeout(()=>g.classList.remove('pop'),600);}});
+    if(cLang==='sql'){const said=cSqlLight(cEl('cTrySql'),code);if(said&&!cReviewAbort)cEl('cTutor').textContent=said;}
+    return issues;
+  }
+  let cRun=0;
+  cEditor.addEventListener('input',()=>{
+    if(cLastLine<0)cLastLine=cCursorLine();   // the line being typed, so leaving it counts as a try
+    cTryLines();cSaved.drafts=cSaved.drafts||{};cSaved.drafts[cLesson.id]=cEditor.value;cSave();
+    clearTimeout(cLintT);cLintT=setTimeout(()=>cLint(false),250);
+  });
+  function cLeftLine(){
+    const cur=cCursorLine();if(cur===cLastLine)return;
+    const was=cLastLine, issues=cLint(true);cLastLine=cur;
+    if(was<0)return;
+    if(!(cEditor.value.split('\n')[was]||'').trim())return;
+    if(issues.some(i=>i.line===was)){cCombo(false);return;}
+    cCombo(true);cAddXp(2);cHud();
+    // J.A.R.V.I.S reads along: after a clean finished line, at most every few seconds.
+    if(Date.now()-cReviewAt>6000&&cEditor.value.trim()!==cReviewed)cReview(false);
+  }
+  cEditor.addEventListener('keyup',e=>{if(['Enter','ArrowUp','ArrowDown','PageUp','PageDown'].indexOf(e.key)>=0)cLeftLine();});
+  cEditor.addEventListener('click',cLeftLine);
+  cEditor.addEventListener('scroll',()=>{cEl('cGut').scrollTop=cEditor.scrollTop;});
+  cEditor.addEventListener('keydown',e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();cCheck();return;}
+    if(e.key==='Tab'&&!e.shiftKey&&!e.altKey){e.preventDefault();cEditor.setRangeText('    ',cEditor.selectionStart,cEditor.selectionEnd,'end');cEditor.dispatchEvent(new Event('input'));return;}
+    if(e.key==='Enter'&&!e.shiftKey){
+      // Keep the indentation, and step in after a line that opens a block.
+      const v=cEditor.value,a=cEditor.selectionStart,line=v.slice(v.lastIndexOf('\n',a-1)+1,a),ind=(line.match(/^\s*/)||[''])[0];
+      const more=/[:{(]\s*$/.test(cComment(line))?(cLang==='javascript'||cLang==='sql'?'  ':'    '):'';
+      e.preventDefault();cEditor.setRangeText('\n'+ind+more,a,cEditor.selectionEnd,'end');cEditor.dispatchEvent(new Event('input'));
+    }
+  });
+  async function cStream(body,onText){
+    const request=uuid();cReviewAbort=new AbortController();
+    let text='',done=null;
+    try{
+      const r=await fetch('/api/course/review',{method:'POST',headers:{'Content-Type':'application/json','X-Jarvis-Request':request},signal:cReviewAbort.signal,body:JSON.stringify(body)});
+      if(!r.ok)throw new Error((await r.json()).message||'Request failed');
+      const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
+      while(true){const {done:fin,value}=await reader.read();if(fin)break;buf+=dec.decode(value,{stream:true});let i;
+        while((i=buf.indexOf('\n\n'))>=0){const ln=buf.slice(0,i);buf=buf.slice(i+2);if(!ln.startsWith('data:'))continue;
+          let ev;try{ev=JSON.parse(ln.slice(5).trim());}catch(err){continue;}
+          if(ev.type==='token'){text+=ev.text;onText(text);}else if(ev.type==='reset'){text='';onText('');}else if(ev.type==='done')done=ev;}}
+    }catch(err){
+      if(err&&err.name==='AbortError'){fetch('/api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:request})}).catch(()=>{});return null;}
+      return {ok:false,message:'Could not reach J.A.R.V.I.S: '+((err&&err.message)||err),data:{}};
+    }finally{cReviewAbort=null;}
+    return done||{ok:!!text,message:text,data:{}};
+  }
+  async function cReview(final){
+    if(cReviewAbort)cReviewAbort.abort();
+    const code=cEditor.value;if(!code.trim())return null;
+    cReviewAt=Date.now();cReviewed=code.trim();
+    const out=cEl('cTutor');out.innerHTML='<span class="think" role="status" aria-label="Reading"><i></i></span>';cEl('cDot').classList.add('reading');
+    const done=await cStream({lesson:cLesson.id,code:code,final:final},t=>{out.innerHTML=mdToHtml(t);});
+    cEl('cDot').classList.remove('reading');
+    if(!done)return null;
+    setMd(out,done.message||'');
+    return done;
+  }
+  cEl('cAsk').onclick=()=>cReview(false);
+  cEl('cHint').onclick=()=>{
+    const hints=cLesson.challenge.hints;if(cHintsUsed>=hints.length)return;
+    const li=document.createElement('li');li.textContent=hints[cHintsUsed++];cEl('cHintBox').appendChild(li);
+    cEl('cHint').textContent=cHintsUsed>=hints.length?'No more hints':'Hint ('+(hints.length-cHintsUsed)+' left)';
+  };
+  function cRunJs(code){
+    return new Promise(resolve=>{
+      const run=++ideRunId, frame=document.createElement('iframe'), lines=[];let settle=0, error='';
+      frame.setAttribute('sandbox','allow-scripts');frame.title='Practice sandbox';frame.tabIndex=-1;
+      const finish=()=>{window.removeEventListener('message',on);frame.remove();resolve({lines,error});};
+      const on=e=>{if(e.source!==frame.contentWindow)return;const d=e.data;if(!d||typeof d!=='object'||d.ide!==run)return;
+        if(d.kind==='done'){clearTimeout(settle);settle=setTimeout(finish,400);return;}
+        if(d.kind==='error'){if(!error)error=String(d.text);}else lines.push(String(d.text==null?'':d.text));};
+      window.addEventListener('message',on);
+      frame.srcdoc=ideSrcdoc(code,run);ideHost.appendChild(frame);
+      settle=setTimeout(finish,3000);
+    });
+  }
+  async function cCheck(){
+    const code=cEditor.value;if(!code.trim()){cEl('cTutor').textContent='Write your program first, then check it.';return;}
+    cTried++;const ch=cLesson.challenge;let passed=false;
+    if(cLang==='javascript'){
+      const got=await cRunJs(code), want=ch.expected.output;
+      cEl('cTryOutText').textContent=got.lines.join('\n')+(got.error?(got.lines.length?'\n':'')+got.error:'');
+      passed=!got.error&&got.lines.join('\n')===want;
+      cEl('cTutor').textContent=passed?'Exactly right.':got.error?'It stopped with an error: '+got.error:'It ran, but printed something different from what the task asks. Compare it with "What it should print".';
+    }else if(cLang==='sql'){
+      const r=await fetch('/api/course/sql',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});const d=await r.json();
+      if(!d.ok){cEl('cTutor').textContent='SQLite says: '+(d.error||d.message);}
+      else{cSqlShow(cEl('cTrySql'),d,code+' people orders');
+        const want=ch.expected, rowsSorted=x=>JSON.stringify((x||[]).map(r=>JSON.stringify(r)).sort());
+        passed=cSame(d.cols,want.cols)&&cSame(d.rows,want.rows);
+        cEl('cTutor').textContent=passed?'Exactly the rows the task asks for.':!d.cols?'That ran but returned no rows: finish with a SELECT.'
+          :(cSame(d.cols,want.cols)&&rowsSorted(d.rows)===rowsSorted(want.rows))?'The right rows, in a different order. Check what the task says about order.'
+          :'It ran, but the result is not the one asked for. Compare it with the expected table.';}
+    }else{
+      const done=await cReview(true);
+      passed=!!(done&&done.ok&&done.data&&done.data.passed);
+    }
+    if(passed)cWin();else cCombo(false);
+  }
+  cEl('cCheck').onclick=cCheck;
+  function cWin(){
+    const stars=cHintsUsed===0&&cTried===1?3:cHintsUsed<=1&&cTried<=2?2:1;
+    const prev=cSaved.done[cLesson.id];
+    cSaved.done[cLesson.id]={stars:Math.max(stars,(prev&&prev.stars)||0),at:Date.now()};
+    const today=cToday();cSaved.days=(cSaved.days||[]).filter(d=>d!==today).concat([today]).slice(-60);
+    cAddXp(30+stars*20);cSave();cHud();cRenderList();cConfetti();
+    cPopBadge(cStars(stars)+'  Lesson done!');
+    const ls=cLanguage().lessons,i=ls.findIndex(l=>l.id===cLesson.id);
+    cEl('cNext').hidden=!ls[i+1];
+  }
+  cEl('cNext').onclick=()=>{const ls=cLanguage().lessons,i=ls.findIndex(l=>l.id===cLesson.id);if(ls[i+1])cOpen(ls[i+1].id);};
+  cEl('cClear').onclick=()=>{cEditor.value='';cEditor.dispatchEvent(new Event('input'));cEditor.focus();};
+
+  /* -- momentum: XP and levels, a day streak, clean lines in a row, stars, a burst on finishing -- */
+  let cStreakRun=0;
+  function cLevel(xp){let level=1,need=100;while(xp>=need){xp-=need;level++;need=100+level*25;}return {level,into:xp,need};}
+  function cToday(){const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();}
+  function cDays(){const days=new Set(cSaved.days||[]);let n=0;const d=new Date();if(!days.has(cToday()))d.setDate(d.getDate()-1);
+    while(days.has(d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate())){n++;d.setDate(d.getDate()-1);}return n;}
+  function cHud(){
+    const xp=cSaved.xp||0,l=cLevel(xp),s=cDays();
+    cEl('cLvlText').textContent='Level '+l.level+' \u00b7 '+xp+' XP';cEl('cLvlFill').style.width=Math.round(100*l.into/l.need)+'%';
+    cEl('cStreak').textContent=s?s+'-day streak':'Finish a lesson to start a streak';cEl('cStreak').classList.toggle('on',s>0);
+  }
+  function cAddXp(n){const before=cLevel(cSaved.xp||0).level;cSaved.xp=(cSaved.xp||0)+n;if(cLevel(cSaved.xp).level>before)cPopBadge('Level '+cLevel(cSaved.xp).level+'!');cSave();}
+  function cCombo(ok){
+    const el=cEl('cCombo');
+    if(!ok){cStreakRun=0;el.hidden=true;return;}
+    cStreakRun++;
+    if(cStreakRun>=2){el.hidden=false;el.textContent=cStreakRun+' clean lines';el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop');}
+    if([3,5,10].indexOf(cStreakRun)>=0)cPopBadge(cStreakRun+' clean lines in a row!');
+  }
+  function cPopBadge(text){const b=document.createElement('div');b.className='cbadge';b.textContent=text;cEl('cBadges').appendChild(b);setTimeout(()=>b.remove(),1800);}
+  function cConfetti(){
+    if(reducedMotion.matches)return;
+    const cv=cEl('cConfetti'),ctx=cv.getContext('2d'),w=cv.width=innerWidth,h=cv.height=innerHeight;
+    const cols=['#5fd0e6','#c07cff','#41d99b','#f3bb5a','#ff6f7e'],bits=[];
+    for(let i=0;i<150;i++)bits.push({x:w/2+(Math.random()-.5)*200,y:h*.42,vx:(Math.random()-.5)*15,vy:-Math.random()*14-4,r:Math.random()*6.283,s:4+Math.random()*6,c:cols[i%cols.length]});
+    cv.hidden=false;const t0=performance.now();
+    (function frame(now){const t=now-t0;ctx.clearRect(0,0,w,h);
+      bits.forEach(b=>{b.vy+=0.38;b.x+=b.vx;b.y+=b.vy;b.vx*=0.99;b.r+=0.2;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.r);ctx.globalAlpha=Math.max(0,1-t/1700);ctx.fillStyle=b.c;ctx.fillRect(-b.s/2,-b.s/4,b.s,b.s/2);ctx.restore();});
+      if(t<1700)requestAnimationFrame(frame);else{ctx.clearRect(0,0,w,h);cv.hidden=true;}})(t0);
+  }
 
   renderSessions(); ta.focus();
   document.querySelectorAll('textarea,input,select,button').forEach(el=>{

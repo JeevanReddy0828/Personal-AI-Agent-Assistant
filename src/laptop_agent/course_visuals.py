@@ -309,6 +309,84 @@ def trace_sql(code: str) -> list[list[Execution]]:
     return runs
 
 
+def sql_start_tables() -> dict[str, dict[str, Any]]:
+    """The course database before any lesson touches it."""
+    db = sqlite3.connect(":memory:")
+    try:
+        db.executescript(SQL_SETUP)
+        return _tables(db)
+    finally:
+        db.close()
+
+
+# What a learner's own SQL may do: read and change the in-memory course database, never reach a
+# file (ATTACH, VACUUM INTO), change how SQLite behaves (PRAGMA) or load code.
+_SQL_ALLOWED = {
+    sqlite3.SQLITE_SELECT,
+    sqlite3.SQLITE_READ,
+    sqlite3.SQLITE_INSERT,
+    sqlite3.SQLITE_UPDATE,
+    sqlite3.SQLITE_DELETE,
+    sqlite3.SQLITE_CREATE_TABLE,
+    sqlite3.SQLITE_CREATE_INDEX,
+    sqlite3.SQLITE_DROP_TABLE,
+    sqlite3.SQLITE_DROP_INDEX,
+    sqlite3.SQLITE_FUNCTION,
+    sqlite3.SQLITE_RECURSIVE,
+    sqlite3.SQLITE_TRANSACTION,
+    sqlite3.SQLITE_ALTER_TABLE,
+}
+_SQL_ROWS = 200
+_SQL_STEPS = 2_000_000  # VM steps before a runaway query is stopped (a recursive CTE without end)
+_SQL_MAX_CHARS = 5000
+
+
+def run_learner_sql(code: str) -> dict[str, Any]:
+    """Run the learner's SQL on a fresh copy of the course database and say what came back."""
+    if len(code) > _SQL_MAX_CHARS:
+        return {"ok": False, "error": f"That is over {_SQL_MAX_CHARS} characters; keep it to one exercise."}
+    db = sqlite3.connect(":memory:")
+    steps = [0]
+
+    def authorize(action: int, *_: Any) -> int:
+        return sqlite3.SQLITE_OK if action in _SQL_ALLOWED else sqlite3.SQLITE_DENY
+
+    def too_long() -> int:
+        steps[0] += 1000
+        return 1 if steps[0] > _SQL_STEPS else 0
+
+    try:
+        db.executescript(SQL_SETUP)
+        db.set_authorizer(authorize)
+        db.set_progress_handler(too_long, 1000)
+        cursor = None
+        statement = ""
+        # Split at each ; that really ends a statement: one inside a quoted value does not complete one.
+        for piece in re.split(r"(;)", code):
+            statement += piece
+            if piece == ";" and sqlite3.complete_statement(statement):
+                cursor = db.execute(statement)
+                statement = ""
+        if statement.strip():
+            cursor = db.execute(statement)  # the last statement may leave out its ;
+        db.set_authorizer(None)
+        result: dict[str, Any] = {"ok": True, "tables": _tables(db)}
+        if cursor is not None and cursor.description:
+            result["cols"] = [c[0] for c in cursor.description]
+            result["rows"] = [[_sql_cell(v) for v in row] for row in cursor.fetchmany(_SQL_ROWS)]
+            result["reached"] = _reached(result["tables"], {"rows": result["rows"]})
+        return result
+    except sqlite3.Error as exc:
+        message = str(exc)
+        if "interrupted" in message:
+            message = "the query ran too long and was stopped"
+        elif "not authorized" in message:
+            message = "that statement is not allowed in the practice database"
+        return {"ok": False, "error": message}
+    finally:
+        db.close()
+
+
 # ---------------------------------------------------------------- JavaScript and Rust, by hand
 
 # A scene: for a line of the lesson (found by a piece of text only that line contains), the
@@ -329,7 +407,7 @@ _JS: dict[str, Scene] = {
     ],
     "js-conditions": [
         ("const n = 7;", [[("var", "n", 7)]]),
-        ("console.log", [[("note", "7 % 2 is 1, so the test is false and it picks \"odd\""), ("out", "odd")]]),
+        ("console.log", [[("note", '7 % 2 is 1, so the test is false and it picks "odd"'), ("out", "odd")]]),
     ],
     "js-loops": [
         ("const nums", [[("var", "nums", [3, 1, 2])]]),
@@ -446,7 +524,7 @@ _RUST: dict[str, Scene] = {
         ('Some(n) => println!("found {n}"),', [[("var", "n", 8), ("out", "found 8")]]),
     ],
     "rs-result": [
-        ("Ok(a.parse", [[("note", "with \"x\" the parse fails and ? returns that Err at once")]]),
+        ("Ok(a.parse", [[("note", 'with "x" the parse fails and ? returns that Err at once')]]),
         ('println!("{:?}"', [[("out", "Ok(42)")]]),
         ('println!("{}", parse_sum', [[("out", "true")]]),
     ],
@@ -539,4 +617,3 @@ def printed_in_order(runs: list[list[Execution]]) -> list[str]:
     """Everything the runs print, in the order it was printed."""
     executions = sorted((run for line in runs for run in line if run.get("seq", -1) >= 0), key=lambda r: r["seq"])
     return [text for run in executions for text in run["out"]]
-

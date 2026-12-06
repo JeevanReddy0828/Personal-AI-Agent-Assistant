@@ -474,3 +474,62 @@ class ChatTiers:
             if reply:
                 return ToolResult.success(reply, planner={"model": label})
         return ToolResult.failure("No language model answered just now, so I cannot explain it. Try again in a minute.")
+
+    def review_course_code(
+        self, lesson_id: str, code: str, final: bool = False, on_token: Callable[[str], None] | None = None
+    ) -> ToolResult:
+        """Read a learner's attempt at a course challenge, as a tutor sitting beside them.
+
+        The task, its expected output and the solution come from the course, never the page. While
+        they type (`final` False) it points at what is already wrong, line by line, and the next
+        small step, without giving the answer; asked to check (`final` True) it says whether the
+        program does the task, starting PASS or NOT YET, so the page can mark the lesson."""
+        from laptop_agent.course import COURSE
+        from laptop_agent.course_practice import CHALLENGES
+
+        language = next((key for key, lessons in COURSE.items() if any(item.id == lesson_id for item in lessons)), "")
+        challenge = CHALLENGES.get(lesson_id)
+        if challenge is None or not language:
+            return ToolResult.failure("That is not a lesson in the course.")
+        code = code.rstrip()
+        if not code.strip():
+            return ToolResult.failure("Write some code first, then I will read it.")
+        if len(code) > MAX_EXPLAIN_CHARS:
+            return ToolResult.failure(f"That is over {MAX_EXPLAIN_CHARS:,} characters; keep it to this exercise.")
+        name = LANGUAGES[language]
+        numbered = "\n".join(f"{n:>3} | {line}" for n, line in enumerate(code.split("\n"), start=1))
+        expected = challenge.output or "(the rows the reference query returns)"
+        ask = (
+            "They pressed Check. Decide whether this program does the task and would produce exactly the expected "
+            "output. Start your reply with the single word PASS or NOT YET. If NOT YET, name the first line that is "
+            "wrong and what to change in plain words, without writing the corrected code."
+            if final
+            else "They are still typing; the last line may be unfinished, so ignore an incomplete last line. If a "
+            "finished line has a mistake (a typo, wrong syntax, a wrong name, a wrong value for the task), say which "
+            "line and what is wrong in one short sentence each. If everything so far is right, say so in a few words "
+            "and suggest the next small step. Never write out the solution."
+        )
+        prompt = (
+            f"You are a patient {name} tutor for a beginner who finds long text hard to follow. Keep it under 70 "
+            f"words, friendly, concrete, no headings.\n\nTask: {challenge.task}\nExpected output:\n{expected}\n\n"
+            f"Reference solution, for you only, never reveal or quote it:\n{challenge.solution}\n\n"
+            f"{ask}\n\nTheir code (line numbers on the left):\n{numbered}"
+        )
+        profile = self._facts()
+        for planner, label in (
+            (self.smart_planner, "smart"),
+            (self.planner, "fast"),
+            (self.fallback_planner, "openrouter"),
+        ):
+            provider = getattr(planner, "provider", None)
+            if provider is None or not (hasattr(provider, "stream_answer") or hasattr(provider, "answer")):
+                continue
+            if not self.model_status.should_attempt(label):
+                continue
+            why: list[tuple[str, str]] = []
+            reply = self._tier_reply(provider, prompt, profile, [], on_token, failures=why)
+            self._record_tier(label, reply, why)
+            if reply:
+                passed = final and reply.strip().upper().startswith("PASS")
+                return ToolResult.success(reply, planner={"model": label}, passed=passed)
+        return ToolResult.failure("No language model answered just now, so I cannot read it. Try again in a minute.")

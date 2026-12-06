@@ -48,7 +48,9 @@ class VisualTraceTests(unittest.TestCase):
     def test_a_call_shows_its_own_variables_and_what_it_returns(self) -> None:
         body = lesson_visuals()["py-functions"][1]
         self.assertEqual(body[0]["frame"]["name"], "greet")
-        self.assertEqual({v["name"]: v["value"] for v in body[0]["frame"]["vars"]}, {"name": "'Sam'", "greeting": "'Hello'"})
+        self.assertEqual(
+            {v["name"]: v["value"] for v in body[0]["frame"]["vars"]}, {"name": "'Sam'", "greeting": "'Hello'"}
+        )
         self.assertEqual(body[0]["note"], "returns 'Hello, Sam!'")
 
     def test_a_traced_lesson_prints_nothing_to_the_servers_stdout(self) -> None:

@@ -12,6 +12,7 @@ what that character or word does in this language, never a generic "wrong".
 
 from __future__ import annotations
 
+import functools
 from dataclasses import asdict, dataclass
 
 LEVELS = ("basics", "intermediate", "advanced")
@@ -793,15 +794,42 @@ _KEYWORDS: dict[str, dict[str, str]] = {
 }
 
 
+def _lesson(lesson: Lesson) -> dict[str, object]:
+    """A lesson as the page gets it: the challenge without its solution."""
+    from laptop_agent.course_practice import CHALLENGES, TEACH
+    from laptop_agent.course_visuals import run_learner_sql
+
+    challenge = CHALLENGES[lesson.id]
+    expected: dict[str, object] = {"output": challenge.output}
+    if lesson.id.startswith("sql-"):
+        run = run_learner_sql(challenge.solution)
+        expected = {"cols": run.get("cols", []), "rows": run.get("rows", [])}
+    return {
+        **asdict(lesson),
+        "teach": TEACH[lesson.id],
+        "challenge": {
+            "task": challenge.task,
+            "goals": [list(goal) for goal in challenge.goals],
+            "hints": list(challenge.hints),
+            "expected": expected,
+        },
+    }
+
+
+@functools.cache
 def course_payload() -> dict[str, object]:
-    """Everything the Code page's course needs, in one response."""
+    """Everything the Code page's course needs, in one response. Built once: nothing in it changes."""
+    from laptop_agent.course_visuals import lesson_visuals, sql_start_tables
+
     return {
         "levels": list(LEVELS),
         "languages": [
-            {"id": key, "name": name, "lessons": [asdict(lesson) for lesson in COURSE[key]]}
+            {"id": key, "name": name, "lessons": [_lesson(lesson) for lesson in COURSE[key]]}
             for key, name in LANGUAGES.items()
         ],
         "sql_setup": SQL_SETUP,
+        "sql_tables": sql_start_tables(),
+        "visuals": lesson_visuals(),
         "symbols": _SYMBOLS,
         "language_symbols": _LANGUAGE_SYMBOLS,
         "keywords": _KEYWORDS,
