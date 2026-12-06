@@ -61,7 +61,7 @@ is `delegate`, which carries the tree's state.
 
 ### Entry point
 
-`agent team <goal>` (dispatched next to `agent run` in `orchestrator._dispatch`; `run_agent(…,
+`agent team <goal>` (dispatched next to `agent run` in `agents/dispatch_core.py`; `run_agent(…,
 team=True)` for the web path that streams steps). Access is the same as `agent run`: the `agent`
 prefix is already developer-only in `access.py`.
 
