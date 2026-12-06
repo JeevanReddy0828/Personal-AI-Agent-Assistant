@@ -180,6 +180,8 @@ _DEV_EXACT = frozenset(
         "recent errors",
         "selfcheck",
         "self check",
+        # a copy of the owner's whole data folder, written where the owner says
+        "backup",
         "self-check",
         "does everything work",
         "check yourself",

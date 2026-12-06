@@ -599,6 +599,9 @@ class CoreDispatch:
         if lowered in {"diagnose", "diagnosis", "self diagnosis", "self-diagnosis", "run diagnostics"}:
             return self.diagnose()
 
+        if lowered == "backup":
+            return self._backup()
+
         if lowered.startswith(("calculate ", "calc ", "compute ")):
             rest = command.split(" ", 1)[1]
             return self._calculator.compute(rest)

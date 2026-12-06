@@ -10,9 +10,11 @@ from pathlib import Path
 
 from laptop_agent.agents.common import NL, _readable_size
 from laptop_agent.agents.knowledge_actions import KnowledgeActions
+from laptop_agent.backup import KEEP_ARCHIVES, SnapshotError, create_snapshot
 from laptop_agent.diagnosis import diagnose as run_diagnosis
 from laptop_agent.diagnosis import local_setup_rows
 from laptop_agent.failures import FAILURES
+from laptop_agent.safety import ApprovalRequest, RiskLevel
 from laptop_agent.selfcheck import run_selfcheck
 from laptop_agent.timeparse import describe
 from laptop_agent.tools.base import ToolResult, reserve_new_path
@@ -87,6 +89,39 @@ class Presentation:
         }
         build = ToolResult.success if not failed else ToolResult.failure
         return build("\n".join(lines).rstrip(), **payload)
+
+    def _backup(self) -> ToolResult:
+        """`backup` - one archive of the durable data, after a card.
+
+        HIGH like every other write here, even though it only reads: it writes a file that
+        copies the whole data folder, and the card is how the user learns where it goes.
+        Developer-only in access.py for the same reason mail and notes are - a personal
+        account shares this store with the owner and is not shown the owner's data.
+        """
+        self.context.web.approval_gate.require(
+            ApprovalRequest(
+                action=f"Write a backup of J.A.R.V.I.S's data to {self.data_dir / 'backups'}",
+                risk=RiskLevel.HIGH,
+                reason="One archive of your memory, reminders, lists, jobs and generated files. "
+                "Passwords, sessions and mail tokens are never included. "
+                f"Only the newest {KEEP_ARCHIVES} archives are kept in that folder: writing "
+                "this one deletes anything older.",
+            )
+        )
+        try:
+            snapshot = create_snapshot(self.data_dir)
+        except SnapshotError as exc:
+            return ToolResult.failure(str(exc))
+        left_out = (
+            f" Left out, because they are credentials: {', '.join(snapshot.excluded)}." if snapshot.excluded else ""
+        )
+        return ToolResult.success(
+            f"Backed up {len(snapshot.files)} file(s) to {snapshot.path}.{left_out} "
+            f"Only the newest {KEEP_ARCHIVES} archives are kept there.",
+            path=str(snapshot.path),
+            files=list(snapshot.files),
+            excluded=list(snapshot.excluded),
+        )
 
     def diagnose(self) -> ToolResult:
         """`diagnose` — what is wrong right now: Setup, storage, routing, caught failures and
