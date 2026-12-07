@@ -2087,6 +2087,42 @@ class BrowserRegressions(unittest.TestCase):
             "the orb did not return to its docked size: " + repr((outcome["docked"], outcome["back"])),
         )
 
+    def test_the_focused_orb_is_no_busier_than_the_docked_one(self):
+        """Orb mode once drew three times the docked points, each twinkling on its own
+        clock, and at full-window size it read as static (Jeevan, 2026-12-06). The focused
+        sphere draws the docked set and flickers less, frame to frame, not more."""
+        page = self._motion_page()
+        outcome = page.evaluate(
+            """async () => {
+                const wait = ms => new Promise(r => setTimeout(r, ms));
+                const cv = document.getElementById('core'), ctx = cv.getContext('2d');
+                const arc = ctx.arc.bind(ctx), clear = ctx.clearRect.bind(ctx);
+                let n = 0, alphas = [], frames = [];
+                ctx.arc = (...a) => { n++; alphas.push(ctx.fillStyle); return arc(...a); };
+                ctx.clearRect = (...a) => { if (n) frames.push({ n: n, a: alphas }); n = 0; alphas = []; return clear(...a); };
+                // How much the same point's alpha moves between two frames, averaged.
+                const flicker = (f1, f2) => {
+                    const al = s => parseFloat(String(s).split(',')[3]) || 0;
+                    let sum = 0; const k = Math.min(f1.a.length, f2.a.length);
+                    for (let i = 0; i < k; i++) sum += Math.abs(al(f1.a[i]) - al(f2.a[i]));
+                    return sum / k;
+                };
+                await wait(300);
+                const d = frames.slice(-3);
+                document.getElementById('orbBtn').click();
+                await wait(1200);
+                const f = frames.slice(-3);
+                document.getElementById('orbBtn').click();
+                return { docked: d[1].n, focused: f[1].n, dockedFlicker: flicker(d[0], d[1]), focusedFlicker: flicker(f[0], f[1]) };
+            }"""
+        )
+        self.assertLessEqual(
+            outcome["focused"], outcome["docked"], "orb mode draws more points than docked: " + repr(outcome)
+        )
+        self.assertLess(
+            outcome["focusedFlicker"], outcome["dockedFlicker"], "orb mode flickers more than docked: " + repr(outcome)
+        )
+
     def test_orb_focus_lands_even_when_no_frame_is_ever_drawn(self):
         """requestAnimationFrame is throttled to nothing when the window is occluded
         (measured in a real embedded pane: 0 frames in 300ms with visibilityState still
@@ -2552,9 +2588,102 @@ class BrowserRegressions(unittest.TestCase):
         page.locator("#ideStop").click()
         self.assertEqual(page.locator("#ideHost iframe").count(), 0)
 
+    def open_lesson(self, lesson: str, language: str) -> None:
+        self.page.evaluate("() => { localStorage.removeItem('jarvisCourse'); location.hash = '#/code/course'; }")
+        self.wait_js("() => typeof course !== 'undefined' && course !== null")
+        self.page.evaluate("([lesson, lang]) => { cLang = lang; cRenderLangs(); cOpen(lesson); }", [lesson, language])
+
+    def test_a_lesson_teaches_then_plays_its_example_a_line_at_a_time(self):
+        page = self.page
+        self.open_lesson("py-if", "python")
+        self.assertTrue(page.locator("#cLearn").is_visible())
+        self.assertGreater(page.locator("#cTeach pre").count(), 0, "the lesson teaches without a worked example")
+        self.assertFalse(page.locator("#cExample").is_visible())
+        page.click("#cToExample")
+        page.click("#cStepBtn")
+        self.wait_js("() => document.querySelector('#cMem .vname') !== null")
+        self.assertEqual(page.inner_text("#cMem .vname"), "temperature")
+        self.assertEqual(page.inner_text("#cMem .front"), "31")
+        self.assertIn("made temperature = 31", page.inner_text("#cCaption"))
+        for _ in range(3):
+            page.click("#cStepBtn")
+        self.wait_js("() => document.getElementById('cCaption').textContent.includes('skipped')")
+        self.assertEqual(page.inner_text("#cTermOut"), "Hot")
+        self.assertIn("skip", page.locator("#cCode .cl").nth(3).get_attribute("class"))
+        # SQL lights the order it really runs in and the rows that made it.
+        self.open_lesson("sql-where", "sql")
+        page.click("#cToExample")
+        page.click("#cStepBtn")
+        self.wait_js("() => document.querySelector('#cSql .isresult') !== null")
+        lit = page.evaluate("() => [...document.querySelectorAll('#cSql .cchip.lit')].map(c => c.dataset.stage)")
+        self.assertEqual(lit, ["FROM", "WHERE", "SELECT"])
+        self.assertEqual(page.locator("#cSql .ctable:not(.isresult) tr.hit").count(), 2)
+
+    def test_your_turn_points_at_a_mistake_and_shows_the_fix_on_the_third_try(self):
+        page = self.page
+        self.open_lesson("py-if", "python")
+        page.click(".cstep[data-step=try]")
+        page.evaluate("() => { cEditor.value = ''; cEditor.dispatchEvent(new Event('input')); cLastLine = -1; }")
+        page.focus("#cEditor")
+        page.keyboard.type("score = 72")
+        page.keyboard.press("Enter")
+        page.keyboard.type("if score >= 90")
+        page.keyboard.press("Enter")
+        issues = lambda: page.inner_text("#cIssues")  # noqa: E731
+        self.assertIn("Line 2: this line starts a block", issues())
+        self.assertIn("2 more goes", issues())
+        self.assertNotIn("Put : at the end", issues(), "the fix was shown on the first try")
+        for shown in ("1 more go", "Put : at the end"):
+            page.keyboard.press("ArrowUp")
+            page.keyboard.press("ArrowDown")
+            self.assertIn(shown, issues())
+        self.assertIn("met", page.locator("#cGoals li").first.get_attribute("class"))
+        page.keyboard.press("ArrowUp")
+        page.keyboard.press("End")
+        page.keyboard.type(":")
+        page.keyboard.press("ArrowDown")
+        self.assertNotIn("Line 2", issues())
+        page.keyboard.press("End")
+        page.keyboard.type('pirnt("A")')
+        page.keyboard.press("Enter")
+        self.assertIn('"pirnt" is not a word Python knows', issues())
+        self.assertNotIn('meant "print"', issues())
+        page.click("#cHint")
+        self.assertEqual(page.locator("#cHintBox li").count(), 1)
+        self.assertEqual(page.inner_text("#cHint"), "Hint (2 left)")
+
+    def test_your_turn_runs_javascript_and_sql_and_marks_the_lesson_done(self):
+        page = self.page
+        set_code = "c => { cEditor.value = c; cEditor.dispatchEvent(new Event('input')); }"
+        self.open_lesson("js-log", "javascript")
+        page.click(".cstep[data-step=try]")
+        page.evaluate(set_code, 'console.log("I am learning JavaScript");' + NEWLINE + "console.log(6 * 7);")
+        page.click("#cCheck")
+        self.wait_js("() => !document.getElementById('cNext').hidden")
+        self.assertEqual(page.inner_text("#cTryOutText"), "I am learning JavaScript" + NEWLINE + "42")
+        self.assertEqual(page.evaluate("cSaved.done['js-log'].stars"), 3)
+        self.assertGreater(page.evaluate("cSaved.xp"), 0)
+        self.open_lesson("sql-where", "sql")
+        page.click(".cstep[data-step=try]")
+        page.evaluate(set_code, "SELECT name FROM people;")
+        page.click("#cCheck")
+        self.wait_js("() => document.getElementById('cTutor').textContent.includes('asked for')")
+        self.assertTrue(page.locator("#cNext").is_hidden())
+        page.evaluate(set_code, "SELECT name, city FROM people WHERE age > 30;")
+        page.click("#cCheck")
+        self.wait_js("() => !document.getElementById('cNext').hidden")
+        self.assertIn("Exactly the rows", page.inner_text("#cTutor"))
+        page.locator(".clang", has_text="Rust").click()
+        levels = [text.lower() for text in page.locator("#cLessons .clvl").all_inner_texts()]
+        self.assertEqual(levels, ["basics", "intermediate", "advanced"])
+        for width in (390, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            dims = page.evaluate("({width: innerWidth, scroll: document.documentElement.scrollWidth})")
+            self.assertLessEqual(dims["scroll"], dims["width"], (width, dims))
+
     def test_the_code_editor_indents_numbers_lines_and_lets_focus_leave(self):
         page = self.page
-        page.evaluate("() => { location.hash = '#/code'; }")
+        page.evaluate("() => { location.hash = '#/code/playground'; }")
         self.wait_js("() => document.body.dataset.view === 'code'")
         page.evaluate("() => { ideCode.value = ''; ideEdited(); }")
         page.focus("#ideCode")
@@ -2578,7 +2707,7 @@ class BrowserRegressions(unittest.TestCase):
 
     def test_explain_streams_an_explanation_of_the_code_and_its_error(self):
         page = self.page
-        page.evaluate("() => { location.hash = '#/code'; }")
+        page.evaluate("() => { location.hash = '#/code/playground'; }")
         self.wait_js("() => document.body.dataset.view === 'code'")
         self.run_code("nope();", "Finished")
         page.evaluate("() => {" + self.STREAM_JS + "}")
@@ -2627,7 +2756,7 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(buttons.count(), 1, "a shell command was offered to the JavaScript playground")
 
     def test_explain_never_sends_an_error_from_code_since_edited(self):
-        self.page.evaluate("location.hash = '#/code'")
+        self.page.evaluate("location.hash = '#/code/playground'")
         self.run_code("nope();", "nope")
         self.assertIn("nope", self.page.evaluate("ideError"))
         self.page.focus("#ideCode")
@@ -2636,7 +2765,7 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(self.page.evaluate("ideError"), "", "an edit kept the old code's error for Explain")
 
     def test_the_playground_runs_a_unicode_regular_expression_for_a_comment_opener(self):
-        self.page.evaluate("location.hash = '#/code'")
+        self.page.evaluate("location.hash = '#/code/playground'")
         lines = self.run_code(
             "const re = /<!--(.*?)-->/u;" + NEWLINE + "console.log('matched', re.test('<!--a-->'));", "Finished"
         )

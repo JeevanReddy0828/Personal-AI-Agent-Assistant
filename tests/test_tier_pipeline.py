@@ -16,7 +16,7 @@ from laptop_agent.app import _build_tier_decider, build_orchestrator
 from laptop_agent.config import load_config
 from laptop_agent.decisions import TierDecider, TierDecision
 from laptop_agent.planner import PlanDecision, Planner
-from laptop_agent.tracing import current_trace
+from laptop_agent.tracing import TurnTrace, current_trace, step_listener
 
 _LAYA_KEYS = ("LAYA_URL", "LAYA_API_KEY", "LAYA_DEADLINE_MS", "LAYA_TIER_CONTEXT")
 # Neither a greeting nor a plain question, so it reaches the LLM router; the heuristic calls it fast.
@@ -116,6 +116,108 @@ class TierPipelineTests(unittest.TestCase):
             decider = _RecordingDecider(level=0, source="heuristic")
             orchestrator = AgentOrchestrator(context, data_dir=Path(raw), tier_decider=decider)
             self.assertIs(orchestrator.tier_decider, decider)
+
+
+class RouteStepTests(unittest.TestCase):
+    """The page's Route block: every decision of a turn, as it is made, with no user words."""
+
+    def steps_of(self, message: str, decider=None) -> list[dict[str, object]]:
+        seen: list[dict[str, object]] = []
+        with tempfile.TemporaryDirectory() as raw:
+            orchestrator = TierPipelineTests("test_the_constructor_takes_a_tier_decider").tiered(Path(raw))
+            orchestrator.tier_decider = decider
+            with step_listener(seen.append):
+                asyncio.run(orchestrator.handle(message))
+        return seen
+
+    def test_a_chat_turn_reports_its_route_tier_and_model_in_order(self) -> None:
+        steps = self.steps_of(_FAST_MESSAGE, _RecordingDecider(level=1, source="cue"))
+        kinds = [step["kind"] for step in steps]
+        self.assertEqual(kinds, ["route", "tier", "model"])
+        self.assertEqual(steps[0]["source"], "llm")
+        self.assertEqual((steps[1]["level"], steps[1]["source"]), (1, "cue"))
+        self.assertEqual((steps[2]["used"], steps[2]["requested"], steps[2]["degraded"]), ("smart", "smart", False))
+
+    def test_a_step_never_carries_the_users_words(self) -> None:
+        for step in self.steps_of(_FAST_MESSAGE):
+            for value in step.values():
+                self.assertNotIn("joke", str(value))
+
+    def test_without_a_listener_nothing_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            orchestrator = TierPipelineTests("test_the_constructor_takes_a_tier_decider").tiered(Path(raw))
+            result = asyncio.run(orchestrator.handle(_FAST_MESSAGE))
+        self.assertEqual(result.message, "fast-reply")
+
+    def test_the_stream_carries_each_step_as_a_route_event(self) -> None:
+        import json
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+
+        import laptop_agent.webui as webui
+        from laptop_agent.tools.base import ToolResult
+        from laptop_agent.tracing import emit_step
+
+        async def handle(command, history=None, on_token=None, **kwargs):
+            emit_step("route", source="heuristic", ms=2)
+            return ToolResult.success("Fine.")
+
+        original = webui._orchestrator.handle
+        webui._orchestrator.handle = handle
+        server = ThreadingHTTPServer((webui.HOST, 0), webui.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            request = urllib.request.Request(
+                f"http://{webui.HOST}:{server.server_address[1]}/api/stream",
+                data=json.dumps({"command": "hi"}).encode(),
+                headers={"Content-Type": "application/json", "X-Jarvis-Token": webui._API_TOKEN},
+            )
+            body = urllib.request.urlopen(request, timeout=15).read().decode()
+        finally:
+            server.shutdown()
+            server.server_close()
+            webui._orchestrator.handle = original
+        events = [json.loads(b.strip()[5:]) for b in body.split("\n\n") if b.strip().startswith("data:")]
+        self.assertIn({"type": "route", "step": {"kind": "route", "source": "heuristic", "ms": 2}}, events)
+
+    def test_a_tool_reports_running_then_its_outcome_and_time(self) -> None:
+        seen: list[dict[str, object]] = []
+        trace = TurnTrace(kind="command", verb="image")
+        with step_listener(seen.append):
+            trace.route_done("heuristic")
+            trace.tool_started()
+            trace.tool_done(False)
+            trace.first_token()
+            trace.first_token()
+        self.assertEqual([step["kind"] for step in seen], ["route", "tool", "tool", "first_token"])
+        self.assertEqual(seen[0]["source"], "heuristic")
+        self.assertEqual((seen[1]["verb"], seen[1]["status"]), ("image", "running"))
+        self.assertEqual((seen[2]["status"], type(seen[2]["ms"])), ("failed", int))
+
+
+class CourseExplainTests(unittest.TestCase):
+    def test_a_stuck_learner_is_taught_in_the_lessons_language(self) -> None:
+        asked: list[str] = []
+
+        class _Recording(_Tier):
+            def answer(self, text, memory_profile, model=None, history=None):
+                asked.append(text)
+                return "A colon opens the block."
+
+        with tempfile.TemporaryDirectory() as raw:
+            orchestrator = TierPipelineTests("test_the_constructor_takes_a_tier_decider").tiered(Path(raw))
+            orchestrator.smart_planner = Planner(_Recording("smart"))
+            result = orchestrator.explain_code(
+                "if x:\n    print(x)", language="python", stuck='On line 1 they missed ":" three times.'
+            )
+            playground = orchestrator.explain_code("console.log(1);")
+        self.assertTrue(result.ok)
+        self.assertIn("someone Python", asked[0])
+        self.assertIn('missed ":" three times', asked[0])
+        self.assertIn("```python", asked[0])
+        self.assertTrue(playground.ok)
+        self.assertIn("Explain this JavaScript", asked[1])
 
 
 class TierDeciderWiringTests(unittest.TestCase):

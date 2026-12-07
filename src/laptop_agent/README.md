@@ -75,6 +75,9 @@ data.
 | `agents/` | The orchestrator (routing, dispatch, chat) and the specialist roster. See its README. |
 | `planner/` | The instant router and the language-model client. See its README. |
 | `context.py` | Turns the chat transcript into the context block every model call sees; resolves "this" in follow-ups. |
+| `course.py` | The Code page's course: Python, SQL, Rust and JavaScript lessons from basics to advanced, and the `/api/course` payload. |
+| `course_practice.py` | Each lesson's teaching text and its practice challenge (task, goals, hints; the solution stays on the server). |
+| `course_visuals.py` | What each lesson line does, for the page's stage (Python traced, SQL run on SQLite, JS and Rust scenes), and the sandboxed practice SQL runner. |
 | `model_status.py` | Which model tier is healthy, busy or misconfigured; survives restarts for broken tiers. |
 | `model_pool.py` | The backup tier as a pool of free providers tried in order, each with a daily request allowance. |
 | `decisions.py` | Picks the starting chat tier in a fixed pipeline: context, explicit cues, an optional Laya difficulty score under a 250 ms deadline, then the heuristic. |
