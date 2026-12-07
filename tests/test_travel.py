@@ -100,6 +100,17 @@ class DistanceTests(unittest.TestCase):
 
         self.assertFalse(TravelTool(transport=_get).distance("Nowhere", "Dallas").ok)
 
+    def test_a_map_service_that_is_down_is_not_a_place_not_found(self) -> None:
+        def down(url):
+            raise OSError("network unreachable")
+
+        tool = TravelTool(transport=down)
+        for result in (tool.distance("Austin", "Dallas"), tool.trip(["Austin", "Dallas"])):
+            self.assertFalse(result.ok)
+            self.assertIn("could not be reached", result.message)
+        self.assertEqual(TravelTool(transport=lambda url: {"results": []}).distance("Nowhere", "Dallas").message,
+                         "I couldn't find 'Nowhere'.")  # fmt: skip
+
 
 class NearbyTests(unittest.TestCase):
     def test_hotels_sorted_by_distance_named_only(self) -> None:

@@ -164,6 +164,19 @@ class MoreEverydayMathTests(unittest.TestCase):
                 self.assertFalse(looks_like_arithmetic(text))
 
 
+class AuditRegressionTests(unittest.TestCase):
+    def test_arguments_modulo_and_no_real_answer(self) -> None:
+        from laptop_agent.tools.calculator import CalculatorError, evaluate
+
+        self.assertEqual(evaluate("max(5,100)"), 100)
+        self.assertEqual(evaluate("min(3,200)"), 3)
+        self.assertEqual(evaluate("max(1,000, 2,000)"), 2000)  # spaced: the commas are thousands
+        self.assertEqual(evaluate("10 - 3 % 2"), 9)
+        self.assertEqual(evaluate("80 minus 15%"), 68)
+        with self.assertRaises(CalculatorError):
+            evaluate("(-4)**0.5")
+
+
 class ExactArithmeticTests(unittest.TestCase):
     """Reported: `solve - 67458363*37834872` produced a decision framework and never
     reached a number. A language model is the wrong tool for this."""

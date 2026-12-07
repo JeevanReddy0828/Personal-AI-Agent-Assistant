@@ -13,9 +13,13 @@ import time
 from laptop_agent.failures import record_failure
 
 _CACHE_TTL_SECONDS = 2.0
+# Past this with no good reading, the last one is dropped: a failing probe froze the CPU and GPU
+# numbers on the Overview page indefinitely, shown as live.
+_STALE_AFTER_SECONDS = 30.0
 _cache_lock = threading.Lock()
 _cached_metrics: dict[str, object] | None = None
 _cached_at = 0.0
+_good_at = 0.0
 _refresh_thread: threading.Thread | None = None
 _collect_lock = threading.Lock()
 _failure_lock = threading.Lock()
@@ -36,7 +40,7 @@ def _empty_metrics() -> dict[str, object]:
 
 
 def _refresh_metrics(force: bool = False) -> None:
-    global _cached_at, _cached_metrics
+    global _cached_at, _cached_metrics, _good_at
     with _collect_lock:
         with _cache_lock:
             if not force and _cached_metrics is not None and time.monotonic() - _cached_at < _CACHE_TTL_SECONDS:
@@ -47,11 +51,12 @@ def _refresh_metrics(force: bool = False) -> None:
             _failure_once("refresh", type(exc).__name__)
             fresh = None
         with _cache_lock:
+            now = time.monotonic()
             if fresh is not None:
-                _cached_metrics = fresh
-            elif _cached_metrics is None:
+                _cached_metrics, _good_at = fresh, now
+            elif _cached_metrics is None or now - _good_at > _STALE_AFTER_SECONDS:
                 _cached_metrics = _empty_metrics()
-            _cached_at = time.monotonic()
+            _cached_at = now
 
 
 def system_metrics(*, force: bool = False) -> dict[str, object]:

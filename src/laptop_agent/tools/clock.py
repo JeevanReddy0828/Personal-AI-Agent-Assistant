@@ -556,6 +556,14 @@ class ClockTool:
         between = zone_question(request)
         if between is not None:
             return self._between_zones(between, local)
+        # "how far ahead is adelaide" with a place it does not know printed this laptop's own time.
+        asked = (request or "").strip().rstrip("?.!").strip()
+        if any(pattern.fullmatch(asked) for pattern in _GAP_ASKS):
+            return ToolResult.failure(
+                "I don't know the time zone of a place in that. Try a city, an offset like UTC, "
+                "or an IANA name such as Australia/Adelaide.",
+                local=local.isoformat(),
+            )
         zone_name, asked_as = _requested_zone(request)
 
         if zone_name is None and asked_as:
@@ -688,7 +696,9 @@ class ClockTool:
     @staticmethod
     def _standard_time_note(asked_as: str | None, moment: datetime) -> str:
         """Asking for EST in September should not get a silent five-hour error."""
-        if not asked_as or asked_as.lower() not in _STANDARD_ONLY:
+        # Only a zone on daylight time is off from its standard name: Dubai and Singapore never
+        # are, and their numeric "+04" never matched "GST", so a false note was added every time.
+        if not asked_as or asked_as.lower() not in _STANDARD_ONLY or not moment.dst():
             return ""
         in_effect = moment.strftime("%Z")
         if not in_effect or in_effect.lower() == asked_as.lower():

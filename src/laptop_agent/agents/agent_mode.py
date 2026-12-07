@@ -570,6 +570,18 @@ class AgentMode:
                 "e.g. 'schedule daily at 08:00 :: briefing' or 'schedule agent every 2 hours :: triage my unread email'"
             )
         when, spec = (part.strip() for part in expression.split("::", 1))
+        # "schedule every minute :: agent run <goal>" ran an agent each minute with none of the
+        # agent schedule's limits: no hourly floor, no cap, no unattended rule.
+        if kind == "command" and supervision.group_of(spec)[1] in {
+            "agent run",
+            "agent team",
+            "autopilot",
+            "schedule agent",
+        }:
+            return ToolResult.failure(
+                "An agent on a schedule is set with 'schedule agent <when> :: <goal>', which keeps it to "
+                "once an hour and a few schedules in all."
+            )
         try:
             if kind == "agent":
                 refused = _agent_schedule_refused(parse_schedule(when), self.context.scheduler.list_jobs())
@@ -636,8 +648,13 @@ class AgentMode:
                     self.context.scheduler.mark_ran(pending.id, moment, "stopped")
                 raise
             except Exception as exc:
+                # Kept only as last_status, a job that crashed never reached the failure log or Setup.
+                record_failure("scheduler/job", exc, id=job.id, kind=job.kind)
                 status, message = "failed", str(exc)
-            self.context.scheduler.mark_ran(job.id, datetime.now().astimezone(), status)
+            try:
+                self.context.scheduler.mark_ran(job.id, datetime.now().astimezone(), status)
+            except Exception as exc:  # unsaved, it is still released; the next jobs must be too
+                record_failure("scheduler/mark-ran", exc, id=job.id)
             ran.append({"id": job.id, "kind": job.kind, "spec": job.spec, "status": status, "message": message})
         if not ran:
             return ToolResult.success("No scheduled jobs are due.", ran=[])

@@ -138,11 +138,6 @@ class VoiceIO:
         return ToolResult.success("Heard voice input.", text=text)
 
 
-# A TTS backend turns text into WAV bytes. Injectable so the success path is tested
-# offline without a speech engine installed.
-SpeechBackend = "Callable[[str], bytes]"
-
-
 def _pyttsx3_wav(text: str) -> bytes:
     """Render text to a WAV file with the offline SAPI/espeak engine and read it back."""
     import tempfile

@@ -213,6 +213,44 @@ class ResearchFetchTests(unittest.TestCase):
         self.addCleanup(Path(handle.name).unlink)
         self.assertEqual(fetch_page_text(Path(handle.name).as_uri()), "")
 
+    def test_this_laptop_and_its_network_are_never_fetched(self) -> None:
+        # A search result that led to http://127.0.0.1:8770/api/vault put local notes in the report.
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        from laptop_agent.tools.research import fetch_page_text
+
+        class Secret(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"local secret notes")
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Secret)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        for url in (f"http://127.0.0.1:{port}/", f"http://localhost:{port}/"):
+            with self.subTest(url):
+                self.assertEqual(fetch_page_text(url), "")
+
+    def test_a_redirect_off_the_public_web_is_refused(self) -> None:
+        import urllib.error
+        import urllib.request
+
+        from laptop_agent.tools import research
+
+        handler = research._PublicRedirects()
+        request = urllib.request.Request("https://example.com/")
+        for target in ("http://169.254.169.254/latest/meta-data", "http://10.0.0.1/", "ftp://example.com/x"):
+            with self.subTest(target), self.assertRaises(urllib.error.HTTPError):
+                handler.redirect_request(request, None, 302, "Found", {}, target)
+
 
 if __name__ == "__main__":
     unittest.main()

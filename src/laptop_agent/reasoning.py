@@ -11,7 +11,7 @@ from laptop_agent.cancellation import check_cancelled
 from laptop_agent.context import FOLLOW_UP_RULE
 from laptop_agent.failures import record_failure
 from laptop_agent.planner.core import CutOff
-from laptop_agent.storage import atomic_write_text, read_json, synchronized
+from laptop_agent.storage import StoreUnreadable, atomic_write_text, read_json, synchronized
 from laptop_agent.supervisor import RunStopped, group_of, is_read
 from laptop_agent.tools.base import ToolResult
 
@@ -580,8 +580,13 @@ class AgentRunTracker:
             return
         try:
             data = read_json(self.path, {})
-        except (OSError, ValueError):
+        except OSError as exc:
+            record_failure("reasoning.load", exc, path=str(self.path))
+            self._unreadable = True
             return
+        except ValueError:
+            return
+        self._unreadable = False
         if not isinstance(data, dict):
             return
         runs = data.get("runs")
@@ -594,6 +599,8 @@ class AgentRunTracker:
 
     @synchronized
     def _save(self) -> None:
+        if getattr(self, "_unreadable", False):
+            raise StoreUnreadable("agent run history", self.path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(
             self.path, json.dumps({"next_run": self._next_run, "runs": self._runs[-self.max_runs :]}, indent=2)

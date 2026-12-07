@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 
 from laptop_agent.safety import ApprovalGate, ApprovalRequest, RiskLevel
 from laptop_agent.tools.base import ToolResult
@@ -9,18 +8,6 @@ from laptop_agent.tools.web import is_web_url
 
 # The page is loaded in a real browser, where file:///C:/... reads a local file into the reply.
 _NOT_WEB = "I only load http and https pages in the browser."
-
-
-@dataclass(frozen=True)
-class FormField:
-    index: int
-    tag: str
-    field_type: str
-    name: str
-    field_id: str
-    label: str
-    placeholder: str
-    required: bool
 
 
 class BrowserAutomationTool:

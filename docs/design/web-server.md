@@ -28,7 +28,9 @@ code playground's explanations via `/api/explain` (chat tiers only, never routed
 Scheduled-jobs panel via `/api/schedule` (GET lists jobs; POST add/remove/enable/
 disable, routed through the same `schedule …` orchestrator commands), exposes
 read-only autonomous-agent run history via `/api/agent-runs`, serves a Map panel
-via `/api/map` (POST a place or `A to B` -> OpenStreetMap embed/bbox/directions,
+via `/api/picture` (POST a ```picture block's phrase -> a Wikimedia Commons photo saved under
+`images/` and its credit; Wikimedia hosts only, MEDIUM, see web-ui.md), and via `/api/map` (POST
+a place or `A to B` -> OpenStreetMap embed/bbox/directions,
 routed through the `map …` orchestrator command), serves a memory-vault browser
 via `/api/notes` (POST `read` -> Markdown + outlinks/backlinks, or `search`;
 rendered in a click-through note-viewer overlay with wiki-link chips), serves a

@@ -65,6 +65,7 @@ from laptop_agent.sessions import ABSOLUTE_SECONDS, SessionStore
 from laptop_agent.spoken import SpokenBudget, greeting, spoken_turn
 from laptop_agent.storage import StorageDamaged, file_lock
 from laptop_agent.timeparse import describe
+from laptop_agent.tools.webpicture import WebPictureTool
 from laptop_agent.tracing import step_listener
 from laptop_agent.voice import SpeechChunker, clean_for_speech, synthesize_wav, tts_engine_name
 from laptop_agent.wake import SAMPLE_RATE, WakeDetector, whisper_recognizer
@@ -248,6 +249,8 @@ _PERSONAL_ROUTES = frozenset(
         "/api/course/sql",
         "/api/course/review",
         "/api/map",
+        # A photo for a reply from Wikimedia Commons: a network read, like the map.
+        "/api/picture",
         "/api/trip",
         "/api/transcribe",
         "/api/tts",
@@ -541,6 +544,17 @@ def _image_path(name: str) -> Path | None:
     return _safe_artifact(name, "images", IMAGE_TYPES)
 
 
+_PICTURES: WebPictureTool | None = None
+
+
+def _picture_tool() -> WebPictureTool:
+    """The Commons picture lookup, saving into the images folder `/api/image` already serves."""
+    global _PICTURES
+    if _PICTURES is None:
+        _PICTURES = WebPictureTool(_CONFIG.data_dir / "images", approval_gate=_orchestrator.context.web.approval_gate)
+    return _PICTURES
+
+
 def _schedule_snapshot() -> dict:
     """Current scheduled jobs as plain JSON for the web panel."""
     result = asyncio.run(_orchestrator.handle("schedule list"))
@@ -784,12 +798,15 @@ def _schedule_ticker(interval: float = 60.0) -> None:
         while not stop.wait(interval):
             try:
                 asyncio.run(_orchestrator.run_due_schedules())
-                _housekeeping()
             except Exception as exc:
                 # Never let one scheduled run take down the ticker - but a ticker that
                 # swallows failures silently means scheduled jobs can stop working and
                 # nobody finds out until they are missed.
                 record_failure("scheduler/tick", exc)
+            try:  # apart: a scheduling error skipped that minute's housekeeping too
+                _housekeeping()
+            except Exception as exc:
+                record_failure("housekeeping", exc)
 
     threading.Thread(target=loop, daemon=True).start()
 
@@ -1884,6 +1901,8 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_pipeline()
         elif self.path == "/api/map":
             self._handle_map()
+        elif self.path == "/api/picture":
+            self._handle_picture()
         elif self.path == "/api/window":
             self._handle_window()
         elif self.path == "/api/notes":
@@ -2636,6 +2655,20 @@ class Handler(BaseHTTPRequestHandler):
             result = asyncio.run(_orchestrator.handle(f"map {query}"))
         except ApprovalDenied:
             self._json(200, {"ok": False, "message": "Map lookup was blocked."})
+            return
+        self._json(200, {"ok": result.ok, "message": result.message, **_json_safe(result.data or {})})
+
+    def _handle_picture(self) -> None:
+        """Find a photo for a reply's ```picture block; the page then shows it from /api/image."""
+        try:
+            query = str(self._read_json().get("query", "")).strip()
+        except (ValueError, UnicodeDecodeError, AttributeError):
+            self._json(400, {"ok": False, "message": "bad request"})
+            return
+        try:
+            result = _picture_tool().find(query)
+        except ApprovalDenied:
+            self._json(200, {"ok": False, "message": "Picture lookup was blocked."})
             return
         self._json(200, {"ok": result.ok, "message": result.message, **_json_safe(result.data or {})})
 

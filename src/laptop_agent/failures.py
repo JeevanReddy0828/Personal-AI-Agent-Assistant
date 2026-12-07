@@ -151,13 +151,17 @@ class FailureLog:
                     tail = ""
             else:
                 kind, message, tail = "Reported", _small(error), ""
+            # Imported here: audit records its own failures through this module. The log is on disk
+            # and served at /api/failures, and it kept signed URLs, tokens and pasted secrets whole.
+            from laptop_agent.audit import redact
+
             entry = Failure(
                 where=str(where)[:80],
                 kind=kind,
-                message=str(message)[:400],
+                message=redact(str(message)[:400]),
                 when=time.time(),
-                context={str(k): _small(v) for k, v in list(context.items())[:8]},
-                trace_tail=tail,
+                context={str(k): redact(_small(v)) for k, v in list(context.items())[:8]},
+                trace_tail=redact(tail),
             )
             with self._lock:
                 self._records.append(entry)

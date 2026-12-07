@@ -88,8 +88,9 @@ files = ["src/laptop_agent"]
 module = ["PIL.*", "docx.*", "numpy.*", "playwright.*", "pptx.*", "surge.*"]
 ignore_missing_imports = true
 
-# Modules with errors on 2026-11-10 (mypy 2.4.1, 239 errors on Linux). Every other module,
-# and every new one, is checked. Take a module off this list once it is fixed.
+# Modules not yet type-checked: 47 had errors on 2026-11-10 (239 on Linux), and the agents/
+# split of 2026-11-20 added 12, for 59 modules and about 830 errors (2026-12-06 audit). Every
+# module not listed here is checked. Take a module off this list once it is fixed.
 [[tool.mypy.overrides]]
 module = [
     "laptop_agent.accounts",
