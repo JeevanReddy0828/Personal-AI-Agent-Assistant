@@ -614,6 +614,25 @@ _SCREEN_ASK = re.compile(
     ),
     re.IGNORECASE,
 )
+# "look at my screen and tell me what this error means": the part after "and" is the question.
+_SCREEN_TAIL = re.compile(r"\band\s+((?:tell|describe|read|explain|summari[sz]e)\b.*?)[\s?.!]*$", re.IGNORECASE)
+_NO_QUESTION = re.compile(
+    r"(?:tell|describe|read|explain|summari[sz]e)(?:\s+(?:me|us))?"
+    r"(?:\s+(?:what\s+you\s+see|what\s+it\s+says|what(?:'s|s|\s+is)\s+there|it|this|that|about\s+it))?",
+    re.IGNORECASE,
+)
+# Live watching, as a whole sentence: every question after it is answered from a fresh look.
+_SCREEN_WATCH = re.compile(
+    _POLITE + r"(?:(?:start\s+)?(?:watch(?:ing)?|shar(?:e|ing))\s+(?:my|the)\s+screen"
+    r"|keep\s+(?:an\s+)?eye\s+on\s+(?:my|the)\s+screen|look\s+at\s+(?:my|the)\s+screen\s+live"
+    r"|screen\s*share(?:\s+on)?)(?:\s+(?:live|now|for\s+me|with\s+me|with\s+you))*[\s?.!]*$",
+    re.IGNORECASE,
+)
+_SCREEN_UNWATCH = re.compile(
+    _POLITE + r"(?:stop|quit|end)\s+(?:watching|sharing|looking\s+at)\s+(?:my|the)\s+screen(?:\s+now)?[\s?.!]*$"
+    r"|(?:screen\s*share|watch\s+screen)\s+off[\s?.!]*$",
+    re.IGNORECASE,
+)
 # Asking for your own mail, as a whole sentence. Matched as words anywhere, 14 of 18
 # sentences that only mentioned email read the inbox: "give me a template for a follow up
 # email", "summarize the history of email", "write a new email to my landlord".
@@ -1855,8 +1874,16 @@ class HeuristicPlannerProvider:
         if translation:
             return translation
 
+        if _SCREEN_UNWATCH.match(lowered):
+            return self._command("watch screen off", "User wants the agent to stop watching the screen.", 0.86)
+
+        if _SCREEN_WATCH.match(lowered):
+            return self._command("watch screen", "User wants the agent to watch the screen live.", 0.86)
+
         if _SCREEN_ASK.match(lowered):
-            return self._command("read screen", "User wants the agent to look at the screen.", 0.85)
+            tail = _SCREEN_TAIL.search(raw.strip())
+            question = tail.group(1).strip() if tail and not _NO_QUESTION.fullmatch(tail.group(1).strip()) else ""
+            return self._command(f"read screen {question}".strip(), "User wants the agent to look at the screen.", 0.85)
 
         if _WEBCAM_ASK.match(lowered):
             return self._command("look at webcam", "User wants the webcam captured and described.", 0.84)

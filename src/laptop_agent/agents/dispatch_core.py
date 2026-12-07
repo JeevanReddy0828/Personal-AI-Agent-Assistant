@@ -438,6 +438,9 @@ class CoreDispatch:
         }:
             return self._read_screen()
 
+        if lowered in {"watch screen", "watch screen on", "watch screen off"}:
+            return self._watch_screen(not lowered.endswith(" off"))
+
         if lowered.startswith("read screen "):
             return self._read_screen(command[len("read screen ") :].strip())
 
