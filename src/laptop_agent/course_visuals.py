@@ -285,14 +285,12 @@ def trace_sql(code: str) -> list[list[Execution]]:
             cursor = db.execute(statement)
             record: Execution = {"seq": index, "vars": [], "out": [], "stages": stages_of(statement)}
             if cursor.description:
-                result = {
-                    "cols": [c[0] for c in cursor.description],
-                    "rows": [[_sql_cell(v) for v in row] for row in cursor.fetchall()],
-                }
+                rows = [[_sql_cell(v) for v in row] for row in cursor.fetchall()]
+                result: dict[str, Any] = {"cols": [c[0] for c in cursor.description], "rows": rows}
                 record["result"] = result
                 record["tables"] = _tables(db)
                 record["reached"] = _reached(record["tables"], result)
-                record["note"] = f"{len(result['rows'])} row{'s' if len(result['rows']) != 1 else ''} came back"
+                record["note"] = f"{len(rows)} row{'s' if len(rows) != 1 else ''} came back"
             else:
                 record["tables"] = _tables(db)
                 verb = statement.strip().split(None, 1)[0].upper()
