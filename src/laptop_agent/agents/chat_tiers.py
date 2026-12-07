@@ -15,12 +15,13 @@ from datetime import datetime
 
 from laptop_agent.cancellation import check_cancelled
 from laptop_agent.context import accepts_context_query, accepts_keyword
+from laptop_agent.course import LANGUAGES
 from laptop_agent.model_status import DEGRADED
 from laptop_agent.planner import Planner
 from laptop_agent.planner.core import Thought
 from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.clock import asks_the_time
-from laptop_agent.tracing import TurnTrace, current_trace
+from laptop_agent.tracing import TurnTrace, current_trace, emit_step
 
 # How long a tier may take to start its answer before the next tier is asked instead. Healthy tiers
 # started within about 10s in the timing log; on 2026-11-11 two took 23-30s and nothing moved on.
@@ -159,11 +160,14 @@ class ChatTiers:
         if self.tier_decider is None:
             if trace is not None:
                 trace.tier_source = "heuristic"
-            return self._complexity(command), "heuristic"
+            level = self._complexity(command)
+            emit_step("tier", level=level, source="heuristic")
+            return level, "heuristic"
         decision = self.tier_decider.decide(command, history_turns)
         if trace is not None:
             trace.tier_source = decision.source
             trace.tier_ms = sum(ms for _, ms in decision.steps)
+        emit_step("tier", level=decision.level, source=decision.source)
         return decision.level, decision.source
 
     def _pick_chat_model(self, level: int):
@@ -411,12 +415,21 @@ class ChatTiers:
             unrecognised=True,
         )
 
-    def explain_code(self, code: str, error: str = "", on_token: Callable[[str], None] | None = None) -> ToolResult:
-        """Explain the code playground's JavaScript, or the error it raised, line by line.
+    def explain_code(
+        self,
+        code: str,
+        error: str = "",
+        on_token: Callable[[str], None] | None = None,
+        language: str = "javascript",
+        stuck: str = "",
+    ) -> ToolResult:
+        """Explain the code playground's JavaScript, or the error it raised, line by line; or, for
+        the typed course, the one character a learner keeps missing (`stuck`) in a lesson's code.
 
         Straight to the chat tiers, never through routing: code is full of words a router would
         read as a command ("open", "delete"), and an explanation must never run anything."""
-        code, error = code.strip(), error.strip()
+        code, error, stuck = code.strip(), error.strip(), stuck.strip()
+        name = LANGUAGES.get(language, "JavaScript")
         if not code:
             return ToolResult.failure("There is no code to explain yet. Write some first.")
         if len(code) > MAX_EXPLAIN_CHARS:
@@ -437,6 +450,13 @@ class ChatTiers:
             f"sandbox where console.log prints to an output pane. {ask} Refer to lines by number, keep "
             f"each explanation short and plain, and do not rewrite the whole program.\n\n```javascript\n{code}\n```"
         )
+        if stuck:
+            prompt = (
+                f"You are teaching someone {name} by having them type this program character by character. "
+                f"They are stuck: {stuck[:500]} In three or four short sentences, say what the correct "
+                "character does at that spot and why the line is written that way. Do not rewrite the "
+                f"program.\n\n```{language}\n{code}\n```"
+            )
         profile = self._facts()
         for planner, label in (
             (self.smart_planner, "smart"),
@@ -454,3 +474,62 @@ class ChatTiers:
             if reply:
                 return ToolResult.success(reply, planner={"model": label})
         return ToolResult.failure("No language model answered just now, so I cannot explain it. Try again in a minute.")
+
+    def review_course_code(
+        self, lesson_id: str, code: str, final: bool = False, on_token: Callable[[str], None] | None = None
+    ) -> ToolResult:
+        """Read a learner's attempt at a course challenge, as a tutor sitting beside them.
+
+        The task, its expected output and the solution come from the course, never the page. While
+        they type (`final` False) it points at what is already wrong, line by line, and the next
+        small step, without giving the answer; asked to check (`final` True) it says whether the
+        program does the task, starting PASS or NOT YET, so the page can mark the lesson."""
+        from laptop_agent.course import COURSE
+        from laptop_agent.course_practice import CHALLENGES
+
+        language = next((key for key, lessons in COURSE.items() if any(item.id == lesson_id for item in lessons)), "")
+        challenge = CHALLENGES.get(lesson_id)
+        if challenge is None or not language:
+            return ToolResult.failure("That is not a lesson in the course.")
+        code = code.rstrip()
+        if not code.strip():
+            return ToolResult.failure("Write some code first, then I will read it.")
+        if len(code) > MAX_EXPLAIN_CHARS:
+            return ToolResult.failure(f"That is over {MAX_EXPLAIN_CHARS:,} characters; keep it to this exercise.")
+        name = LANGUAGES[language]
+        numbered = "\n".join(f"{n:>3} | {line}" for n, line in enumerate(code.split("\n"), start=1))
+        expected = challenge.output or "(the rows the reference query returns)"
+        ask = (
+            "They pressed Check. Decide whether this program does the task and would produce exactly the expected "
+            "output. Start your reply with the single word PASS or NOT YET. If NOT YET, name the first line that is "
+            "wrong and what to change in plain words, without writing the corrected code."
+            if final
+            else "They are still typing; the last line may be unfinished, so ignore an incomplete last line. If a "
+            "finished line has a mistake (a typo, wrong syntax, a wrong name, a wrong value for the task), say which "
+            "line and what is wrong in one short sentence each. If everything so far is right, say so in a few words "
+            "and suggest the next small step. Never write out the solution."
+        )
+        prompt = (
+            f"You are a patient {name} tutor for a beginner who finds long text hard to follow. Keep it under 70 "
+            f"words, friendly, concrete, no headings.\n\nTask: {challenge.task}\nExpected output:\n{expected}\n\n"
+            f"Reference solution, for you only, never reveal or quote it:\n{challenge.solution}\n\n"
+            f"{ask}\n\nTheir code (line numbers on the left):\n{numbered}"
+        )
+        profile = self._facts()
+        for planner, label in (
+            (self.smart_planner, "smart"),
+            (self.planner, "fast"),
+            (self.fallback_planner, "openrouter"),
+        ):
+            provider = getattr(planner, "provider", None)
+            if provider is None or not (hasattr(provider, "stream_answer") or hasattr(provider, "answer")):
+                continue
+            if not self.model_status.should_attempt(label):
+                continue
+            why: list[tuple[str, str]] = []
+            reply = self._tier_reply(provider, prompt, profile, [], on_token, failures=why)
+            self._record_tier(label, reply, why)
+            if reply:
+                passed = final and reply.strip().upper().startswith("PASS")
+                return ToolResult.success(reply, planner={"model": label}, passed=passed)
+        return ToolResult.failure("No language model answered just now, so I cannot read it. Try again in a minute.")

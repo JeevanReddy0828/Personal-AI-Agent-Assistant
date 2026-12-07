@@ -49,6 +49,8 @@ from laptop_agent.approvals import ApprovalBroker
 from laptop_agent.cancellation import OperationCancelled, cancel, check_cancelled, operation
 from laptop_agent.cli import _json_safe
 from laptop_agent.config import load_config
+from laptop_agent.course import course_payload
+from laptop_agent.course_visuals import run_learner_sql
 from laptop_agent.failures import FAILURES, record_failure
 from laptop_agent.google_oidc import FLOW_COOKIE, PROOF_COOKIE, GoogleError, GoogleFlows
 from laptop_agent.google_oidc import cookie as google_cookie
@@ -64,6 +66,7 @@ from laptop_agent.spoken import SpokenBudget, greeting, spoken_turn
 from laptop_agent.storage import StorageDamaged, file_lock
 from laptop_agent.timeparse import describe
 from laptop_agent.tools.webpicture import WebPictureTool
+from laptop_agent.tracing import step_listener
 from laptop_agent.voice import SpeechChunker, clean_for_speech, synthesize_wav, tts_engine_name
 from laptop_agent.wake import SAMPLE_RATE, WakeDetector, whisper_recognizer
 from laptop_agent.webui_page import PAGE, SIGNIN_PAGE
@@ -239,6 +242,12 @@ _PERSONAL_ROUTES = frozenset(
         "/api/stream",
         # The code playground's Explain is a chat answer and runs nothing; the code runs in the page.
         "/api/explain",
+        # The typed course's lessons: fixed text, nothing of the owner's. Its practice SQL runs on a
+        # fresh in-memory copy of the course database that cannot reach a file, and its review is a
+        # chat answer about the learner's code that runs nothing.
+        "/api/course",
+        "/api/course/sql",
+        "/api/course/review",
         "/api/map",
         # A photo for a reply from Wikimedia Commons: a network read, like the map.
         "/api/picture",
@@ -1654,6 +1663,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/greeting":
             name = str(_orchestrator.context.memory.get_profile().get("name") or "").strip().title() or None
             self._json(200, {"ok": True, "text": greeting(name, datetime.now())})
+        elif path == "/api/course":
+            self._json(200, {"ok": True, **course_payload()})
         elif path == "/api/accounts":
             self._list_accounts()
         elif path == "/api/health":
@@ -1813,7 +1824,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         try:
-            if self.path in {"/api/stream", "/api/agent", "/api/command", "/api/explain"}:
+            if self.path in {"/api/stream", "/api/agent", "/api/command", "/api/explain", "/api/course/review"}:
                 request_id = self.headers.get("X-Jarvis-Request", secrets.token_hex(16))
                 if not re.fullmatch(r"[A-Za-z0-9-]{1,80}", request_id):
                     raise ValueError("Invalid request ID")
@@ -1864,6 +1875,10 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_agent()
         elif self.path == "/api/explain":
             self._handle_explain()
+        elif self.path == "/api/course/review":
+            self._handle_course_review()
+        elif self.path == "/api/course/sql":
+            self._handle_course_sql()
         elif self.path == "/api/schedule":
             self._handle_schedule()
         elif self.path == "/api/diagnose":
@@ -1981,7 +1996,11 @@ class Handler(BaseHTTPRequestHandler):
         agent_id = _orchestrator.control_room.start(command)
         try:
             # A slow tool names what it is doing, so the page is not a silent spinner for 20-40 s.
-            with spoken_turn(voice), progress_listener(lambda status: emit({"type": "status", "text": status})):
+            with (
+                spoken_turn(voice),
+                progress_listener(lambda status: emit({"type": "status", "text": status})),
+                step_listener(lambda step: emit({"type": "route", "step": step})),
+            ):
                 result = asyncio.run(_orchestrator.handle(command, history=history, on_token=on_token))
             if chunker is not None:
                 say(clean_for_speech(chunker.flush() or ""))
@@ -2097,10 +2116,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             payload = self._read_json()
             code, error = payload.get("code", ""), payload.get("error", "")
+            language, stuck = payload.get("language", "javascript"), payload.get("stuck", "")
         except (ValueError, UnicodeDecodeError):
             self._json(400, {"ok": False, "message": "bad request"})
             return
-        if not isinstance(code, str) or not isinstance(error, str):
+        if not all(isinstance(value, str) for value in (code, error, language, stuck)):
             self._json(400, {"ok": False, "message": "bad request"})
             return
 
@@ -2123,7 +2143,7 @@ class Handler(BaseHTTPRequestHandler):
         on_token.reset = lambda: emit({"type": "reset"})
         on_token.thoughts = lambda text: emit({"type": "reasoning", "text": text})
         try:
-            result = _orchestrator.explain_code(code, error, on_token=on_token)
+            result = _orchestrator.explain_code(code, error, on_token=on_token, language=language, stuck=stuck)
             emit({"type": "done", "ok": result.ok, "message": result.message, "data": _json_safe(result.data)})
         except SignedOut as exc:
             emit({"type": "done", "ok": False, "message": str(exc), "data": {}})
@@ -2131,6 +2151,50 @@ class Handler(BaseHTTPRequestHandler):
             return
         except Exception as exc:
             record_failure("api/explain", exc)
+            emit({"type": "done", "ok": False, "message": f"Error: {exc}", "data": {}})
+
+    def _handle_course_sql(self) -> None:
+        """Run a learner's practice SQL on a fresh in-memory course database (course_visuals.run_learner_sql)."""
+        payload = self._read_json()
+        code = payload.get("code", "")
+        if not isinstance(code, str):
+            self._json(400, {"ok": False, "message": "bad request"})
+            return
+        self._json(200, run_learner_sql(code))
+
+    def _handle_course_review(self) -> None:
+        """J.A.R.V.I.S reading a learner's attempt at a course challenge, streamed like Explain."""
+        payload = self._read_json()
+        lesson, code, final = payload.get("lesson", ""), payload.get("code", ""), payload.get("final", False)
+        if not isinstance(lesson, str) or not isinstance(code, str) or not isinstance(final, bool):
+            self._json(400, {"ok": False, "message": "bad request"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self._cache("private, no-cache")
+        self.end_headers()
+
+        def emit(obj: dict) -> None:
+            check_cancelled()
+            try:
+                self.wfile.write(("data: " + json.dumps(obj, default=str) + "\n\n").encode("utf-8"))
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+                raise OperationCancelled("Client disconnected") from exc
+
+        def on_token(token: str) -> None:
+            emit({"type": "token", "text": token})
+
+        on_token.reset = lambda: emit({"type": "reset"})
+        try:
+            result = _orchestrator.review_course_code(lesson, code, final=final, on_token=on_token)
+            emit({"type": "done", "ok": result.ok, "message": result.message, "data": _json_safe(result.data)})
+        except SignedOut as exc:
+            emit({"type": "done", "ok": False, "message": str(exc), "data": {}})
+        except OperationCancelled:
+            return
+        except Exception as exc:
+            record_failure("api/course/review", exc)
             emit({"type": "done", "ok": False, "message": f"Error: {exc}", "data": {}})
 
     def _handle_upload(self) -> None:

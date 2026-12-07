@@ -303,9 +303,16 @@ Subsystems: decisions.py (the chat tier choice as a fixed pipeline of steps - co
         heuristic - with a deadline and cooldown on the Laya call; see models.md),
         model_pool.py (the backup tier as a pool of free providers, each with a daily
             allowance counted per UTC day; see models.md),
+        course.py (the Code page's typed course: Python, SQL, Rust and JavaScript lessons
+            from basics to advanced, served at `/api/course`, with the hints said on a third
+            miss. Every lesson's stated output is checked by running it: Python and SQLite in
+            the suite, Node and rustc where installed - tests/test_course.py),
         tracing.py (per-turn latency: route_ms/tool_ms/ttft_ms/total_ms, tier and
         fallback, ok — timings only, never prompts or replies; the only text kept is the
-        resolved command's verb. `AgentOrchestrator.handle` is a thin wrapper that opens a
+        resolved command's verb. Since 2026-12-06 `step_listener`/`emit_step` also send each
+        decision as it is made (route, tool, live web search, tier, model, first token) down
+        the chat stream as `route` events, for the page's Route block - labels and timings
+        only, like the trace file. `AgentOrchestrator.handle` is a thin wrapper that opens a
         `TurnTrace` in a ContextVar so nested frames and concurrent worker threads mark the
         right turn. Read it with `latency` or `/api/traces`. **History outlives the 300-turn
         ring** (ANALYTICS-02): every turn also appends one line to `traces_timings.jsonl` -

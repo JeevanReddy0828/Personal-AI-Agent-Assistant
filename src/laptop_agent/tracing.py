@@ -12,6 +12,8 @@ import json
 import threading
 import time
 from bisect import bisect_left
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -70,17 +72,21 @@ class TurnTrace:
         self.route_source = source
         self.route_ms = _ms(time.monotonic() - self._t0)
         self._route_at = time.monotonic()
+        emit_step("route", source=source, ms=self.route_ms)
 
     def tool_started(self) -> None:
         self._tool_at = time.monotonic()
+        emit_step("tool", verb=self.verb, status="running")
 
-    def tool_done(self) -> None:
+    def tool_done(self, ok: bool = True) -> None:
         if self._tool_at is not None:
             self.tool_ms = _ms(time.monotonic() - self._tool_at)
+        emit_step("tool", verb=self.verb, status="done" if ok else "failed", ms=self.tool_ms)
 
     def first_token(self) -> None:
         if self.ttft_ms is None:
             self.ttft_ms = _ms(time.monotonic() - self._t0)
+            emit_step("first_token", ms=self.ttft_ms)
 
     def finish(self, ok: bool = True) -> TurnTrace:
         self.total_ms = _ms(time.monotonic() - self._t0)
@@ -100,6 +106,27 @@ _CURRENT: ContextVar[TurnTrace | None] = ContextVar("turn_trace", default=None)
 
 def current_trace() -> TurnTrace | None:
     return _CURRENT.get()
+
+
+# The page's "how I worked it out" view: each routing decision as it is made. A step carries
+# fixed labels, tool verbs and timings, never the user's words, for the same reason the trace
+# file does not.
+_STEPS: ContextVar[Callable[[dict[str, object]], None] | None] = ContextVar("turn_steps", default=None)
+
+
+@contextmanager
+def step_listener(listener: Callable[[dict[str, object]], None]) -> Iterator[None]:
+    token = _STEPS.set(listener)
+    try:
+        yield
+    finally:
+        _STEPS.reset(token)
+
+
+def emit_step(kind: str, **detail: object) -> None:
+    listener = _STEPS.get()
+    if listener is not None:
+        listener({"kind": kind, **detail})
 
 
 def begin_trace(trace: TurnTrace):
