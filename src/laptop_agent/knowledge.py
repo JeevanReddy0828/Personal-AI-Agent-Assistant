@@ -6,7 +6,8 @@ import re
 from pathlib import Path
 
 from laptop_agent.embeddings import Embedder, cosine, reciprocal_rank_fusion
-from laptop_agent.storage import atomic_write_text, positive_int, read_json, synchronized
+from laptop_agent.failures import record_failure
+from laptop_agent.storage import StoreUnreadable, atomic_write_text, positive_int, read_json, synchronized
 from laptop_agent.terms import collapse_acronyms, content_terms, words
 from laptop_agent.terms import sentences as prose_sentences
 
@@ -139,6 +140,7 @@ GENERATED_CAPS = {"advice": 12, "research": 8, "youtube": 12}
 
 
 # Markers of a passage that is instructions or markup rather than an explanation.
+_UNREADABLE = "_unreadable"
 _CODE_FENCE = re.compile(r"```")
 _COMMAND_LINE = re.compile(r"(?m)^\s*(?:\$|>|python -m |pip install |npm |git |curl )")
 
@@ -690,7 +692,11 @@ class KnowledgeBase:
             return self._cache_store
         try:
             data = read_json(self.path, {})
-        except (OSError, ValueError):
+        except OSError as exc:
+            # Marked, so _save refuses it: saved, this empty copy erased the whole index.
+            record_failure("knowledge.load", exc, path=str(self.path))
+            return {"next_id": 1, "documents": [], _UNREADABLE: True}
+        except ValueError:
             return {"next_id": 1, "documents": []}
         if not isinstance(data, dict):
             return {"next_id": 1, "documents": []}
@@ -725,6 +731,8 @@ class KnowledgeBase:
 
     @synchronized
     def _save(self, store: dict[str, object]) -> None:
+        if store.get(_UNREADABLE):
+            raise StoreUnreadable("knowledge base", self.path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(self.path, json.dumps(store, indent=2))
         self._invalidate()

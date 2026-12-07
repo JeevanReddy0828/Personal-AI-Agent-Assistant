@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -108,7 +109,7 @@ class TerminalTool:
     @staticmethod
     def _end_tree(process: subprocess.Popen[str]) -> None:
         try:
-            if os.name == "nt":
+            if sys.platform == "win32":  # not os.name: mypy reads only this as the platform
                 subprocess.run(
                     ["taskkill", "/T", "/F", "/PID", str(process.pid)],
                     capture_output=True,

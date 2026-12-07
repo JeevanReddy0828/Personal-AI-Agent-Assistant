@@ -42,6 +42,19 @@ class ResearchToolTests(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(result.data["sources"][0]["fetched_chars"], 0)
 
+    def test_pages_that_could_not_be_read_are_said(self) -> None:
+        def half(url: str) -> str:
+            if url.endswith("/b"):
+                raise RuntimeError("timeout")
+            return "page body"
+
+        none = ResearchTool(approve(), search_backend=lambda q, n: RESULTS, fetch_backend=lambda url: "")
+        self.assertIn("search snippets only", none.gather("widgets").message)
+        self.assertIn("search snippets only", none.report("widgets").message)
+        some = ResearchTool(approve(), search_backend=lambda q, n: RESULTS, fetch_backend=half).gather("widgets")
+        self.assertIn("1 of 2 pages could not be read", some.message)
+        self.assertEqual(some.data["unread"], 1)
+
     def test_no_results_is_failure(self) -> None:
         tool = ResearchTool(approve(), search_backend=lambda q, n: [], fetch_backend=lambda url: "")
         self.assertFalse(tool.gather("widgets").ok)

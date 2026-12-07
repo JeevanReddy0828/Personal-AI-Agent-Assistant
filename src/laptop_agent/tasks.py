@@ -4,7 +4,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from laptop_agent.storage import atomic_write_text, read_json, synchronized
+from laptop_agent.failures import record_failure
+from laptop_agent.storage import StoreUnreadable, atomic_write_text, read_json, synchronized
 
 
 @dataclass(frozen=True)
@@ -97,8 +98,13 @@ class TaskTracker:
             return
         try:
             data = read_json(self.storage_path, {})
-        except (OSError, ValueError):
+        except OSError as exc:
+            record_failure("tasks.load", exc, path=str(self.storage_path))
+            self._unreadable = True
             return
+        except ValueError:
+            return
+        self._unreadable = False
         if not isinstance(data, dict):
             return
         runs = data.get("runs")
@@ -113,6 +119,8 @@ class TaskTracker:
     def _save(self) -> None:
         if self.storage_path is None:
             return
+        if getattr(self, "_unreadable", False):
+            raise StoreUnreadable("task history", self.storage_path)
         payload = {"next_run": self._next_run, "runs": self._runs[-self.max_runs :]}
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(self.storage_path, json.dumps(payload, indent=2))

@@ -557,6 +557,16 @@ guard, with the date), and a session entry only when the line cannot carry the l
   too (`test_fileops.py`). Developer-only. (10-14)
 
 ### Time and dates
+- **Found by the 2026-12-06 audit, each now held by a test that failed before its fix:** a new
+  "daily at 7" job rang at once (`due_jobs` had no baseline: it now starts from `created_at`);
+  "every night at 9" became 09:00 (the repeat word was cut before the parse: it now sets the
+  half); "december 15 at 8am" said on the 15th moved a week (the +7 is for weekdays only);
+  "in 3 days at 5pm" and "2026-12-25 at 5pm" dropped the clock; "3 amazing books" set a 3 AM
+  alarm (am/pm needs a word end); "1,000 meters" was 1 metre; "days between december 1 and
+  march 1" was 275; `max(5,100)` and `10 - 3 % 2` failed and `(-4)**0.5` was complex; GST got a
+  false "+04" note and an unknown place's gap answered with this clock (`test_timeparse.py`
+  `AuditRegressionTests`, `test_scheduler.py`, `test_reminder_delivery.py`,
+  `test_units_and_dates.py`, `test_calculator.py`, `test_clock.py`). (12-06)
 - **"when is new year's" and "new years day" reached the chat model while "new years" and "new
   year's day" were answered; Good Friday and Black Friday were unknown** → the holiday table held
   one hand-written spelling of each name → every name also gets its apostrophe-free key, and the
@@ -664,6 +674,13 @@ guard, with the date), and a session entry only when the line cannot carry the l
   allowlist named only the latter → `MEDIA_HOSTS` holds exactly both, https and no port
   (`test_webpicture.py` `test_only_wikimedia_media_hosts_are_ever_fetched`). Found by a live
   call before wiring it in. (12-06)
+- **2026-12-06 audit, each held by a test that failed before its fix:** the approval card
+  focused Approve, so an Enter meant for the chat approved it (focuses Deny,
+  `test_browser_reminders.py`); `schedule every minute :: agent run …` escaped the agent
+  schedule's limits (refused, `test_agent_limits.py`); a read inside `multi` did not taint a run
+  (`supervisor.is_read` looks inside, `test_supervisor.py`); research fetched 127.0.0.1 and
+  followed redirects to 169.254.169.254 (public web only on every hop, `test_web_targets.py`);
+  the failure log kept signed URLs and keys (redacted, `test_failures.py`). (12-06)
 - **Hosted, a personal account could `describe image`, `ocr` or `transcribe` any path on the server**
   (12-03, review) -> the everyday card asked about the file but not whose it was -> on a hosted copy
   those forms take only a file under the uploads folder, resolved first (`access.refused_path`,
@@ -922,6 +939,14 @@ guard, with the date), and a session entry only when the line cannot carry the l
   message, a non-JSON reply shows its status (`RecordingCardAssetTests`, `RecordingBrowserTests`). (11-07)
 
 ### Data and state
+- **Scheduled jobs, the job pipeline, the knowledge base or a run log could be erased by one
+  locked read** → seven stores caught `OSError` on load and carried on empty, and the next change
+  saved that empty store over the file (only reminders refused) → a failed read records
+  `<store>.load` and `_save` raises `StoreUnreadable` until a read works; a scheduled job that
+  will not parse is recorded and written back, not dropped (`test_store_unreadable.py`). A move
+  whose undo note failed reported an error after moving: it now succeeds and says undo will not
+  reverse it (`test_fileops.py`). Metrics froze their last numbers when a probe kept failing:
+  dropped after 30 s (`test_metrics.py`). (12-06)
 - **Reminders vanished after the file was briefly locked or permission-denied** (11-29) ->
   `ReminderStore._load` read an `OSError` as an empty list, recorded nothing, and the next add
   saved that list over the real one -> it records `reminders.load` and raises

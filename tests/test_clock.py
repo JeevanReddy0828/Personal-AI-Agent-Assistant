@@ -115,6 +115,15 @@ class BetweenZonesTests(unittest.TestCase):
         self.assertTrue(result.ok, result.message)
         return result.message
 
+    def test_a_zone_with_no_daylight_time_gets_no_standard_time_note(self) -> None:
+        # Dubai has no abbreviation in the database ("+04"), so the asked "GST" never matched it.
+        self.assertNotIn("You asked for", self.say("convert 9am gst to utc"))
+
+    def test_a_gap_to_a_place_it_does_not_know_is_not_answered_with_this_clock(self) -> None:
+        result = ClockTool(now=lambda: MOMENT).now("how far ahead is zzyzx")
+        self.assertFalse(result.ok, result.message)
+        self.assertIn("time zone", result.message)
+
     def test_a_time_in_one_zone_read_in_another(self) -> None:
         message = self.say("convert 9am pst to ist")
         self.assertIn("**9:00 AM PDT** in `America/Los_Angeles` is **9:30 PM IST** in `Asia/Kolkata`.", message)

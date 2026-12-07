@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import ipaddress
 import re
+import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from html.parser import HTMLParser
 
+from laptop_agent.failures import record_failure
 from laptop_agent.safety import ApprovalGate, ApprovalRequest, RiskLevel
 from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.websearch import _USER_AGENT, SearchBackend, _duckduckgo_backend, _normalize
@@ -66,17 +70,19 @@ class ResearchTool:
             if url.startswith("http"):
                 try:
                     page_text = self._fetch(url)
-                except Exception:
+                except Exception as exc:
+                    record_failure("research/fetch", exc, url=url)
                     page_text = ""
             sources.append({"title": title, "url": url, "snippet": snippet, "fetched_chars": len(page_text)})
             chunks.append(f"{title}. {snippet} {page_text}".strip())
 
         combined = "\n\n".join(chunk for chunk in chunks if chunk).strip()
         return ToolResult.success(
-            f"Gathered {len(sources)} source(s) for '{cleaned}'.",
+            f"Gathered {len(sources)} source(s) for '{cleaned}'.{_unread_note(sources)}",
             topic=cleaned,
             sources=sources,
             text=combined,
+            unread=_unread(sources),
         )
 
     def report(self, topic: str, max_sources: int = 4) -> ToolResult:
@@ -89,7 +95,7 @@ class ResearchTool:
         text = str(gathered.data.get("text", ""))
         report = self._markdown_report(cleaned, text, sources)
         return ToolResult.success(
-            f"Created research report for '{cleaned}' from {len(sources)} source(s).",
+            f"Created research report for '{cleaned}' from {len(sources)} source(s).{_unread_note(sources)}",
             topic=cleaned,
             sources=sources,
             report=report,
@@ -188,13 +194,53 @@ class _TextExtractor(HTMLParser):
         return " ".join(self.parts)
 
 
+def _unread(sources: list[dict[str, object]]) -> int:
+    return sum(1 for source in sources if not source.get("fetched_chars"))
+
+
+def _unread_note(sources: list[dict[str, object]]) -> str:
+    """Said, not hidden in `fetched_chars`: a report built from search snippets alone read as researched."""
+    unread = _unread(sources)
+    if not unread:
+        return ""
+    if unread == len(sources):
+        return " None of the pages could be read, so this rests on search snippets only."
+    return f" {unread} of {len(sources)} pages could not be read; those rest on their search snippet."
+
+
+def _public_web(url: str) -> bool:
+    """An http(s) address that is not this laptop or its network. A search result redirected to
+    http://127.0.0.1:8770/api/vault put local notes in the report sent to the model's provider."""
+    if not url.lower().startswith(("http://", "https://")):
+        return False
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if not host or host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except OSError:
+        return True  # unresolved: the fetch itself fails
+    for address in addresses:
+        ip = ipaddress.ip_address(str(address).split("%", 1)[0])
+        if not ip.is_global:
+            return False
+    return True
+
+
+class _PublicRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        if not _public_web(newurl):
+            raise urllib.error.HTTPError(newurl, code, "Redirected off the public web.", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def fetch_page_text(url: str, max_chars: int = 8000, max_bytes: int = 2_000_000) -> str:
     # A search result names the page, and urllib would read file:///C:/... into the model's context.
-    if not url.lower().startswith(("http://", "https://")):
+    if not _public_web(url):
         return ""
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
+        with urllib.request.build_opener(_PublicRedirects).open(request, timeout=20) as response:
             content_type = response.headers.get_content_type()
             raw = response.read(max_bytes)
     except (urllib.error.URLError, TimeoutError):

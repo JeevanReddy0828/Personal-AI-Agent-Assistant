@@ -147,6 +147,35 @@ class RefusalTests(unittest.TestCase):
                 self.assertIsNone(parse_when(text, NOW), f"{text!r} invented a time")
 
 
+class AuditRegressionTests(unittest.TestCase):
+    """Found by the 2026-12-06 audit: each one set a reminder on the wrong day or hour."""
+
+    def test_a_named_date_that_is_today_is_not_moved_a_week(self) -> None:
+        # NOW is 17 September, 14:30: 9am has passed.
+        for text in ("september 17 at 9am", "on the 17th at 9am"):
+            with self.subTest(text=text):
+                self.assertEqual(parse_when(text, NOW).at, at(2026, 9, 17, 9))
+        self.assertEqual(parse_when("thursday at 9am", NOW).at, at(2026, 9, 24, 9))
+
+    def test_a_clock_after_a_date_or_a_span_of_days_is_read(self) -> None:
+        self.assertEqual(parse_when("2026-12-25 at 5pm", NOW).at, at(2026, 12, 25, 17))
+        self.assertEqual(parse_when("in 3 days at 5pm", NOW).at, at(2026, 9, 20, 17))
+        found = parse_when("in 2 days at 8am to call mom", NOW)
+        self.assertEqual(found.at, at(2026, 9, 19, 8))
+        self.assertEqual("in 2 days at 8am to call mom"[found.end :].strip(), "to call mom")
+        self.assertEqual(parse_when("in 3 hours", NOW).at, NOW + timedelta(hours=3))
+        # Only a clock said straight after: a time word further on is the message's.
+        text = "in 2 days to finish the evening report"
+        found = parse_when(text, NOW)
+        self.assertEqual(found.at, NOW + timedelta(days=2))
+        self.assertEqual(text[found.end :].strip(), "to finish the evening report")
+        self.assertEqual(parse_when("2026-12-25 to say good night to grandma", NOW).at, at(2026, 12, 25, 9))
+
+    def test_am_or_pm_must_end_the_word(self) -> None:
+        self.assertEqual(parse_when("tomorrow to read 3 amazing books", NOW).at, at(2026, 9, 18, 9))
+        self.assertEqual(parse_when("tomorrow at 3 a.m. please", NOW).at, at(2026, 9, 18, 3))
+
+
 class DayOfMonthTests(unittest.TestCase):
     """ "remind me on the 15th to pay rent" answered "I could not find a time in that"."""
 
