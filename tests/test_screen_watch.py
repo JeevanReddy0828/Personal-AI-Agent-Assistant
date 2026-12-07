@@ -118,6 +118,11 @@ class ScreenLookTests(unittest.TestCase):
         self.assertIn("report.py - Visual Studio Code", prompt)
         self.assertIn("Looking at report.py - Visual Studio Code", result.message)
 
+    def test_a_saved_screenshot_names_the_window_it_took(self) -> None:
+        self.behind("Inbox - Outlook")
+        result = self.o.context.desktop.screenshot(str(Path(self._tmp.name) / "shot.png"))
+        self.assertIn("'Inbox - Outlook' window", result.message)
+
     def test_the_question_reaches_the_model(self) -> None:
         self.behind(None)
         self.ask("look at my screen and tell me what this error means")

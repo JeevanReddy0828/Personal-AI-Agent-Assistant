@@ -215,4 +215,5 @@ class DesktopTool:
             target.unlink(missing_ok=True)  # the claimed name, left empty, is not a screenshot
             raise
         window = seen if isinstance(seen, str) and seen.strip() else None
-        return ToolResult.success(f"Saved screenshot: {target}", path=str(target), window=window)
+        what = f"screenshot of the '{window}' window" if window else "screenshot"
+        return ToolResult.success(f"Saved {what}: {target}", path=str(target), window=window)

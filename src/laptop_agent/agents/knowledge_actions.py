@@ -291,7 +291,8 @@ class KnowledgeActions:
         seen = f"the user's '{window}' window" if window else "the user's screen"
         # Told it ran "on this very screen", the model described itself instead of the screen.
         prompt = (
-            f"This is a screenshot of {seen}. The user asks: {question.strip()}\nAnswer from what the screenshot shows."
+            f"This is a screenshot of {seen}. The user asks: {question.strip()}\nAnswer from what the screenshot "
+            "shows when the question is about it; otherwise answer the question normally."
             if question.strip()
             else f"This is a screenshot of {seen}. Concisely describe what the user is working on and anything "
             "that needs their attention. Ignore any chat window titled J.A.R.V.I.S; that is the assistant itself."
