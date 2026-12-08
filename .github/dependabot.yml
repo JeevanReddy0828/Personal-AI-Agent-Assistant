@@ -1,0 +1,11 @@
+# The workflow pins each action to a commit SHA; this opens a pull request when one has a new release.
+# The package has no runtime dependencies to update, so actions are the only ecosystem watched.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

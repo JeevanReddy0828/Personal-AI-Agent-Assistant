@@ -5,7 +5,7 @@ as the repository's front page in place of the root `README.md`.)
 
 ## Purpose
 
-Runs the test suite on every push and pull request, so a change that breaks something on
+Runs the test suite on every pull request and every merge to main, so a change that breaks something on
 another operating system or Python version is caught before it is merged. A pull request
 is merged only when every job here is green on its final commit.
 
@@ -17,10 +17,19 @@ effects). It installs nothing the app requires; `tzdata` is a test-only install 
 Windows has no time-zone database.
 
 ```
- push / pull request
+ pull request, or a push to main
+        ├─ lint       ruff check, ruff format --check, mypy
+        ├─ secrets    no nvapi- or sk- key in any tracked file (the repository is public)
+        ├─ package    build the wheel and sdist, twine check, install the wheel elsewhere
+        │             and assemble the page from it (a wheel without webui_assets cannot start)
         ├─ unit     × {ubuntu, windows} × {Python 3.11, 3.13}   python -B tests/run_tests.py
         └─ browser    ubuntu, Python 3.13, Playwright Chromium   tests/run_tests.py "test_browser_*.py"
 ```
+
+A branch push alone runs nothing; opening its pull request does, once. A newer push to the same
+pull request cancels the older run. Each job has a timeout, so a hung test fails instead of
+holding a runner for six hours. Actions are pinned to commit SHAs (the tag is in a comment), and
+`.github/dependabot.yml` opens a monthly pull request when a pinned action has a new release.
 
 ## Usage
 
@@ -34,7 +43,7 @@ assuming the first error was the only one.
 
 | File | What it does |
 |---|---|
-| `ci.yml` | The "Tests" workflow: the unit matrix and the browser job described above. |
+| `ci.yml` | The "Tests" workflow: the lint, secrets, package, unit and browser jobs described above. |
 
 ## Read next
 
