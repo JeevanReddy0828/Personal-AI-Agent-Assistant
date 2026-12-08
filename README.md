@@ -101,7 +101,7 @@ All screenshots come from a throwaway instance with its own port and data folder
 
 | Claim | Evidence |
 |---|---|
-| It is tested | **2,695 unit tests** on Windows and Linux × Python 3.11 and 3.13, plus **130 Chromium tests** of the real page, on every pull request ([CI](https://github.com/JeevanReddy0828/Personal-AI-Agent-Assistant/actions/workflows/ci.yml); counts from the 2026-11-20 run on `main`). |
+| It is tested | **2,900 unit tests** on Windows and Linux × Python 3.11 and 3.13, plus **167 Chromium tests** of the real page, on every pull request ([CI](https://github.com/JeevanReddy0828/Personal-AI-Agent-Assistant/actions/workflows/ci.yml); counts from the 2026-12-07 run on `main`). |
 | Everyday requests do not wait on a model | 92% of 300 recorded turns were routed without one; the `latency` screenshot above shows commands at a 6 ms median. |
 | Routing keeps its word | `self check`: 291 phrasings, every one reaching its tool, none taking over ordinary chat. It runs in the app, against the real router. |
 | A slow model does not hold you up | A tier that has not started answering in **12 s** is left for the next one and skipped for a minute. Live on 2026-11-11, the fast and smart tiers took 23–30 s to start. |
@@ -962,9 +962,9 @@ python -B tests/run_tests.py "test_browser_*.py"   # Chromium suites (needs play
   Windows a local run never opens a browser tab or touches the desktop.
 - A failing run writes `test-failures.log` (every test id and traceback) and names it as
   the last line of output.
-- **CI** runs the unit suite on Windows and Linux × Python 3.11 and 3.13 (2,695 tests), a lint
+- **CI** runs the unit suite on Windows and Linux × Python 3.11 and 3.13 (2,900 tests), a lint
   job (`ruff format --check`, `ruff check`, `mypy`), and every Chromium suite in a separate job
-  (130 tests): routing, chat, accounts and roles,
+  (167 tests): routing, chat, accounts and roles,
   Google sign-in against a fake Google, reminders, voice notes, layout at several sizes.
 - `self check` in the app runs the routing contract against the real router: every
   phrasing in it must reach its tool, and every near miss must stay chat.

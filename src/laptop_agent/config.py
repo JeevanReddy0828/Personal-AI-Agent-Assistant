@@ -106,24 +106,33 @@ class AppConfig:
     laya_tier_context: bool = False
 
 
-def _load_dotenv(path: str = ".env") -> None:
-    """Populate os.environ from a local .env file without overriding real env vars."""
+def _read_dotenv(path: str = ".env") -> dict[str, str]:
+    """The settings a .env file gives. A key set twice keeps its last line: the README's quick
+    start adds four lines below the example's own, and the first-line rule left the copy on the
+    heuristic provider with the NVIDIA key sent to OpenAI."""
     env_path = Path(path)
     if not env_path.exists():
-        return
+        return {}
     try:
         lines = env_path.read_text(encoding="utf-8").splitlines()
     except OSError:
-        return
+        return {}
+    settings: dict[str, str] = {}
     for line in lines:
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
         key, value = stripped.split("=", 1)
         key = key.strip()
-        value = value.strip().strip('"').strip("'")
         if key:
-            os.environ.setdefault(key, value)
+            settings[key] = value.strip().strip('"').strip("'")
+    return settings
+
+
+def _load_dotenv(path: str = ".env") -> None:
+    """Populate os.environ from a local .env file without overriding real env vars."""
+    for key, value in _read_dotenv(path).items():
+        os.environ.setdefault(key, value)
 
 
 def _output_tokens(raw: str | None) -> int | None:

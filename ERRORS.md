@@ -435,6 +435,13 @@ guard, with the date), and a session entry only when the line cannot carry the l
   (`test_messaging.py`). Developer-only. (10-14)
 
 ### Models and providers
+- **Following the README's quick start left the model off, with the NVIDIA key aimed at OpenAI**;
+  email read as set up and failed against example.com → `.env.example` already says
+  `LAPTOP_AGENT_LLM_PROVIDER=heuristic` and an OpenAI base URL, the README's four lines went below
+  them, and the first line for a key won; its mail settings were working-looking placeholders →
+  within one `.env` the last line wins (real environment variables still win over the file) and
+  the example's mail settings are blank (`test_setup_report.py` `QuickStartTests`, reverted and
+  caught). (12-08)
 - **(Guarded before it happened) A free backup provider used up for the day would be retried
   every 60 s until midnight** → a daily cap's 429 reads as busy, whose cooldown is a minute →
   `model_pool.QuotaLedger` counts every attempt per member per UTC day, on disk, and skips a
