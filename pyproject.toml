@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "laptop-agent"
-version = "0.43.0"
+version = "1.0.0"
 description = "Local-first, voice-capable personal laptop agent (J.A.R.V.I.S) with an LLM brain, safe tools behind an approval gate, and Obsidian-backed memory."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Jeevan Arlagadda" }]
 keywords = ["assistant", "agent", "llm", "voice", "local-first", "obsidian", "jarvis"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: End Users/Desktop",
     "Operating System :: OS Independent",
