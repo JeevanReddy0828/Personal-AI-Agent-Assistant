@@ -534,6 +534,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   the last prompt only (`test_no_request_sends_a_seed`, `test_the_body_holds_only_what_the_endpoint_accepts`).
 
 ### Retrieval: knowledge, files, context
+- **"I could not reach the news feeds" with nothing in the failure log**, and headlines without
+  their article text for no stated reason → a dead feed, a page served in place of a feed (a
+  consent or outage page) and an article that would not read were each swallowed silently →
+  each records why (`news/feed`, `news/feed-parse`, `news/article`) and still degrades as before
+  (`test_news.py` `test_each_failure_records_why`, each record undone and caught). (12-08)
 - **`read file` of an SSH key, a token store or `credentials.json` would be read unasked, in an agent
   run too, and sent to the hosted model** (security review, 11-29) → READS never ask and `FileTool`
   read any text-suffixed path → `files.looks_like_credential` (`.env*` but not `.env.example`, `.ssh/`
