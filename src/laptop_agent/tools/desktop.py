@@ -152,11 +152,20 @@ def _capture_what_the_user_sees(path: Path) -> str | None:
     from PIL import ImageGrab  # type: ignore
 
     if sys.platform.startswith("win"):
+        import ctypes
+
         try:
             behind = pick_window_behind(_windows_in_z_order())
-            if behind is not None and _capture_window(behind.handle, path):
-                return behind.title
-        except (OSError, AttributeError, ValueError) as exc:
+            if behind is not None:
+                if _capture_window(behind.handle, path):
+                    return behind.title
+                # A window that will not render itself (protected or GPU-drawn) becomes a capture of
+                # every screen below; say so, or the wider capture looks like the one asked for.
+                record_failure(
+                    "desktop/capture-window",
+                    RuntimeError(f"'{behind.title[:60]}' would not render; captured every screen instead"),
+                )
+        except (OSError, AttributeError, ValueError, ctypes.ArgumentError) as exc:
             record_failure("desktop/capture-window", exc)
     ImageGrab.grab(all_screens=True).save(str(path))
     return None

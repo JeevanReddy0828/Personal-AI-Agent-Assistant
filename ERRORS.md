@@ -302,6 +302,13 @@ guard, with the date), and a session entry only when the line cannot carry the l
   ("…and tell me X" was dropped); one capture file is overwritten (4,456 were left in temp).
   "watch my screen" answers later chat questions from a fresh look, never for a `personal`
   account (`test_screen_watch.py`, guards reverted and caught). (12-06)
+- **One developer's "watch my screen" answered another account's questions (and a scheduled
+  job's) from the screen**; a capture file held open by a viewer failed the turn; a window that
+  would not render became a silent capture of every screen → the watch was one process-wide
+  timer, the stale capture's delete was not caught, and the fallback recorded nothing
+  (`ctypes.ArgumentError` escaped it too) → the watch belongs to the account that started it,
+  the delete records and carries on, the fallback records the window it could not take
+  (`test_screen_watch.py`, each guard reverted and caught). (12-08)
 - **"what do you see in this code" turned the webcam on** - the capture has no approval gate
   and the frame goes to the vision model → "what do you see" / "look at me" matched anywhere →
   `_WEBCAM_ASK`, whole sentences or a request that opens by naming the camera. Same class as
