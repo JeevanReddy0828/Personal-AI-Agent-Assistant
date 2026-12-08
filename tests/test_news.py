@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 from laptop_agent.safety import ApprovalDenied, ApprovalGate
 from laptop_agent.tools.news import NewsTool
@@ -86,6 +87,25 @@ class NewsToolTests(unittest.TestCase):
     def test_malformed_xml_is_survived(self) -> None:
         result = NewsTool(backend=lambda url: b"<not xml").headlines()
         self.assertFalse(result.ok)
+
+    def test_each_failure_records_why(self) -> None:
+        """A dead feed, a page that is not a feed, and an article that will not read each leave a reason."""
+
+        def dead(url: str) -> bytes:
+            raise TimeoutError("no route")
+
+        def broken(url: str) -> str:
+            raise RuntimeError("blocked")
+
+        cases = (
+            ("news/feed", lambda: NewsTool(backend=dead).headlines()),
+            ("news/feed-parse", lambda: NewsTool(backend=lambda url: b"<not xml").headlines()),
+            ("news/article", lambda: self.tool(page_reader=broken).headlines()),
+        )
+        for where, run in cases:
+            with mock.patch("laptop_agent.tools.news.record_failure") as recorded:
+                run()
+            self.assertIn(where, [call.args[0] for call in recorded.call_args_list], where)
 
     def test_denied_approval_stops_the_fetch(self) -> None:
         calls: list[str] = []

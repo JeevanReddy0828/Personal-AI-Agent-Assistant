@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from laptop_agent.access import is_personal
+from laptop_agent.access import current, is_personal
 from laptop_agent.agents.common import NL
 from laptop_agent.briefing import PROFILE_KEY
 from laptop_agent.context import (
@@ -21,6 +21,7 @@ from laptop_agent.context import (
     refers_back,
     resolve_reference,
 )
+from laptop_agent.failures import record_failure
 from laptop_agent.model_status import BROKEN
 from laptop_agent.progress import report_progress
 from laptop_agent.safety import ApprovalDenied, ApprovalRequest, RiskLevel
@@ -35,6 +36,12 @@ from laptop_agent.tools.windows import parse_placements
 
 # Watching the screen ends by itself this long after the last question, so it is never left on.
 SCREEN_WATCH_IDLE_SECONDS = 30 * 60
+
+
+def _watch_owner() -> str | None:
+    """Who a screen watch belongs to: the signed-in account, or None without accounts."""
+    principal = current()
+    return principal.account_id if principal is not None else None
 
 
 class KnowledgeActions:
@@ -285,7 +292,10 @@ class KnowledgeActions:
     def _read_screen(self, question: str = "") -> ToolResult:
         # One capture kept, overwritten each time: a temp file per look left 4,456 behind.
         latest = Path(tempfile.gettempdir()) / "laptop_agent_screen.png"
-        latest.unlink(missing_ok=True)
+        try:
+            latest.unlink(missing_ok=True)
+        except OSError as exc:  # held open by a viewer: the look still works, under a -2 name
+            record_failure("screen/stale-capture", exc)
         shot = self.context.desktop.screenshot(str(latest))
         if not shot.ok:
             return shot
@@ -311,6 +321,7 @@ class KnowledgeActions:
         """Live watching: while on, a question for the chat is answered from a fresh look."""
         was_on = self._watching_screen()
         self._screen_watch_until = time.monotonic() + SCREEN_WATCH_IDLE_SECONDS if on else 0.0
+        self._screen_watch_owner = _watch_owner()
         if on:
             return ToolResult.success(
                 "I'm watching your screen now. Ask me anything about it and I'll take a fresh look each time. "
@@ -324,8 +335,14 @@ class KnowledgeActions:
         )
 
     def _watching_screen(self) -> bool:
-        # Process-wide state, so a personal account never reads the owner's screen through it.
-        return not is_personal() and time.monotonic() < getattr(self, "_screen_watch_until", 0.0)
+        # Process-wide state, so a personal account never reads the owner's screen through it, and
+        # only the account that started the watch has its questions answered from the screen: another
+        # developer's chat, or a scheduled job running as nobody, is not looked at on its behalf.
+        return (
+            not is_personal()
+            and getattr(self, "_screen_watch_owner", None) == _watch_owner()
+            and time.monotonic() < getattr(self, "_screen_watch_until", 0.0)
+        )
 
     def _answer_from_screen(self, question: str) -> ToolResult:
         """A chat question asked while watching: a fresh look answers it and keeps watching alive."""

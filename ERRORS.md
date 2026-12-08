@@ -302,6 +302,13 @@ guard, with the date), and a session entry only when the line cannot carry the l
   ("…and tell me X" was dropped); one capture file is overwritten (4,456 were left in temp).
   "watch my screen" answers later chat questions from a fresh look, never for a `personal`
   account (`test_screen_watch.py`, guards reverted and caught). (12-06)
+- **One developer's "watch my screen" answered another account's questions (and a scheduled
+  job's) from the screen**; a capture file held open by a viewer failed the turn; a window that
+  would not render became a silent capture of every screen → the watch was one process-wide
+  timer, the stale capture's delete was not caught, and the fallback recorded nothing
+  (`ctypes.ArgumentError` escaped it too) → the watch belongs to the account that started it,
+  the delete records and carries on, the fallback records the window it could not take
+  (`test_screen_watch.py`, each guard reverted and caught). (12-08)
 - **"what do you see in this code" turned the webcam on** - the capture has no approval gate
   and the frame goes to the vision model → "what do you see" / "look at me" matched anywhere →
   `_WEBCAM_ASK`, whole sentences or a request that opens by naming the camera. Same class as
@@ -435,6 +442,13 @@ guard, with the date), and a session entry only when the line cannot carry the l
   (`test_messaging.py`). Developer-only. (10-14)
 
 ### Models and providers
+- **Following the README's quick start left the model off, with the NVIDIA key aimed at OpenAI**;
+  email read as set up and failed against example.com → `.env.example` already says
+  `LAPTOP_AGENT_LLM_PROVIDER=heuristic` and an OpenAI base URL, the README's four lines went below
+  them, and the first line for a key won; its mail settings were working-looking placeholders →
+  within one `.env` the last line wins (real environment variables still win over the file) and
+  the example's mail settings are blank (`test_setup_report.py` `QuickStartTests`, reverted and
+  caught). (12-08)
 - **(Guarded before it happened) A free backup provider used up for the day would be retried
   every 60 s until midnight** → a daily cap's 429 reads as busy, whose cooldown is a minute →
   `model_pool.QuotaLedger` counts every attempt per member per UTC day, on disk, and skips a
@@ -520,6 +534,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   the last prompt only (`test_no_request_sends_a_seed`, `test_the_body_holds_only_what_the_endpoint_accepts`).
 
 ### Retrieval: knowledge, files, context
+- **"I could not reach the news feeds" with nothing in the failure log**, and headlines without
+  their article text for no stated reason → a dead feed, a page served in place of a feed (a
+  consent or outage page) and an article that would not read were each swallowed silently →
+  each records why (`news/feed`, `news/feed-parse`, `news/article`) and still degrades as before
+  (`test_news.py` `test_each_failure_records_why`, each record undone and caught). (12-08)
 - **`read file` of an SSH key, a token store or `credentials.json` would be read unasked, in an agent
   run too, and sent to the hosted model** (security review, 11-29) → READS never ask and `FileTool`
   read any text-suffixed path → `files.looks_like_credential` (`.env*` but not `.env.example`, `.ssh/`

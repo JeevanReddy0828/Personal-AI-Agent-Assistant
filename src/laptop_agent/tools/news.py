@@ -9,6 +9,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
+from laptop_agent.failures import record_failure
 from laptop_agent.safety import ApprovalGate, ApprovalRequest, RiskLevel
 from laptop_agent.tools.base import ToolResult
 
@@ -67,7 +68,8 @@ def _age(published: str) -> str:
 def _parse(raw: bytes, fallback_source: str = "") -> list[dict[str, str]]:
     try:
         root = ET.fromstring(raw)
-    except ET.ParseError:
+    except ET.ParseError as exc:  # a consent page or an outage page served in place of the feed
+        record_failure("news/feed-parse", exc, source=fallback_source)
         return []
     items: list[dict[str, str]] = []
     for node in root.findall(".//item"):
@@ -120,7 +122,8 @@ class NewsTool:
     def _feed(self, url: str, source: str = "") -> list[dict[str, str]]:
         try:
             return _parse(self._fetch(url), source)
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            record_failure("news/feed", exc, source=source or urllib.parse.urlsplit(url).netloc)
             return []  # one dead feed must not lose the whole briefing
 
     def headlines(self, topic: str = "", limit: int = 8, with_text: int = 3) -> ToolResult:
@@ -164,7 +167,8 @@ class NewsTool:
             for item in readable:
                 try:
                     text = self._read_page(item["url"])
-                except Exception:
+                except Exception as exc:  # the headline still stands without its article
+                    record_failure("news/article", exc, source=item.get("source", ""))
                     text = ""
                 if text and len(text) > 200:
                     item["text"] = text[:1500]
