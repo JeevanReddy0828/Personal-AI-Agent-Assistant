@@ -7,16 +7,20 @@ window with the amber accent is me" for whatever was behind it."""
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import importlib.util
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 import test_orchestrator
 
 from laptop_agent.access import acting_as
 from laptop_agent.accounts import Principal
 from laptop_agent.planner import HeuristicPlannerProvider, Planner
+from laptop_agent.tools import desktop
 from laptop_agent.tools.desktop import DesktopTool, WindowInfo, pick_window_behind
 
 
@@ -165,6 +169,78 @@ class ScreenLookTests(unittest.TestCase):
             refused = self.ask("watch screen")
         self.assertEqual(self.vision.prompts, [])
         self.assertFalse(refused.ok)
+
+    def test_a_watch_answers_only_the_account_that_started_it(self) -> None:
+        self.behind("Terminal")
+        with acting_as(Principal("d1", "owner", "dev")):
+            self.ask("watch my screen")
+        with acting_as(Principal("d2", "other", "dev")):
+            self.ask("why is this failing")
+        self.ask("why is this failing")  # a scheduled job, or nobody signed in
+        self.assertEqual(self.vision.prompts, [])
+        with acting_as(Principal("d1", "owner", "dev")):
+            self.ask("why is this failing")
+        self.assertEqual(len(self.vision.prompts), 1)
+
+    def test_a_capture_held_open_elsewhere_does_not_stop_the_look(self) -> None:
+        self.behind(None)
+        real_unlink = Path.unlink
+
+        def locked(path: Path, missing_ok: bool = False) -> None:
+            if path.name == "laptop_agent_screen.png":
+                raise PermissionError(32, "being used by another process")
+            real_unlink(path, missing_ok=missing_ok)
+
+        with (
+            mock.patch.object(Path, "unlink", locked),
+            mock.patch("laptop_agent.agents.knowledge_actions.record_failure") as recorded,
+        ):
+            result = self.ask("read screen")
+        self.addCleanup(Path(result.data.get("screenshot") or "").unlink, missing_ok=True)
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(recorded.call_args[0][0], "screen/stale-capture")
+
+
+class FakeGrab:
+    def __init__(self) -> None:
+        self.saved: list[str] = []
+
+    def save(self, path: str) -> None:
+        self.saved.append(path)
+
+
+@unittest.skipUnless(importlib.util.find_spec("PIL"), "needs pillow")
+class CaptureFallbackTests(unittest.TestCase):
+    """The fallback to every screen is never silent. The real grab is replaced, so nothing is captured."""
+
+    def capture(self, **patches: object) -> tuple[str | None, FakeGrab, mock.MagicMock]:
+        grab = FakeGrab()
+        with (
+            mock.patch.object(desktop.sys, "platform", "win32"),
+            mock.patch("PIL.ImageGrab.grab", return_value=grab),
+            mock.patch.object(desktop, "record_failure") as recorded,
+            mock.patch.multiple(desktop, **patches),
+        ):
+            title = desktop._capture_what_the_user_sees(Path("shot.png"))
+        return title, grab, recorded
+
+    def test_a_window_that_will_not_render_is_recorded_before_every_screen_is_taken(self) -> None:
+        title, grab, recorded = self.capture(
+            _windows_in_z_order=lambda: [window("J.A.R.V.I.S"), window("Protected - Player")],
+            _capture_window=lambda handle, path: False,
+        )
+        self.assertIsNone(title)
+        self.assertEqual(grab.saved, ["shot.png"])
+        self.assertIn("Protected - Player", str(recorded.call_args[0][1]))
+
+    def test_a_ctypes_argument_error_falls_back_and_is_recorded(self) -> None:
+        def broken() -> list[WindowInfo]:
+            raise ctypes.ArgumentError("argument 1: wrong type")
+
+        title, grab, recorded = self.capture(_windows_in_z_order=broken)
+        self.assertIsNone(title)
+        self.assertEqual(grab.saved, ["shot.png"])
+        self.assertIsInstance(recorded.call_args[0][1], ctypes.ArgumentError)
 
 
 if __name__ == "__main__":

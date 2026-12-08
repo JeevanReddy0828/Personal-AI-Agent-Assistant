@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from laptop_agent.config import _read_dotenv
 from laptop_agent.health import chromium_installed, setup_report
 
 SECRETS = (
@@ -337,6 +338,30 @@ class OverTheWebTests(unittest.TestCase):
     def test_a_personal_account_is_refused(self):
         status, _, headers = self.get("personal")
         self.assertEqual((status, headers.get("X-Jarvis-Denied")), (403, "role"))
+
+
+class QuickStartTests(unittest.TestCase):
+    """The README's quick start, followed literally: copy `.env.example` to `.env` and add its lines."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def readme_block(self) -> str:
+        readme = (self.ROOT / "README.md").read_text(encoding="utf-8")
+        after = readme.split("copy `.env.example` to `.env` and set:", 1)[1]
+        return after.split("```ini", 1)[1].split("```", 1)[0]
+
+    def test_the_lines_the_readme_adds_turn_the_model_on(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / ".env"
+            env.write_text((self.ROOT / ".env.example").read_text(encoding="utf-8") + self.readme_block(), "utf-8")
+            settings = _read_dotenv(str(env))
+        self.assertEqual(settings["LAPTOP_AGENT_LLM_PROVIDER"], "openai")
+        self.assertEqual(settings["OPENAI_BASE_URL"], "https://integrate.api.nvidia.com/v1")
+
+    def test_the_example_sets_up_no_pretend_mail_server(self) -> None:
+        settings = _read_dotenv(str(self.ROOT / ".env.example"))
+        for key in ("SMTP_HOST", "SMTP_PASSWORD", "IMAP_HOST", "IMAP_PASSWORD"):
+            self.assertEqual(settings.get(key), "", key)
 
 
 if __name__ == "__main__":
