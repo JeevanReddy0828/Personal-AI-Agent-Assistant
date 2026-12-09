@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import difflib
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from laptop_agent.access import developer_only, everyday_form, is_personal, refused_command, refused_path
@@ -83,8 +83,11 @@ class Everyday:
         if drawn is not None:
             return drawn
 
-        if lowered in {"calendar", "agenda", "my calendar", "my agenda"}:
+        if lowered in {"calendar", "agenda", "my calendar", "my agenda", "calendar today"}:
             return self._calendar()
+
+        if lowered == "calendar tomorrow":
+            return self._calendar(tomorrow=True)
 
         if lowered.startswith("calendar add "):
             return self._calendar_add(command[len("calendar add ") :].strip())
@@ -382,14 +385,25 @@ class Everyday:
             items=self.context.memory.list_items(name),
         )
 
-    def _calendar(self) -> ToolResult:
-        """No calendar is connected, and the answer says so instead of guessing.
+    def _calendar(self, tomorrow: bool = False) -> ToolResult:
+        """The day's events from the calendar at CALENDAR_ICS_URL; without one, the answer says no
+        calendar is connected instead of guessing.
 
         "what's on my calendar today" was answered from a web search for the sentence.
         The honest answer is that none is connected - followed by the nearest thing that
         is real here, the reminders.
         """
         now = datetime.now().astimezone()
+        tool = self._calendar_tool()
+        if tool.url:
+            day = now.date() + timedelta(days=1 if tomorrow else 0)
+            result = tool.events(day, now.tzinfo or UTC)
+            if not result.ok:
+                return result
+            label = "Tomorrow" if tomorrow else "Today"
+            return ToolResult.success(
+                f"**{label} on your calendar**\n{result.message}", calendar_connected=True, **result.data
+            )
         upcoming = self.context.reminders.list()[:8]
         lines = [_reminder_line(item, now) for item in upcoming]
         text = "I can't see your calendar — no calendar is connected here yet."

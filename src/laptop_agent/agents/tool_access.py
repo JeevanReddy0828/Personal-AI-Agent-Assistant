@@ -28,6 +28,7 @@ from laptop_agent.tools.calculator import CalculatorTool
 from laptop_agent.tools.clock import ClockTool
 from laptop_agent.tools.document import DocumentTool
 from laptop_agent.tools.file_processor import FileProcessor
+from laptop_agent.tools.ics_calendar import CalendarTool
 from laptop_agent.tools.imagegen import ImageTool
 from laptop_agent.tools.mcp import McpTool
 from laptop_agent.tools.messaging import MessagingTool
@@ -311,6 +312,13 @@ class ToolAccess:
                 approval_gate=self.context.web.approval_gate,
             )
         return self._news_tool_cache
+
+    def _calendar_tool(self) -> CalendarTool:
+        if self._calendar_tool_cache is None:
+            self._calendar_tool_cache = CalendarTool(
+                load_config().calendar_ics_url, approval_gate=self.context.web.approval_gate
+            )
+        return self._calendar_tool_cache
 
     def _image_tool(self) -> ImageTool:
         if self._image_tool_cache is None:
