@@ -140,6 +140,25 @@ turns and the heuristic decides them.
 | `LAYA_DEADLINE_MS` | 250 | How long the `laya` step may take before the heuristic answers. |
 | `LAYA_TIER_CONTEXT` | off | Score a follow-up together with the request before it. |
 
+### Offline on Ollama (proof of concept)
+
+`LAPTOP_AGENT_LLM_PROVIDER=ollama` points every chat tier at Ollama's OpenAI-compatible API
+on the laptop (`http://localhost:11434/v1`), so the hosted provider's code path is reused
+unchanged. `config._offline` builds it:
+
+- **Hosted model names are not carried over.** `OPENAI_MODEL=nvidia/...` would not exist on
+  Ollama, so the tiers read `OLLAMA_MODEL` (default `llama3.2`) and `OLLAMA_SMART_MODEL`; there
+  is no ultra or video tier offline, and vision needs `OLLAMA_VISION_MODEL`.
+- **The hosted key never goes to the laptop's server.** Ollama ignores the key, so a
+  placeholder is sent. Semantic search shares the chat host, so it runs only with
+  `OLLAMA_EMBED_MODEL`; without one it falls back to keywords.
+- **Ollama can also be the backup that still answers offline:** `ollama` is a known pool
+  member with no key and no daily cap, so `LAPTOP_AGENT_BACKUP_POOL=openrouter,ollama` keeps
+  chat alive when the internet is down.
+
+Not yet tried with a real pulled model on this laptop; the wire is tested against a stand-in
+server in `tests/test_ollama_offline.py`.
+
 ### The backup as a pool of free providers
 
 `LAPTOP_AGENT_BACKUP_POOL=openrouter,groq,cloudflare` turns the backup tier into a
