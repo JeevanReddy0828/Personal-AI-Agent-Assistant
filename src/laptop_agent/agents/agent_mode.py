@@ -29,6 +29,7 @@ from laptop_agent.planner import Planner
 from laptop_agent.reasoning import AutonomousAgent
 from laptop_agent.safety import ApprovalDenied, ApprovalRequest, RiskLevel
 from laptop_agent.scheduler import ScheduleError, parse_schedule
+from laptop_agent.skills import SkillStore, replayable, skill_name
 from laptop_agent.supervisor import RunStopped, RunTree, Supervisor, Verdict, allowed_in_a_run
 from laptop_agent.tasks import TaskRecord
 from laptop_agent.tools.base import ToolResult
@@ -783,6 +784,73 @@ class AgentMode:
             results=payload,
             workflow=dashboard,
         )
+
+    def _skill_store(self) -> SkillStore:
+        if self._skills_cache is None:
+            self._skills_cache = SkillStore(self.data_dir / "skills.json")
+        return self._skills_cache
+
+    def _newest_run(self) -> tuple[str | None, list[object]]:
+        """The newest agent run or workflow, named for the reply, and its steps."""
+        runs = [
+            (str(run.get("created_at") or ""), label, run)
+            for label, run in (
+                ("agent run", self.context.agent_runs.latest()),
+                ("workflow", self.context.workflows.latest()),
+            )
+            if run
+        ]
+        if not runs:
+            return None, []
+        _when, label, run = max(runs, key=lambda entry: entry[0])
+        steps = run.get("steps")
+        return f"{label} {run.get('run', '')}".strip(), list(steps) if isinstance(steps, list) else []
+
+    def _skill_save(self, raw: str) -> ToolResult:
+        name = skill_name(raw)
+        if name is None:
+            return ToolResult.failure("Name it with letters, numbers, spaces or dashes: skill save morning routine.")
+        source, steps = self._newest_run()
+        if source is None:
+            return ToolResult.failure("Nothing to save yet: run a workflow or an agent run first.")
+        commands = replayable(steps)
+        if not commands:
+            return ToolResult.failure(f"The {source} had no step that worked, so there is nothing to keep.")
+        self._skill_store().save(name, commands, source)
+        listed = "\n".join(f"{n}. {command}" for n, command in enumerate(commands, start=1))
+        return ToolResult.success(
+            f"Saved skill '{name}' from the {source} ({len(commands)} step(s)):\n{listed}\n"
+            f"Run it again with 'skill run {name}'; each step still asks at its own risk.",
+            skill=name,
+            commands=commands,
+        )
+
+    async def _skill_run(self, raw: str) -> ToolResult:
+        name = skill_name(raw)
+        skill = self._skill_store().get(name) if name else None
+        if skill is None:
+            known = ", ".join(self._skill_store().names()) or "none yet"
+            return ToolResult.failure(f"No skill called '{raw.strip()}'. Saved skills: {known}.")
+        commands = [str(command) for command in skill.get("commands") or [] if str(command).strip()]
+        result = await self._run_workflow(" ;; ".join(commands))
+        result.data["skill"] = name
+        return result
+
+    def _skill_list(self) -> ToolResult:
+        names = self._skill_store().names()
+        if not names:
+            return ToolResult.success(
+                "No skills yet. After a workflow or agent run works, 'skill save <name>' keeps its steps.", skills=[]
+            )
+        return ToolResult.success(
+            "Saved skills: " + ", ".join(names) + ". Run one with 'skill run <name>'.", skills=names
+        )
+
+    def _skill_forget(self, raw: str) -> ToolResult:
+        name = skill_name(raw)
+        if name is None or not self._skill_store().forget(name):
+            return ToolResult.failure(f"No skill called '{raw.strip()}'.")
+        return ToolResult.success(f"Forgot skill '{name}'.", skill=name)
 
     def _workflow_status(self) -> ToolResult:
         dashboard = self.context.workflows.latest()

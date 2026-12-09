@@ -85,6 +85,7 @@ data.
 | `reasoning.py` | The autonomous agent loop (plan, act, observe, re-plan) behind agent mode. |
 | `autopilot.py` | A fixed plan limited to safe read-only commands. |
 | `workflows.py`, `tasks.py` | History of multi-step workflows and parallel task batches. |
+| `skills.py` | `skill save/run/forget <name>`, `skills`: the steps that worked in the newest agent run or workflow, kept by name and replayed as a workflow (each step asks again at its own risk; developer-only). Proof of concept. |
 | `cancellation.py` | Cooperative Stop: long work checks it and ends cleanly. |
 | `connections.py` | Kept-alive connections for model calls, so each call after the first skips the TCP and TLS handshake. |
 | `progress.py` | A slow tool's fixed status line ("Writing the document"), streamed to the page while it runs. |
