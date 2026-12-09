@@ -80,6 +80,7 @@ class AppConfig:
     llm_image_fallback_model: str | None = None
     llm_image_fallback_api_key: str | None = None
     llm_video_model: str | None = None
+    calendar_ics_url: str | None = None
     search_provider: str = ""
     search_api_key: str | None = None
     # Optional cross-provider fallback: when the primary (e.g. NVIDIA) tiers are
@@ -308,6 +309,7 @@ def load_config() -> AppConfig:
         llm_reasoning_budget=_env_int("OPENAI_REASONING_BUDGET", 16384),
         llm_max_output_tokens=_output_tokens(os.environ.get("OPENAI_MAX_OUTPUT_TOKENS")),
         laya_url=os.environ.get("LAYA_URL", "").strip() or None,
+        calendar_ics_url=_env_text("CALENDAR_ICS_URL"),
         laya_api_key=os.environ.get("LAYA_API_KEY", "").strip() or None,
         laya_deadline_ms=_env_int("LAYA_DEADLINE_MS", 250),
         laya_tier_context=os.environ.get("LAYA_TIER_CONTEXT", "").strip().lower() in {"1", "true", "yes", "on"},
