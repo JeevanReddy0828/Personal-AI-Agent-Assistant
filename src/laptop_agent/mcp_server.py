@@ -68,7 +68,8 @@ class Server:
         if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
             return _error(None, -32600, "Not a JSON-RPC 2.0 request.")
         ident, method = message.get("id"), message.get("method")
-        params = message.get("params") if isinstance(message.get("params"), dict) else {}
+        raw_params = message.get("params")
+        params: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
         if "id" not in message:
             return None  # a notification, such as notifications/initialized
         if method == "initialize":
