@@ -320,7 +320,7 @@ class AgentOrchestrator(
             return ToolResult.failure(_UNUSABLE_PATH)
 
         if _allow_planner and _whole:
-            answered = self._follow_up(command, history_turns)
+            answered = self._restated(command, history_turns)
             if answered is not None:
                 command, lowered = answered, answered.lower()
             groups = self._split_requests(command)
