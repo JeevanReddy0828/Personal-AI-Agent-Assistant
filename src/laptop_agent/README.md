@@ -85,6 +85,7 @@ data.
 | `reasoning.py` | The autonomous agent loop (plan, act, observe, re-plan) behind agent mode. |
 | `autopilot.py` | A fixed plan limited to safe read-only commands. |
 | `mcp_server.py` | `python -m laptop_agent.mcp_server [project folder]` (or `laptop-agent-mcp`): J.A.R.V.I.S as an MCP server over stdio for Claude Desktop or an IDE. One tool, `ask_jarvis`, run as a `personal` account: reads run, every HIGH/CRITICAL or developer-only command is refused, since no one can answer a card. Proof of concept. |
+| `telegram_bridge.py` | `python -m laptop_agent.telegram_bridge [project folder]` (or `laptop-agent-telegram`): talk to J.A.R.V.I.S from Telegram. Long-polls, so no open port; answers only TELEGRAM_ALLOWED_CHAT_ID; a HIGH action sends Approve/Deny buttons and waits for a tap, a CRITICAL one is refused from the phone. Proof of concept. |
 | `workflows.py`, `tasks.py` | History of multi-step workflows and parallel task batches. |
 | `skills.py` | `skill save/run/forget <name>`, `skills`: the steps that worked in the newest agent run or workflow, kept by name and replayed as a workflow (each step asks again at its own risk; developer-only). Proof of concept. |
 | `cancellation.py` | Cooperative Stop: long work checks it and ends cleanly. |

@@ -54,6 +54,7 @@ laptop-agent-dashboard = "laptop_agent.dashboard:main"
 laptop-agent-deck = "laptop_agent.webui:run_desktop"
 laptop-agent-backup = "laptop_agent.backup:main"
 laptop-agent-mcp = "laptop_agent.mcp_server:main"
+laptop-agent-telegram = "laptop_agent.telegram_bridge:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
