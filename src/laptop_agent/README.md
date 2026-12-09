@@ -86,6 +86,7 @@ data.
 | `autopilot.py` | A fixed plan limited to safe read-only commands. |
 | `mcp_server.py` | `python -m laptop_agent.mcp_server [project folder]` (or `laptop-agent-mcp`): J.A.R.V.I.S as an MCP server over stdio for Claude Desktop or an IDE. One tool, `ask_jarvis`, run as a `personal` account: reads run, every HIGH/CRITICAL or developer-only command is refused, since no one can answer a card. Proof of concept. |
 | `workflows.py`, `tasks.py` | History of multi-step workflows and parallel task batches. |
+| `skills.py` | `skill save/run/forget <name>`, `skills`: the steps that worked in the newest agent run or workflow, kept by name and replayed as a workflow (each step asks again at its own risk; developer-only). Proof of concept. |
 | `cancellation.py` | Cooperative Stop: long work checks it and ends cleanly. |
 | `connections.py` | Kept-alive connections for model calls, so each call after the first skips the TCP and TLS handshake. |
 | `progress.py` | A slow tool's fixed status line ("Writing the document"), streamed to the page while it runs. |
