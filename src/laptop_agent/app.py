@@ -131,7 +131,9 @@ def build_orchestrator(
 
 def _has_llm(config: AppConfig) -> bool:
     return (
-        config.llm_provider in {"openai", "openai-compatible"} and bool(config.llm_api_key) and bool(config.llm_model)
+        config.llm_provider in {"openai", "openai-compatible", "ollama"}
+        and bool(config.llm_api_key)
+        and bool(config.llm_model)
     )
 
 
