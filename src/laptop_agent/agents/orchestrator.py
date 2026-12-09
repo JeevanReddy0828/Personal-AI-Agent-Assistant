@@ -45,6 +45,7 @@ from laptop_agent.planner import HeuristicPlannerProvider, Planner
 from laptop_agent.planner.core import PlanDecision
 from laptop_agent.planner.heuristic import SMALL_TALK
 from laptop_agent.safety import ApprovalDenied
+from laptop_agent.skills import SkillStore
 from laptop_agent.tools import clipboard as clipboard_tools
 from laptop_agent.tools import fileops
 from laptop_agent.tools import keys as keys_tools
@@ -196,6 +197,7 @@ class AgentOrchestrator(
         self._file_ops_cache: fileops.FileOps | None = None
         self._problem_solver_cache: ProblemSolver | None = None
         self._mcp_cache: McpTool | None = None
+        self._skills_cache: SkillStore | None = None
         self._copilot_cache: JobCopilot | None = None
         self._resume_copilot_cache: JobCopilot | None = None
         self._repo_cache: dict[str, list[dict]] | None = None

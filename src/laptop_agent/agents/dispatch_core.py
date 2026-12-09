@@ -502,6 +502,18 @@ class CoreDispatch:
         if lowered.startswith("workflow "):
             return await self._run_workflow(command[len("workflow ") :].strip())
 
+        if lowered in {"skills", "my skills", "skill list"}:
+            return self._skill_list()
+
+        if lowered.startswith("skill save "):
+            return self._skill_save(command[len("skill save ") :])
+
+        if lowered.startswith("skill run "):
+            return await self._skill_run(command[len("skill run ") :])
+
+        if lowered.startswith("skill forget "):
+            return self._skill_forget(command[len("skill forget ") :])
+
         if lowered.startswith("convert file "):
             rest = command[len("convert file ") :].strip()
             match = re.search(r"\s+to\s+", rest, re.IGNORECASE)
