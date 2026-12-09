@@ -86,6 +86,7 @@ data.
 | `autopilot.py` | A fixed plan limited to safe read-only commands. |
 | `telegram_bridge.py` | `python -m laptop_agent.telegram_bridge [project folder]` (or `laptop-agent-telegram`): talk to J.A.R.V.I.S from Telegram. Long-polls, so no open port; answers only TELEGRAM_ALLOWED_CHAT_ID; a HIGH action sends Approve/Deny buttons and waits for a tap, a CRITICAL one is refused from the phone. Proof of concept. |
 | `workflows.py`, `tasks.py` | History of multi-step workflows and parallel task batches. |
+| `skills.py` | `skill save/run/forget <name>`, `skills`: the steps that worked in the newest agent run or workflow, kept by name and replayed as a workflow (each step asks again at its own risk; developer-only). Proof of concept. |
 | `cancellation.py` | Cooperative Stop: long work checks it and ends cleanly. |
 | `connections.py` | Kept-alive connections for model calls, so each call after the first skips the TCP and TLS handshake. |
 | `progress.py` | A slow tool's fixed status line ("Writing the document"), streamed to the page while it runs. |
