@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from laptop_agent.agents.common import _say_seconds
@@ -40,6 +40,7 @@ from laptop_agent.reminders import RemindersUnreadable
 from laptop_agent.safety import ApprovalDenied
 from laptop_agent.timeparse import describe, on_laptop_clock
 from laptop_agent.tools.base import ToolResult
+from laptop_agent.tools.ics_calendar import event_line
 
 
 class BriefingJobs:
@@ -112,7 +113,7 @@ class BriefingJobs:
 
     # The briefing's network sections are fetched at once: weather, three news feeds and an inbox
     # one after another is their sum, and each has a 15-20 second timeout when offline.
-    _BRIEFING_NETWORK = frozenset({"weather", "news", "mail"})
+    _BRIEFING_NETWORK = frozenset({"weather", "news", "mail", "calendar"})
 
     def _briefing(self) -> ToolResult:
         """The daily briefing, in the sections and order the user chose (`briefing set ...`)."""
@@ -182,6 +183,9 @@ class BriefingJobs:
                 return self._weather_tool().forecast(place, days=1)
             if section.kind == "news":
                 return self._news_tool().headlines(section.about, limit=3, with_text=0)
+            if section.kind == "calendar":
+                now = datetime.now().astimezone()
+                return self._calendar_tool().events(now.date(), now.tzinfo or UTC)
             return self.context.email.search_inbox("UNSEEN", limit=MAIL_FETCH)
         except ApprovalDenied as exc:
             return ToolResult.failure(f"skipped ({exc}).")
@@ -208,6 +212,17 @@ class BriefingJobs:
             if not headlines:
                 return [f"{label} — couldn't reach the news feeds just now."]
             return [label, *news_lines(headlines)]
+        if section.kind == "calendar":
+            if not result.ok:
+                if result.data.get("missing"):
+                    return ["**Calendar** — not connected yet. Set CALENDAR_ICS_URL in .env to see your day here."]
+                return ["**Calendar** — couldn't reach the calendar just now."]
+            events = result.data.get("events") or []
+            return (
+                ["**Calendar**", *(event_line(item) for item in events)]
+                if events
+                else ["**Calendar** — nothing today."]
+            )
         if not result.ok:
             if result.data.get("missing"):
                 return ['**Mail** — not connected yet. Say "check my email" to see how to set it up.']
@@ -269,6 +284,8 @@ class BriefingJobs:
         config = getattr(self.context.email, "config", None)
         if config is not None and config.imap_host and config.imap_username and config.imap_password:
             sections.insert(1, Section("mail"))
+        if self._calendar_tool().url:
+            sections.insert(1, Section("calendar"))
         return sections, False
 
     def _briefing_format(self) -> ToolResult:

@@ -2420,7 +2420,8 @@ class HeuristicPlannerProvider:
         if noted:
             return self._command(f"remember {noted.group('text')}", "Something to remember.", 0.84)
         if _CALENDAR_SHOW.match(text):
-            return self._command("calendar", "The user asked about their calendar.", 0.86)
+            day = " tomorrow" if re.search(r"\btomorrow\b", text, re.IGNORECASE) else ""
+            return self._command(f"calendar{day}", "The user asked about their calendar.", 0.86)
         booked = _CALENDAR_ADD.match(text)
         if booked:
             event = booked.group("event") or f"{booked.group('what')} {booked.group('when') or ''}"

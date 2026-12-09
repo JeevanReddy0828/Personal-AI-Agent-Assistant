@@ -50,7 +50,7 @@ class FormatTests(unittest.TestCase):
 
     def test_what_it_cannot_read_is_returned_not_dropped(self) -> None:
         self.assertEqual(
-            parse_format("weather, stocks and my calendar"), ([Section("weather")], ["stocks", "my calendar"])
+            parse_format("weather, stocks and my calendar"), ([Section("weather"), Section("calendar")], ["stocks"])
         )
 
     def test_each_section_once_in_the_order_first_said(self) -> None:

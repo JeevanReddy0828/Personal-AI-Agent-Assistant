@@ -56,6 +56,7 @@ from laptop_agent.tools.clock import ClockTool
 from laptop_agent.tools.codefix import CodeFixTool
 from laptop_agent.tools.document import DocumentTool
 from laptop_agent.tools.file_processor import FileProcessor
+from laptop_agent.tools.ics_calendar import CalendarTool
 from laptop_agent.tools.imagegen import ImageTool
 from laptop_agent.tools.learn import LearnTool
 from laptop_agent.tools.mcp import McpTool
@@ -180,6 +181,7 @@ class AgentOrchestrator(
         self._image_tool_cache: ImageTool | None = None
         self._clipboard_tool_cache: clipboard_tools.ClipboardTool | None = None
         self._news_tool_cache: NewsTool | None = None
+        self._calendar_tool_cache: CalendarTool | None = None
         self._watches_cache: Watches | None = None
         self._document_tool_cache: DocumentTool | None = None
         self._workspace_tool_cache: WorkspaceTool | None = None

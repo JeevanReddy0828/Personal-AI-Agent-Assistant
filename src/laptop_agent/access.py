@@ -488,6 +488,8 @@ EVERYDAY_EXACT = frozenset(
         "agenda",
         "my calendar",
         "my agenda",
+        "calendar today",
+        "calendar tomorrow",
         "system status",
         "status",
         "battery",

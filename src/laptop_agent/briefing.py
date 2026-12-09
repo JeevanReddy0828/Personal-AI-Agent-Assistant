@@ -17,12 +17,14 @@ DEFAULT_FORMAT = "reminders, weather, news, laptop"
 PROFILE_KEY = "briefing format"
 MAX_SECTIONS = 8
 MAIL_FETCH = 5  # each is a whole message over IMAP; three are shown and the count is "5+"
-CAN_INCLUDE = "reminders, weather [in <city>], news [about <topic>], mail, a list (e.g. shopping list) and laptop"
+CAN_INCLUDE = (
+    "reminders, weather [in <city>], news [about <topic>], mail, calendar, a list (e.g. shopping list) and laptop"
+)
 
 
 @dataclass(frozen=True)
 class Section:
-    kind: str  # reminders, weather, news, mail, list, laptop
+    kind: str  # reminders, weather, news, mail, calendar, list, laptop
     about: str = ""  # the weather's place, the news topic, the list's name
 
     def describe(self) -> str:
@@ -59,9 +61,10 @@ _LIST = re.compile(r"(?P<name>[a-z][\w'-]*(?:\s+[a-z][\w'-]*)?)\s+list", re.IGNO
 _NOT_A_LIST = re.compile(
     r"(?:reminders?|timers?|alarms?|(?:\S+\s+)?(?:to|in|for|from|on|of|my|the)(?:\s+\S+)?)", re.IGNORECASE
 )
-# No "calendar" or "schedule": no calendar is connected and "schedule" is the scheduled jobs, so
-# either would be answered with the reminders as if they were the thing asked for.
+# No "schedule": that is the scheduled jobs, and would be answered with the reminders as if they
+# were the thing asked for. The calendar is its own section, read from CALENDAR_ICS_URL.
 _REMINDERS = re.compile(r"(?:reminders?|timers?|alarms?|agenda|to-?dos?)(?:\s+list)?", re.IGNORECASE)
+_CALENDAR = re.compile(r"(?:calendar|events|meetings)(?:\s+today)?", re.IGNORECASE)
 _MAIL = re.compile(r"(?:unread\s+)?(?:mail|e-?mails?|inbox)", re.IGNORECASE)
 _LAPTOP = re.compile(r"(?:(?:laptop|system|computer|pc|machine)(?:\s+status)?|battery|cpu)", re.IGNORECASE)
 
@@ -80,6 +83,8 @@ def _section(item: str) -> Section | None:
         return Section("news", "" if topic.lower() in _NO_TOPIC else topic)
     if _MAIL.fullmatch(text):
         return Section("mail")
+    if _CALENDAR.fullmatch(text):
+        return Section("calendar")
     if _REMINDERS.fullmatch(text):
         return Section("reminders")
     if _LAPTOP.fullmatch(text):
