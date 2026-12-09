@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from laptop_agent.embeddings import DEFAULT_MODEL as DEFAULT_EMBED_MODEL
@@ -13,10 +13,16 @@ from laptop_agent.tools.imagegen import DEFAULT_MODEL as DEFAULT_IMAGE_MODEL
 # (base URL, default model, published free requests per UTC day). Cloudflare meters compute
 # ("Neurons", 10,000 a day free), not requests; 70 is that allowance at about 3,000 tokens in
 # and 500 out per call. "{account}" is CLOUDFLARE_ACCOUNT_ID.
-KNOWN_POOL_PROVIDERS: dict[str, tuple[str, str, int]] = {
+KNOWN_POOL_PROVIDERS: dict[str, tuple[str, str, int | None]] = {
     "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b", 1000),
     "cloudflare": ("https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1", "@cf/openai/gpt-oss-120b", 70),
+    "ollama": ("http://localhost:11434/v1", "llama3.2", None),
 }
+# Ollama serves an OpenAI-compatible API on the laptop and ignores the key, but the client
+# sends one, so a placeholder stands in.
+OLLAMA_BASE_URL = KNOWN_POOL_PROVIDERS["ollama"][0]
+OLLAMA_DEFAULT_MODEL = KNOWN_POOL_PROVIDERS["ollama"][1]
+OLLAMA_KEY = "ollama"
 # OpenRouter's free models allow 50 requests a day, or 1,000 once $10 of credit was ever bought.
 OPENROUTER_FREE_DAILY_REQUESTS = 50
 _POOL_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -204,7 +210,7 @@ def _backup_pool() -> tuple[PoolMemberConfig, ...]:
         members.append(
             PoolMemberConfig(
                 name,
-                _env_text(f"{prefix}_API_KEY"),
+                _env_text(f"{prefix}_API_KEY") or (OLLAMA_KEY if name == "ollama" else None),
                 _env_text(f"{prefix}_MODEL") or model,
                 _env_text(f"{prefix}_BASE_URL") or base_url,
                 _daily_requests(f"{prefix}_DAILY_REQUESTS", daily),
@@ -246,7 +252,7 @@ def load_config() -> AppConfig:
         elif os.environ.get("SERPAPI_API_KEY") or os.environ.get("SERPAPI_KEY"):
             search_provider = "serpapi"
 
-    return AppConfig(
+    config = AppConfig(
         data_dir=data_dir,
         memory_path=data_dir / "memory.json",
         audit_log_path=data_dir / "audit.jsonl",
@@ -307,4 +313,24 @@ def load_config() -> AppConfig:
         laya_api_key=os.environ.get("LAYA_API_KEY", "").strip() or None,
         laya_deadline_ms=_env_int("LAYA_DEADLINE_MS", 250),
         laya_tier_context=os.environ.get("LAYA_TIER_CONTEXT", "").strip().lower() in {"1", "true", "yes", "on"},
+    )
+    return _offline(config) if config.llm_provider == "ollama" else config
+
+
+def _offline(config: AppConfig) -> AppConfig:
+    """Every chat tier on the laptop's own Ollama. The hosted model names in OPENAI_* would not
+    exist there, so they are not carried over; OLLAMA_* names the local ones."""
+    return replace(
+        config,
+        llm_base_url=_env_text("OLLAMA_BASE_URL") or OLLAMA_BASE_URL,
+        llm_api_key=OLLAMA_KEY,
+        llm_model=_env_text("OLLAMA_MODEL") or OLLAMA_DEFAULT_MODEL,
+        llm_smart_model=_env_text("OLLAMA_SMART_MODEL"),
+        llm_ultra_model=None,
+        llm_vision_model=_env_text("OLLAMA_VISION_MODEL"),
+        llm_video_model=None,
+        # Semantic search uses the chat host too, so it needs a local embedding model; without
+        # one the hosted key is not sent to the laptop and search falls back to keywords.
+        llm_embed_api_key=OLLAMA_KEY if _env_text("OLLAMA_EMBED_MODEL") else None,
+        llm_embed_model=_env_text("OLLAMA_EMBED_MODEL") or config.llm_embed_model,
     )
