@@ -84,12 +84,13 @@ data.
 | `advisor.py` | `solve <problem>`: a researched, structured recommendation. |
 | `reasoning.py` | The autonomous agent loop (plan, act, observe, re-plan) behind agent mode. |
 | `autopilot.py` | A fixed plan limited to safe read-only commands. |
-| `mcp_server.py` | `python -m laptop_agent.mcp_server [project folder]` (or `laptop-agent-mcp`): J.A.R.V.I.S as an MCP server over stdio for Claude Desktop or an IDE. One tool, `ask_jarvis`, run as a `personal` account: reads run, every HIGH/CRITICAL or developer-only command is refused, since no one can answer a card. Proof of concept. |
+| `mcp_server.py` | `python -m laptop_agent.mcp_server [project folder]` (or `laptop-agent-mcp`): J.A.R.V.I.S as an MCP server over stdio for Claude Desktop or an IDE. Tools `ask_jarvis`, `reminders`, `add_reminder`, `calendar`, `search_knowledge`, each one request through `handle()`, as a `personal` account (LAPTOP_AGENT_MCP_ROLE=dev for the owner). Reads run; a HIGH step is put to the person in the client as an Approve question (MCP elicitation) when the client can ask, else refused; CRITICAL is never asked. `--config` prints the Claude Desktop entry. |
 | `telegram_bridge.py` | Talk to J.A.R.V.I.S from Telegram: started by the web app when TELEGRAM_BOT_TOKEN is set (`python -m laptop_agent.telegram_bridge` runs it alone). Long-polls, so no open port; answers only TELEGRAM_ALLOWED_CHAT_ID; a HIGH action from the phone asks the phone with Approve/Deny (`routed`, while the page's turns ask the page), CRITICAL is refused from the phone; due reminders are pushed to the chat; voice notes go through ffmpeg and the app's speech-to-text. Never on a hosted copy. |
 | `workflows.py`, `tasks.py` | History of multi-step workflows and parallel task batches. |
 | `skills.py` | `skill save/run/forget <name>`, `skills`: the steps that worked in the newest agent run or workflow, kept by name and replayed as a workflow (each step asks again at its own risk; developer-only). `said()` reads plain words: "run my morning routine" (only a saved name), "... every day at 8am" (a scheduled `skill run`), "save that as a skill called ...", "what skills do I have". The Skills panel lists them with Run and Forget. |
 | `cancellation.py` | Cooperative Stop: long work checks it and ends cleanly. |
 | `connections.py` | Kept-alive connections for model calls, so each call after the first skips the TCP and TLS handshake. |
+| `previews.py` | Quick look inside a generated Word or PowerPoint file: its paragraphs or slide text, read with the standard library (zip + XML, each part capped), for `/api/document/preview`. |
 | `progress.py` | A slow tool's fixed status line ("Writing the document"), streamed to the page while it runs. |
 | `tracing.py` | Per-turn timings (never the text) for `latency` and `/api/traces`. |
 | `failures.py` | Every swallowed error is recorded here (`failures`, `/api/failures`). |
