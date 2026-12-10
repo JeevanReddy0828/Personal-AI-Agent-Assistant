@@ -132,7 +132,7 @@ in words, and add a contract row in `selfcheck.py`. Then `tests/test_<tool>.py`.
 | `email.py` | IMAP search, unread and digest; SMTP and OAuth (Gmail, Outlook) drafts and sends, which ask first. |
 | `obsidian.py` | Your Obsidian vault: search, read, save notes, link-aware answers, an audit. |
 | `imagegen.py` | Text-to-image through NVIDIA's hosted FLUX models. |
-| `ics_calendar.py` | The calendar read from its private iCal address (`CALENDAR_ICS_URL`): today's or tomorrow's events for `calendar` and the briefing, with daily, weekly, monthly and yearly repeats; a network read, MEDIUM. Proof of concept. |
+| `ics_calendar.py` | The calendar read from its private iCal address (`CALENDAR_ICS_URL`): today, tomorrow, the week and the next event (or the next one by name) for `calendar` and the briefing, from one or several links cached for 15 minutes; daily, weekly, monthly (also "the 2nd Tuesday") and yearly repeats, moved and cancelled instances, and Outlook's Windows zone names; a network read, MEDIUM. |
 | `webpicture.py` | A photo for a reply from Wikimedia Commons, saved under `images/` with its credit; contacts Wikimedia hosts only. |
 | `__init__.py` | Package marker. |
 
