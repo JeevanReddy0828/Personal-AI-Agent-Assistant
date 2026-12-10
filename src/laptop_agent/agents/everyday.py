@@ -41,6 +41,9 @@ from laptop_agent.tools.dates import (
 )
 from laptop_agent.tools.units import UnitTool, looks_like_conversion
 
+# Words that name any event rather than one in particular: "my next meeting" is the next event.
+_EVENT_WORDS = frozenset({"next", "meeting", "meetings", "appointment", "appointments", "event", "events", "call"})
+
 
 class Everyday:
     async def _dispatch_personal(self, command: str, lowered: str, history_turns) -> ToolResult | None:
@@ -88,6 +91,9 @@ class Everyday:
 
         if lowered == "calendar tomorrow":
             return self._calendar(tomorrow=True)
+
+        if lowered in {"calendar week", "calendar next"}:
+            return self._calendar_span(lowered.split()[1])
 
         if lowered.startswith("calendar add "):
             return self._calendar_add(command[len("calendar add ") :].strip())
@@ -226,6 +232,9 @@ class Everyday:
                     f"You have a reminder for that: {reminder['message']} — {describe(due, now, local=True)}.",
                     reminder=reminder,
                 )
+            booked = self._calendar_lookup(words)
+            if booked is not None:
+                return booked
             if re.match(r"\s*(?:my|our)\s+", what, re.IGNORECASE):
                 yours = re.sub(r"^(?:my|our)\b", "your", what.strip(), flags=re.IGNORECASE)
                 return ToolResult.success(
@@ -395,7 +404,7 @@ class Everyday:
         """
         now = datetime.now().astimezone()
         tool = self._calendar_tool()
-        if tool.url:
+        if tool.urls:
             day = now.date() + timedelta(days=1 if tomorrow else 0)
             result = tool.events(day, now.tzinfo or UTC)
             if not result.ok:
@@ -412,6 +421,39 @@ class Everyday:
         else:
             text += ' You have no reminders set either; say "remind me to … at …" and I\'ll keep track.'
         return ToolResult.success(text, reminders=upcoming, calendar_connected=False)
+
+    def _calendar_span(self, span: str) -> ToolResult:
+        """`calendar week` (the next seven days) and `calendar next` (the next timed event); with no
+        calendar connected, the same honest answer as a single day."""
+        tool = self._calendar_tool()
+        if not tool.urls:
+            return self._calendar()
+        now = datetime.now().astimezone()
+        local = now.tzinfo or UTC
+        if span == "week":
+            result = tool.week(now.date(), local)
+            heading = "This week on your calendar"
+        else:
+            result = tool.next(now, local)
+            heading = "Next on your calendar"
+        if not result.ok:
+            return result
+        return ToolResult.success(f"**{heading}**\n{result.message}", calendar_connected=True, **result.data)
+
+    def _calendar_lookup(self, words: list[str]) -> ToolResult | None:
+        """ "when is my next meeting", "when is my dentist appointment": the first match on the
+        connected calendar, or None so the date answer goes on to say it does not know."""
+        tool = self._calendar_tool()
+        if not tool.urls or not words:
+            return None
+        named = tuple(word for word in words if word not in _EVENT_WORDS)
+        now = datetime.now().astimezone()
+        result = tool.next(now, now.tzinfo or UTC, named)
+        if not result.ok or result.data.get("event") is None:
+            return None
+        return ToolResult.success(
+            f"**Next on your calendar**\n{result.message}", calendar_connected=True, **result.data
+        )
 
     def _calendar_add(self, text: str) -> ToolResult:
         """ "add the dentist to my calendar next tuesday at 9": a reminder, said as one."""

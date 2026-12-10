@@ -11,7 +11,7 @@ from test_everyday_requests import Everyday
 from laptop_agent.briefing import Section, parse_format
 from laptop_agent.failures import FAILURES
 from laptop_agent.safety import RiskLevel
-from laptop_agent.tools.ics_calendar import CalendarTool, on_day, parse
+from laptop_agent.tools.ics_calendar import CACHE_SECONDS, CalendarTool, day_label, next_event, on_day, parse, week
 
 LOCAL = timezone(timedelta(hours=-5))
 DAY = date(2026, 12, 8)  # a Tuesday
@@ -64,8 +64,21 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(titles(text), ["Offsite", "Standup"])
         self.assertEqual(titles(text, date(2026, 12, 10)), [], "an all-day DTEND is the day after it ends")
 
+    def test_outlooks_windows_zone_names_are_read_as_their_real_zones(self) -> None:
+        text = ics(vevent('DTSTART;TZID="Pacific Standard Time":20261208T090000', "SUMMARY:Outlook meeting"))
+        (item,) = on_day(parse(text, LOCAL), DAY, LOCAL)
+        self.assertEqual(item["start"], "12:00", "9 AM Pacific is noon at UTC-5")
+
+    def test_an_offset_style_zone_name_is_read_at_that_offset_and_recorded(self) -> None:
+        FAILURES.clear()
+        text = ics(vevent('DTSTART;TZID="(UTC+05:30) Chennai, Kolkata":20261208T200000', "SUMMARY:Call home"))
+        (item,) = on_day(parse(text, LOCAL), DAY, LOCAL)
+        self.assertEqual(item["start"], "09:30")
+        self.assertIn("calendar/zone", recorded())
+
     def test_a_zone_it_cannot_load_is_recorded_and_read_as_local(self) -> None:
-        text = ics(vevent("DTSTART;TZID=Eastern Standard Time:20261208T090000", "SUMMARY:Outlook meeting"))
+        FAILURES.clear()
+        text = ics(vevent("DTSTART;TZID=Somewhere Standard Time:20261208T090000", "SUMMARY:Unknown zone"))
         (item,) = on_day(parse(text, LOCAL), DAY, LOCAL)
         self.assertEqual(item["start"], "09:00")
         self.assertIn("calendar/zone", recorded())
@@ -97,10 +110,70 @@ class RepeatTests(unittest.TestCase):
         self.assertEqual(titles(text), ["Rent", "Birthday"])
         self.assertEqual(titles(text, date(2026, 12, 9)), [])
 
+    def test_monthly_on_a_numbered_or_last_weekday(self) -> None:
+        text = ics(
+            vevent("DTSTART:20261110T140000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU", "SUMMARY:Board"),
+            vevent("DTSTART:20261127T140000Z", "RRULE:FREQ=MONTHLY;BYDAY=-1FR", "SUMMARY:Payday"),
+        )
+        self.assertEqual(titles(text), ["Board"], "8 December is the second Tuesday")
+        self.assertEqual(titles(text, date(2026, 12, 1)), [], "the first Tuesday")
+        self.assertEqual(titles(text, date(2026, 12, 25)), ["Payday"], "the last Friday")
+        self.assertEqual(titles(text, date(2026, 12, 18)), [])
+
     def test_a_repeat_it_cannot_read_is_left_out_and_recorded(self) -> None:
-        text = ics(vevent("DTSTART:20261201T140000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU", "SUMMARY:Board"))
+        FAILURES.clear()
+        text = ics(vevent("DTSTART:20261201T140000Z", "RRULE:FREQ=MONTHLY;BYSETPOS=2;BYDAY=TU", "SUMMARY:Board"))
         self.assertEqual(titles(text), [])
+        yearly = ics(vevent("DTSTART:20261126T140000Z", "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=4TH", "SUMMARY:Thanks"))
+        self.assertEqual(titles(yearly, date(2027, 11, 26)), [], "a yearly weekday is not guessed as a date")
         self.assertIn("calendar/rule", recorded())
+
+    def test_a_moved_instance_replaces_its_slot_and_a_cancelled_one_disappears(self) -> None:
+        series = vevent("UID:sync-1", "DTSTART:20261201T150000Z", "RRULE:FREQ=WEEKLY", "SUMMARY:Sync")
+        moved = vevent("UID:sync-1", "RECURRENCE-ID:20261208T150000Z", "DTSTART:20261208T190000Z", "SUMMARY:Sync")
+        cancelled = vevent(
+            "UID:sync-1",
+            "RECURRENCE-ID:20261215T150000Z",
+            "DTSTART:20261215T150000Z",
+            "STATUS:CANCELLED",
+            "SUMMARY:Sync",
+        )
+        events = parse(ics(series, moved, cancelled), LOCAL)
+        self.assertEqual([item["start"] for item in on_day(events, DAY, LOCAL)], ["14:00"], "once, at the new time")
+        self.assertEqual(on_day(events, date(2026, 12, 15), LOCAL), [])
+        self.assertEqual(titles(ics(series, moved, cancelled), date(2026, 12, 22)), ["Sync"])
+
+    def test_a_cancelled_one_off_event_is_left_out(self) -> None:
+        self.assertEqual(titles(ics(vevent("DTSTART:20261208T150000Z", "STATUS:CANCELLED", "SUMMARY:Off"))), [])
+
+
+class SpanTests(unittest.TestCase):
+    def test_the_week_lists_only_days_with_something_on_them(self) -> None:
+        text = ics(
+            vevent("DTSTART:20261208T150000Z", "SUMMARY:Review"),
+            vevent("DTSTART;VALUE=DATE:20261211", "SUMMARY:Holiday"),
+            vevent("DTSTART:20261216T150000Z", "SUMMARY:Too late"),
+        )
+        days = week(parse(text, LOCAL), DAY, LOCAL)
+        self.assertEqual(
+            [(day.isoformat(), [i["summary"] for i in items]) for day, items in days],
+            [("2026-12-08", ["Review"]), ("2026-12-11", ["Holiday"])],
+        )
+        self.assertEqual(day_label(date(2026, 12, 11), DAY), "Friday 11 Dec")
+
+    def test_the_next_event_skips_what_has_started_and_all_day_entries(self) -> None:
+        text = ics(
+            vevent("DTSTART:20261208T140000Z", "SUMMARY:Started"),
+            vevent("DTSTART;VALUE=DATE:20261209", "SUMMARY:Holiday"),
+            vevent("DTSTART:20261209T150000Z", "SUMMARY:Review", "LOCATION:Room 4"),
+        )
+        now = datetime(2026, 12, 8, 9, 30, tzinfo=LOCAL)
+        item = next_event(parse(text, LOCAL), now, LOCAL)
+        self.assertEqual((item or {}).get("summary"), "Review")
+        result = CalendarTool("https://x/c.ics", fetch=lambda url: text).next(now, LOCAL)
+        self.assertEqual(result.message, "Tomorrow at 10:00 AM: Review (Room 4)")
+        empty = CalendarTool("https://x/c.ics", fetch=lambda url: ics()).next(now, LOCAL)
+        self.assertEqual(empty.message, "Nothing coming up on the calendar in the next month.")
 
 
 class _Gate:
@@ -146,6 +219,54 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(recorded(), ["calendar/fetch", "calendar/fetch"])
 
 
+class FeedTests(unittest.TestCase):
+    def test_several_links_are_merged_and_a_dead_one_does_not_hide_the_rest(self) -> None:
+        feeds = {
+            "https://a/c.ics": ics(vevent("DTSTART:20261208T150000Z", "SUMMARY:Work")),
+            "https://b/c.ics": ics(vevent("DTSTART:20261208T130000Z", "SUMMARY:Family")),
+        }
+
+        def fetch(url: str) -> str:
+            if url not in feeds:
+                raise OSError("offline")
+            return feeds[url]
+
+        tool = CalendarTool("https://a/c.ics, webcal://b/c.ics  https://dead/c.ics", fetch=fetch)
+        self.assertEqual(tool.urls, ["https://a/c.ics", "https://b/c.ics", "https://dead/c.ics"])
+        self.assertEqual(tool.events(DAY, LOCAL).message, "- 8:00 AM: Family\n- 10:00 AM: Work")
+
+    def test_the_feed_is_fetched_once_a_quarter_hour(self) -> None:
+        fetched: list[str] = []
+        moment = [1000.0]
+
+        def fetch(url: str) -> str:
+            fetched.append(url)
+            return ics(vevent("DTSTART:20261208T150000Z", "SUMMARY:Review"))
+
+        tool = CalendarTool("https://x/c.ics", fetch=fetch, now=lambda: moment[0])
+        tool.events(DAY, LOCAL)
+        tool.week(DAY, LOCAL)
+        moment[0] += CACHE_SECONDS - 1
+        tool.events(DAY, LOCAL)
+        self.assertEqual(len(fetched), 1)
+        moment[0] += 2
+        tool.events(DAY, LOCAL)
+        self.assertEqual(len(fetched), 2)
+
+    def test_a_failed_fetch_is_not_cached(self) -> None:
+        answers = [OSError("offline"), ics(vevent("DTSTART:20261208T150000Z", "SUMMARY:Review"))]
+
+        def fetch(url: str) -> str:
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        tool = CalendarTool("https://x/c.ics", fetch=fetch, now=lambda: 0.0)
+        self.assertFalse(tool.events(DAY, LOCAL).ok)
+        self.assertTrue(tool.events(DAY, LOCAL).ok)
+
+
 class CommandTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -175,6 +296,35 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(result.message, "**Today on your calendar**\n- 11:00 AM: Lunch")
         for text in ("my calendar is a mess", "i hate calendars", "the calendar app is slow"):
             self.assertNotIn("calendar", self.everyday.say(text)[1] or "", text)
+
+    def test_this_week_and_the_next_meeting_are_their_own_commands(self) -> None:
+        for text in (
+            "what's on my calendar this week",
+            "what do i have this week?",
+            "show me my schedule for this week",
+        ):
+            self.assertEqual(self.everyday.say(text)[1], "calendar week", text)
+        for text in ("what's my next meeting?", "what's next on my calendar"):
+            self.assertEqual(self.everyday.say(text)[1], "calendar next", text)
+        for text in ("when is my next appointment", "when's my next meeting", "when is my dentist appointment"):
+            result, _ran = self.everyday.say(text)
+            self.assertTrue(result.message.startswith("**Next on your calendar**\n"), (text, result.message))
+        self.assertIn("Tomorrow at 9:30 AM: Dentist", self.everyday.say("when is my dentist appointment")[0].message)
+        result, _ran = self.everyday.say("when is my piano lesson")
+        self.assertIn("I don't know when your piano lesson is", result.message, "nothing by that name")
+        result, _ran = self.everyday.say("calendar week")
+        self.assertTrue(result.message.startswith("**This week on your calendar**\n"))
+        self.assertIn("9:30 AM: Dentist", result.message)
+        result, _ran = self.everyday.say("calendar next")
+        self.assertTrue(result.message.startswith("**Next on your calendar**\n"))
+        for text in ("my next meeting was a disaster", "the next meeting of the club is friday"):
+            self.assertNotEqual(self.everyday.say(text)[1], "calendar next", text)
+
+    def test_with_no_calendar_the_week_and_next_say_so_honestly(self) -> None:
+        self.orchestrator._calendar_tool_cache = CalendarTool(None)
+        for text in ("calendar week", "calendar next"):
+            result, _ran = self.everyday.say(text)
+            self.assertIn("no calendar is connected", result.message, text)
 
     def test_the_briefing_carries_the_calendar_by_default_once_one_is_connected(self) -> None:
         self.assertEqual(parse_format("calendar, weather")[0][0], Section("calendar"))

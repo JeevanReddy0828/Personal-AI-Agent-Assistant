@@ -581,6 +581,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   too (`test_fileops.py`). Developer-only. (10-14)
 
 ### Time and dates
+- **A moved meeting would have shown twice, and an Outlook event in its own zone at the wrong
+  time** (12-09, taking the calendar past its proof of concept) → the reader ignored
+  `RECURRENCE-ID`/`STATUS:CANCELLED`, read `TZID=Pacific Standard Time` as local, and split
+  `TZID="(UTC+05:30) …"` at the colon inside the quotes → overrides take their slot in the
+  series, Windows zone names map to IANA, offset-style names are read at their offset, the line
+  splits outside quotes (`test_ics_calendar.py`, each undone and caught).
 - **Found by the 2026-12-06 audit, each now held by a test that failed before its fix:** a new
   "daily at 7" job rang at once (`due_jobs` had no baseline: it now starts from `created_at`);
   "every night at 9" became 09:00 (the repeat word was cut before the parse: it now sets the
