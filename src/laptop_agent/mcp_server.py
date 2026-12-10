@@ -202,7 +202,8 @@ class Server:
             capabilities = params.get("capabilities")
             if self._channel is not None and isinstance(capabilities, dict):
                 self._channel.can_ask = isinstance(capabilities.get("elicitation"), dict)
-                client = params.get("clientInfo") if isinstance(params.get("clientInfo"), dict) else {}
+                info = params.get("clientInfo")
+                client: dict[str, Any] = info if isinstance(info, dict) else {}
                 print(
                     f"jarvis mcp: {client.get('name', 'a client')} {client.get('version', '')} connected; "
                     f"approvals {'asked in the client' if self._channel.can_ask else 'refused (it cannot ask)'}",
