@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from laptop_agent import ollama
+from laptop_agent import ollama, telegram_bridge
 from laptop_agent.model_pool import ModelPool
 from laptop_agent.planner.openai_compatible import _PERMANENT_ADVICE
 from laptop_agent.storage import storage_warnings
@@ -175,6 +175,26 @@ def _offline_row(config: Any, models: Any) -> dict[str, object] | None:
             f"Run `ollama pull` with the model named in {variable}.",
         )
     return _row("offline", "Offline models", "ready", f"{role}.")
+
+
+def _telegram_row(state: dict[str, object] | None) -> dict[str, object] | None:
+    """The Telegram bot, only once TELEGRAM_BOT_TOKEN is set."""
+    if state is None:
+        return None
+    if not state.get("chat"):
+        return _row(
+            "telegram",
+            "Telegram",
+            "missing",
+            "The bot is set up, but no chat is allowed yet.",
+            "Message the bot once; the failure log (`failures`) shows its chat id. Put it in "
+            "TELEGRAM_ALLOWED_CHAT_ID and restart.",
+        )
+    if not state.get("running"):
+        return _row("telegram", "Telegram", "off", "Set up, but not running in this process.", "Restart the app.")
+    if state.get("error"):
+        return _row("telegram", "Telegram", "busy", "Could not reach Telegram on the last try.")
+    return _row("telegram", "Telegram", "ready", "Answering your chat; reminders also go to it.")
 
 
 def _playwright_browsers(package: Path) -> Path:
@@ -345,6 +365,10 @@ def setup_report(
     offline = _offline_row(config, ollama_models or ollama.installed)
     if offline is not None:
         rows.append(offline)
+
+    phone = _telegram_row(telegram_bridge.status())
+    if phone is not None:
+        rows.append(phone)
 
     vision = getattr(orchestrator, "vision_planner", None) is not None
     rows.append(
