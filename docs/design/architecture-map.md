@@ -450,7 +450,8 @@ Subsystems: decisions.py (the chat tier choice as a fixed pipeline of steps - co
             a named list, laptop (CPU/RAM). Default: reminders, weather, news, laptop - with mail
             after reminders only when an inbox is connected, since "not connected" every morning is
             noise. A format with any part it cannot read saves NOTHING and names what it can
-            include; "calendar" and "schedule" are refused rather than answered with the reminders.
+            include; "schedule" is refused rather than answered with the reminders. "calendar" is a
+            section of its own once CALENDAR_ICS_URL is set, placed after reminders by default.
             Weather, news and mail are fetched at once (a thread each, in a copy of the turn's
             context so the signed-in check and Stop still apply): one after another they cost
             their sum, with 15-20s timeouts each offline. A section that fails is one line and is

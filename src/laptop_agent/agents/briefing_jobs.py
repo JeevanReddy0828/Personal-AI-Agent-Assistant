@@ -284,7 +284,7 @@ class BriefingJobs:
         config = getattr(self.context.email, "config", None)
         if config is not None and config.imap_host and config.imap_username and config.imap_password:
             sections.insert(1, Section("mail"))
-        if self._calendar_tool().url:
+        if self._calendar_tool().urls:
             sections.insert(1, Section("calendar"))
         return sections, False
 

@@ -1201,6 +1201,12 @@ _CALENDAR_SHOW = re.compile(
     r"|^\s*do\s+i\s+have\s+(?:any(?:thing)?\s+)?(?:meetings?|appointments?|plans|events?)\b",
     re.IGNORECASE,
 )
+_CALENDAR_NEXT = re.compile(
+    r"^\s*(?:what(?:'s|s|\s+is)|when(?:'s|s|\s+is))\s+(?:my\s+)?next\s+(?:meeting|appointment|event|call)"
+    r"(?:\s+(?:on\s+my\s+calendar|today))?\s*[?.!]*$"
+    r"|^\s*what(?:'s|s|\s+is)\s+next\s+on\s+my\s+(?:calendar|agenda|schedule)\s*[?.!]*$",
+    re.IGNORECASE,
+)
 _CALENDAR_ADD = re.compile(
     _POLITE + r"(?:(?:add|put)\s+(?P<what>.+?)\s+(?:to|on|in)\s+my\s+calendar(?P<when>.*?)"
     r"|(?:schedule|book|set\s+up|arrange)\s+(?P<event>(?:a|an|my|the)\s+(?:meeting|call|appointment|lunch"
@@ -2419,8 +2425,16 @@ class HeuristicPlannerProvider:
         noted = _NOTE.match(text)
         if noted:
             return self._command(f"remember {noted.group('text')}", "Something to remember.", 0.84)
+        if _CALENDAR_NEXT.match(text):
+            return self._command("calendar next", "The user asked for their next event.", 0.86)
         if _CALENDAR_SHOW.match(text):
-            day = " tomorrow" if re.search(r"\btomorrow\b", text, re.IGNORECASE) else ""
+            day = (
+                " tomorrow"
+                if re.search(r"\btomorrow\b", text, re.IGNORECASE)
+                else " week"
+                if re.search(r"\b(?:this|the)\s+week\b(?!end)", text, re.IGNORECASE)
+                else ""
+            )
             return self._command(f"calendar{day}", "The user asked about their calendar.", 0.86)
         booked = _CALENDAR_ADD.match(text)
         if booked:
