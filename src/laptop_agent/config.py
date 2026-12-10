@@ -212,7 +212,7 @@ def _backup_pool() -> tuple[PoolMemberConfig, ...]:
                 name,
                 _env_text(f"{prefix}_API_KEY") or (OLLAMA_KEY if name == "ollama" else None),
                 _env_text(f"{prefix}_MODEL") or model,
-                _env_text(f"{prefix}_BASE_URL") or base_url,
+                (ollama_base_url() if name == "ollama" else _env_text(f"{prefix}_BASE_URL")) or base_url,
                 _daily_requests(f"{prefix}_DAILY_REQUESTS", daily),
             )
         )
@@ -317,12 +317,32 @@ def load_config() -> AppConfig:
     return _offline(config) if config.llm_provider == "ollama" else config
 
 
+def ollama_base_url() -> str:
+    """OLLAMA_BASE_URL, else Ollama's own OLLAMA_HOST ("127.0.0.1:11435", "0.0.0.0", "http://box:11434"),
+    which is how Ollama itself is moved off its default port; a bind-everywhere host is reached
+    on loopback."""
+    explicit = _env_text("OLLAMA_BASE_URL")
+    if explicit:
+        return explicit.rstrip("/")
+    host = _env_text("OLLAMA_HOST")
+    if not host:
+        return OLLAMA_BASE_URL
+    scheme, _, rest = host.rpartition("://")
+    rest = rest.strip("/")
+    name, colon, port = rest.rpartition(":")
+    if not colon or not port.isdigit():
+        name, port = rest, "11434"
+    if name in ("", "0.0.0.0", "[::]", "::"):
+        name = "127.0.0.1"
+    return f"{scheme or 'http'}://{name}:{port}/v1"
+
+
 def _offline(config: AppConfig) -> AppConfig:
     """Every chat tier on the laptop's own Ollama. The hosted model names in OPENAI_* would not
     exist there, so they are not carried over; OLLAMA_* names the local ones."""
     return replace(
         config,
-        llm_base_url=_env_text("OLLAMA_BASE_URL") or OLLAMA_BASE_URL,
+        llm_base_url=ollama_base_url(),
         llm_api_key=OLLAMA_KEY,
         llm_model=_env_text("OLLAMA_MODEL") or OLLAMA_DEFAULT_MODEL,
         llm_smart_model=_env_text("OLLAMA_SMART_MODEL"),

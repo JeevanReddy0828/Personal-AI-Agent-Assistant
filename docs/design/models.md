@@ -140,12 +140,15 @@ turns and the heuristic decides them.
 | `LAYA_DEADLINE_MS` | 250 | How long the `laya` step may take before the heuristic answers. |
 | `LAYA_TIER_CONTEXT` | off | Score a follow-up together with the request before it. |
 
-### Offline on Ollama (proof of concept)
+### Offline on Ollama
 
 `LAPTOP_AGENT_LLM_PROVIDER=ollama` points every chat tier at Ollama's OpenAI-compatible API
-on the laptop (`http://localhost:11434/v1`), so the hosted provider's code path is reused
-unchanged. `config._offline` builds it:
+on the laptop, so the hosted provider's code path is reused unchanged. `config._offline`
+builds it:
 
+- **Where Ollama is:** `OLLAMA_BASE_URL`, else Ollama's own `OLLAMA_HOST`, else
+  `http://localhost:11434/v1` (`config.ollama_base_url`). The first live run missed a laptop whose
+  Ollama had been moved to port 11435 with `OLLAMA_HOST`, and called it "not running".
 - **Hosted model names are not carried over.** `OPENAI_MODEL=nvidia/...` would not exist on
   Ollama, so the tiers read `OLLAMA_MODEL` (default `llama3.2`) and `OLLAMA_SMART_MODEL`; there
   is no ultra or video tier offline, and vision needs `OLLAMA_VISION_MODEL`.
@@ -155,9 +158,18 @@ unchanged. `config._offline` builds it:
 - **Ollama can also be the backup that still answers offline:** `ollama` is a known pool
   member with no key and no daily cap, so `LAPTOP_AGENT_BACKUP_POOL=openrouter,ollama` keeps
   chat alive when the internet is down.
+- **When no tier answers and the chat model is Ollama, the reply names the fix** (`ollama.py`,
+  reading Ollama's `/api/tags` on loopback): "Ollama isn't running … start the Ollama app", or
+  "the model … isn't pulled yet. Run `ollama pull …`", instead of "couldn't reach any model".
+  A hosted provider keeps the general wording and Ollama is never asked.
+- **Setup has an "Offline models" row only when Ollama is configured** (the chat model or a
+  backup member): ready, not running, or the model not pulled. Like every Setup hint it names
+  the variable (`OLLAMA_MODEL`), never the model id.
 
-Not yet tried with a real pulled model on this laptop; the wire is tested against a stand-in
-server in `tests/test_ollama_offline.py`.
+Tried live on this laptop (2026-12-09) with `llama3.2` pulled: as the chat model it answered in
+about nine seconds on the CPU path, and as the backup it answered while the hosted endpoint was
+dead. A 3B model is weak at the chat prompt's formatting (it added a picture block and an
+invented licence line to a one-line answer); pick a larger `OLLAMA_MODEL` if that matters.
 
 ### The backup as a pool of free providers
 
