@@ -442,6 +442,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   (`test_messaging.py`). Developer-only. (10-14)
 
 ### Models and providers
+- **Offline mode said "Ollama isn't running" while `ollama list` worked** (12-09, the first live
+  run) → Ollama had been moved to port 11435 with its own `OLLAMA_HOST`, and the app only knew
+  `OLLAMA_BASE_URL` or the default 11434 → `config.ollama_base_url` reads `OLLAMA_HOST` when
+  `OLLAMA_BASE_URL` is unset, for the chat tiers, the backup member and Setup alike
+  (`test_ollamas_own_host_setting_moves_both_the_chat_model_and_the_backup`).
 - **Following the README's quick start left the model off, with the NVIDIA key aimed at OpenAI**;
   email read as set up and failed against example.com → `.env.example` already says
   `LAPTOP_AGENT_LLM_PROVIDER=heuristic` and an OpenAI base URL, the README's four lines went below
