@@ -87,13 +87,14 @@ data.
 | `mcp_server.py` | `python -m laptop_agent.mcp_server [project folder]` (or `laptop-agent-mcp`): J.A.R.V.I.S as an MCP server over stdio for Claude Desktop or an IDE. One tool, `ask_jarvis`, run as a `personal` account: reads run, every HIGH/CRITICAL or developer-only command is refused, since no one can answer a card. Proof of concept. |
 | `telegram_bridge.py` | `python -m laptop_agent.telegram_bridge [project folder]` (or `laptop-agent-telegram`): talk to J.A.R.V.I.S from Telegram. Long-polls, so no open port; answers only TELEGRAM_ALLOWED_CHAT_ID; a HIGH action sends Approve/Deny buttons and waits for a tap, a CRITICAL one is refused from the phone. Proof of concept. |
 | `workflows.py`, `tasks.py` | History of multi-step workflows and parallel task batches. |
-| `skills.py` | `skill save/run/forget <name>`, `skills`: the steps that worked in the newest agent run or workflow, kept by name and replayed as a workflow (each step asks again at its own risk; developer-only). Proof of concept. |
+| `skills.py` | `skill save/run/forget <name>`, `skills`: the steps that worked in the newest agent run or workflow, kept by name and replayed as a workflow (each step asks again at its own risk; developer-only). `said()` reads plain words: "run my morning routine" (only a saved name), "... every day at 8am" (a scheduled `skill run`), "save that as a skill called ...", "what skills do I have". The Skills panel lists them with Run and Forget. |
 | `cancellation.py` | Cooperative Stop: long work checks it and ends cleanly. |
 | `connections.py` | Kept-alive connections for model calls, so each call after the first skips the TCP and TLS handshake. |
 | `previews.py` | Quick look inside a generated Word or PowerPoint file: its paragraphs or slide text, read with the standard library (zip + XML, each part capped), for `/api/document/preview`. |
 | `progress.py` | A slow tool's fixed status line ("Writing the document"), streamed to the page while it runs. |
 | `tracing.py` | Per-turn timings (never the text) for `latency` and `/api/traces`. |
 | `failures.py` | Every swallowed error is recorded here (`failures`, `/api/failures`). |
+| `ollama.py` | Ollama on this laptop: whether it answers and which models are pulled (`/api/tags` on loopback), for Setup's "Offline models" row and a failed turn's "start Ollama" / "pull the model" reply. |
 | `nvcf.py` | Finds the current function id of a hosted NVIDIA speech model (Parakeet, Magpie, translation) when the pinned one answers NOT_FOUND: one lookup by exact name, one retry. |
 | `selfcheck.py` | `selfcheck`: does routing actually reach the right tools? |
 | `diagnosis.py` | `diagnose` ("what's wrong with you", Setup's Run diagnosis): Setup, storage, routing, caught failures and response times, plus one live call to each model tier and a web search. |

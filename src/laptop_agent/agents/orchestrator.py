@@ -320,7 +320,7 @@ class AgentOrchestrator(
             return ToolResult.failure(_UNUSABLE_PATH)
 
         if _allow_planner and _whole:
-            answered = self._follow_up(command, history_turns)
+            answered = self._restated(command, history_turns)
             if answered is not None:
                 command, lowered = answered, answered.lower()
             groups = self._split_requests(command)
@@ -450,11 +450,7 @@ class AgentOrchestrator(
                     if reply:
                         response, model_used, answered = reply, "openrouter", True
                 if not answered and not response:
-                    response = (
-                        "I couldn't reach any configured language model just now. Please try again in a minute."
-                        if self._has_language_model()
-                        else _NO_MODEL_REPLY
-                    )
+                    response = self._unreachable_reply() if self._has_language_model() else _NO_MODEL_REPLY
                     model_used = "unavailable"
                 degraded = model_used != requested_label
                 emit_step("model", used=model_used, requested=requested_label, degraded=degraded)

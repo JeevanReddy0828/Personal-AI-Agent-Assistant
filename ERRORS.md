@@ -442,6 +442,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   (`test_messaging.py`). Developer-only. (10-14)
 
 ### Models and providers
+- **Offline mode said "Ollama isn't running" while `ollama list` worked** (12-09, the first live
+  run) → Ollama had been moved to port 11435 with its own `OLLAMA_HOST`, and the app only knew
+  `OLLAMA_BASE_URL` or the default 11434 → `config.ollama_base_url` reads `OLLAMA_HOST` when
+  `OLLAMA_BASE_URL` is unset, for the chat tiers, the backup member and Setup alike
+  (`test_ollamas_own_host_setting_moves_both_the_chat_model_and_the_backup`).
 - **Following the README's quick start left the model off, with the NVIDIA key aimed at OpenAI**;
   email read as set up and failed against example.com → `.env.example` already says
   `LAPTOP_AGENT_LLM_PROVIDER=heuristic` and an OpenAI base URL, the README's four lines went below
@@ -576,6 +581,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   too (`test_fileops.py`). Developer-only. (10-14)
 
 ### Time and dates
+- **A moved meeting would have shown twice, and an Outlook event in its own zone at the wrong
+  time** (12-09, taking the calendar past its proof of concept) → the reader ignored
+  `RECURRENCE-ID`/`STATUS:CANCELLED`, read `TZID=Pacific Standard Time` as local, and split
+  `TZID="(UTC+05:30) …"` at the colon inside the quotes → overrides take their slot in the
+  series, Windows zone names map to IANA, offset-style names are read at their offset, the line
+  splits outside quotes (`test_ics_calendar.py`, each undone and caught).
 - **Found by the 2026-12-06 audit, each now held by a test that failed before its fix:** a new
   "daily at 7" job rang at once (`due_jobs` had no baseline: it now starts from `created_at`);
   "every night at 9" became 09:00 (the repeat word was cut before the parse: it now sets the
