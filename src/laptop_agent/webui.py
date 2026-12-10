@@ -562,6 +562,12 @@ def _schedule_snapshot() -> dict:
     return {"ok": result.ok, "message": result.message, "jobs": _json_safe(result.data.get("jobs", []))}
 
 
+def _skills_snapshot() -> dict:
+    """Saved skills and their steps for the web panel."""
+    result = asyncio.run(_orchestrator.handle("skills"))
+    return {"ok": result.ok, "message": result.message, "skills": _json_safe(result.data.get("details", []))}
+
+
 def _reminders_snapshot() -> dict:
     """What is due now and what comes next, for the page to deliver.
 
@@ -1711,6 +1717,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif path == "/api/schedule":
             self._json(200, _schedule_snapshot())
+        elif path == "/api/skills":
+            self._json(200, _skills_snapshot())
         elif path == "/api/reminders":
             snapshot = _reminders_snapshot()
             self._json(200 if snapshot["ok"] else 503, snapshot)
