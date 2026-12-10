@@ -93,6 +93,7 @@ data.
 | `progress.py` | A slow tool's fixed status line ("Writing the document"), streamed to the page while it runs. |
 | `tracing.py` | Per-turn timings (never the text) for `latency` and `/api/traces`. |
 | `failures.py` | Every swallowed error is recorded here (`failures`, `/api/failures`). |
+| `ollama.py` | Ollama on this laptop: whether it answers and which models are pulled (`/api/tags` on loopback), for Setup's "Offline models" row and a failed turn's "start Ollama" / "pull the model" reply. |
 | `nvcf.py` | Finds the current function id of a hosted NVIDIA speech model (Parakeet, Magpie, translation) when the pinned one answers NOT_FOUND: one lookup by exact name, one retry. |
 | `selfcheck.py` | `selfcheck`: does routing actually reach the right tools? |
 | `diagnosis.py` | `diagnose` ("what's wrong with you", Setup's Run diagnosis): Setup, storage, routing, caught failures and response times, plus one live call to each model tier and a web search. |

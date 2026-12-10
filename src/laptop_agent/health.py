@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from laptop_agent import ollama
 from laptop_agent.model_pool import ModelPool
 from laptop_agent.planner.openai_compatible import _PERMANENT_ADVICE
 from laptop_agent.storage import storage_warnings
@@ -147,6 +148,35 @@ def _broken_advice(reason: str, variable: str) -> str | None:
     return f"{advice[0]}: check {advice[1]}." if advice else None
 
 
+def _offline_row(config: Any, models: Any) -> dict[str, object] | None:
+    """Ollama, when it is the chat model or a backup member: running, and the model pulled."""
+    member = next((m for m in getattr(config, "backup_pool", ()) if m.name == "ollama"), None)
+    if getattr(config, "llm_provider", "") == "ollama":
+        model, role, variable = str(config.llm_model), "Every reply comes from Ollama on this laptop", "OLLAMA_MODEL"
+    elif member is not None:
+        model, role, variable = str(member.model), "Ollama answers when the hosted models cannot", "OLLAMA_MODEL"
+    else:
+        return None
+    names = models()
+    if names is None:
+        return _row(
+            "offline",
+            "Offline models",
+            "missing",
+            "Ollama is not running.",
+            "Start the Ollama app or run `ollama serve`.",
+        )
+    if not ollama.has_model(names, model):
+        return _row(
+            "offline",
+            "Offline models",
+            "missing",
+            "Ollama is running, but the model is not pulled.",
+            f"Run `ollama pull` with the model named in {variable}.",
+        )
+    return _row("offline", "Offline models", "ready", f"{role}.")
+
+
 def _playwright_browsers(package: Path) -> Path:
     """Where Playwright keeps its browsers, read the way Playwright reads it."""
     chosen = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
@@ -220,6 +250,7 @@ def setup_report(
     find_spec=None,
     which=None,
     browser_engine=None,
+    ollama_models=None,
 ) -> list[dict[str, object]]:
     """Each capability, whether it is ready and what to do if not. States: `ready`, `off`
     (optional and not set up), `missing` (a package or engine it needs is absent), `busy` (a
@@ -227,7 +258,8 @@ def setup_report(
 
     Offline and cheap: packages are looked up with `find_spec`, programs with `which` and
     Playwright's Chromium with `browser_engine`, all injectable, so nothing heavy is imported
-    and nothing goes over the network."""
+    and nothing goes over the network beyond Ollama's own model list on loopback, read only when
+    Ollama is configured (`ollama_models`, injectable too)."""
     import shutil
 
     find_spec = find_spec or importlib.util.find_spec
@@ -309,6 +341,10 @@ def setup_report(
                 advice or None,
             )
         )
+
+    offline = _offline_row(config, ollama_models or ollama.installed)
+    if offline is not None:
+        rows.append(offline)
 
     vision = getattr(orchestrator, "vision_planner", None) is not None
     rows.append(
