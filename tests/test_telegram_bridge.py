@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+import os
+import shutil
 import threading
 import time
 import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
+from laptop_agent import telegram_bridge
+from laptop_agent.failures import FAILURES
+from laptop_agent.health import _telegram_row
 from laptop_agent.safety import ApprovalDenied, ApprovalGate, ApprovalRequest, RiskLevel
-from laptop_agent.telegram_bridge import CHUNK, Bridge
+from laptop_agent.telegram_bridge import CHUNK, Bridge, routed, voice_to_text
 
 ME, STRANGER = 1001, 2002
 
@@ -148,6 +157,159 @@ class ThroughTheGateTests(unittest.TestCase):
 
     def test_a_critical_request_is_refused_without_a_card(self) -> None:
         self.assertEqual(self.ask_for(RiskLevel.CRITICAL, None), ["Approval denied for: Delete notes.txt"])
+
+
+class InAppTests(unittest.TestCase):
+    def test_a_turn_from_the_phone_asks_the_phone_and_any_other_asks_the_page(self) -> None:
+        page: list[str] = []
+
+        def fallback(request: ApprovalRequest) -> bool:
+            page.append(request.action)
+            return True
+
+        ask = routed(fallback)
+        high = ApprovalRequest("Cancel all 2 reminders", RiskLevel.HIGH, "y", everyday=True)
+        self.assertTrue(ask(high))
+        self.assertEqual(page, ["Cancel all 2 reminders"])
+
+        api = FakeTelegram()
+        seen: list[bool] = []
+
+        async def handle(text: str) -> tuple[bool, str]:
+            seen.append(ask(high))
+            return True, "done"
+
+        bridge = Bridge(api, ME, handle, wait_seconds=0.1)
+        bridge.on_update(message(ME, "cancel all reminders"))
+        bridge.close()
+        self.assertEqual(seen, [False], "no tap came, so the phone's question was denied")
+        self.assertEqual(page, ["Cancel all 2 reminders"], "the page was not asked")
+        self.assertIn("Approve?", api.sent()[0]["text"])
+
+    def test_due_reminders_are_pushed_once_and_old_ones_never(self) -> None:
+        started = datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
+        items = [
+            {"id": 1, "message": "before start", "due_at": "2026-12-09T08:59:00+00:00"},
+            {"id": 2, "message": "call mom", "due_at": "2026-12-09T09:05:00+00:00"},
+            {"id": 3, "message": "later", "due_at": "2026-12-09T10:00:00+00:00"},
+            {"id": 4, "message": "bad", "due_at": "not a date"},
+        ]
+        api = FakeTelegram()
+        bridge = Bridge(api, ME, _never_handle, reminders=lambda: items, started=started)
+        now = datetime(2026, 12, 9, 9, 10, tzinfo=UTC)
+        self.assertEqual(bridge.push_due(now), 1)
+        self.assertEqual(bridge.push_due(now), 0)
+        self.assertEqual([sent["text"] for sent in api.sent()], ["⏰ call mom"])
+        items[1] = {**items[1], "due_at": "2026-12-09T09:08:00+00:00"}
+        self.assertEqual(bridge.push_due(now), 1, "a repeat comes due again at a new time")
+        silent = Bridge(FakeTelegram(), None, _never_handle, reminders=lambda: items, started=started)
+        self.assertEqual(silent.push_due(now), 0, "no allowed chat, nowhere to send")
+        bridge.close()
+        silent.close()
+
+    def test_a_voice_note_is_fetched_heard_and_answered(self) -> None:
+        api = FakeTelegram()
+        heard: list[str] = []
+        fetched: list[str] = []
+
+        def calls(method: str, params: dict[str, Any]) -> Any:
+            return {"file_path": "voice/f1.oga"} if method == "getFile" else api(method, params)
+
+        async def handle(text: str) -> tuple[bool, str]:
+            heard.append(text)
+            return True, f"reply to {text}"
+
+        def download(path: str) -> bytes:
+            fetched.append(path)
+            return b"OggS"
+
+        bridge = Bridge(calls, ME, handle, download=download, voice=lambda audio: (True, "what's the time"))
+        bridge.on_update({"update_id": 3, "message": {"chat": {"id": ME}, "voice": {"file_id": "abc"}}})
+        bridge.close()
+        self.assertEqual(fetched, ["voice/f1.oga"])
+        self.assertEqual(heard, ["what's the time"])
+        self.assertEqual(
+            [sent["text"] for sent in api.sent()], ["Heard: “what's the time”", "reply to what's the time"]
+        )
+
+        api2 = FakeTelegram()
+        deaf = Bridge(
+            lambda m, p: {"file_path": "v"} if m == "getFile" else api2(m, p),
+            ME,
+            _never_handle,
+            download=lambda path: b"x",
+            voice=lambda audio: (False, "Voice notes need ffmpeg"),
+        )
+        deaf.on_update({"update_id": 4, "message": {"chat": {"id": ME}, "voice": {"file_id": "abc"}}})
+        deaf.close()
+        self.assertEqual([sent["text"] for sent in api2.sent()], ["Voice notes need ffmpeg"])
+
+    def test_voice_to_text_converts_with_ffmpeg_then_transcribes(self) -> None:
+        commands: list[list[str]] = []
+
+        def runner(command: list[str], **kwargs: Any) -> Any:
+            commands.append(command)
+            Path(command[-1]).write_bytes(b"RIFF")
+            return SimpleNamespace(returncode=0, stderr="")
+
+        def transcribe(path: str) -> Any:
+            self.assertTrue(path.endswith(".wav"))
+            return SimpleNamespace(ok=True, message="", data={"text": " hello there "})
+
+        with patch.object(shutil, "which", return_value="ffmpeg"):
+            self.assertEqual(voice_to_text(transcribe, runner)(b"OggS"), (True, "hello there"))
+            self.assertIn("16000", commands[0])
+            silent = voice_to_text(lambda path: SimpleNamespace(ok=True, message="", data={"text": ""}), runner)
+            self.assertFalse(silent(b"OggS")[0])
+            failed = voice_to_text(lambda path: SimpleNamespace(ok=False, message="no engine", data={}), runner)
+            self.assertEqual(failed(b"OggS"), (False, "no engine"))
+        with patch.object(shutil, "which", return_value=None):
+            self.assertIn("ffmpeg", voice_to_text(transcribe, runner)(b"OggS")[1])
+
+    def test_a_stranger_is_recorded_with_their_chat_id(self) -> None:
+        FAILURES.clear()
+        bridge = Bridge(FakeTelegram(), None, _never_handle)
+        bridge.on_update(message(STRANGER, "hi"))
+        bridge.close()
+        self.assertEqual(FAILURES.recent(1)[0]["where"], "telegram/unknown-chat")
+
+
+async def _never_handle(text: str) -> tuple[bool, str]:
+    raise AssertionError(f"handled {text!r}")
+
+
+class StartTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.addCleanup(telegram_bridge._RUNNING.clear)
+
+    def test_no_token_no_bridge_and_no_row(self) -> None:
+        with patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": ""}):
+            self.assertIsNone(telegram_bridge.start(object()))
+            self.assertIsNone(telegram_bridge.status())
+            self.assertIsNone(_telegram_row(telegram_bridge.status()))
+
+    def test_never_on_a_hosted_copy(self) -> None:
+        env = {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_ALLOWED_CHAT_ID": str(ME), "LAPTOP_AGENT_HOSTED": "1"}
+        with patch.dict(os.environ, env), patch.object(telegram_bridge, "build") as build:
+            self.assertIsNone(telegram_bridge.start(object()))
+        build.assert_not_called()
+
+    def test_with_a_token_it_runs_beside_the_app_and_setup_says_so(self) -> None:
+        ran = threading.Event()
+        fake = SimpleNamespace(run=lambda stop: ran.set(), watch_reminders=lambda stop: None, last_error=None)
+        env = {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_ALLOWED_CHAT_ID": str(ME), "LAPTOP_AGENT_HOSTED": ""}
+        with patch.dict(os.environ, env), patch.object(telegram_bridge, "build", return_value=fake) as build:
+            self.assertIs(telegram_bridge.start(object()), fake)
+            self.assertTrue(ran.wait(5))
+            self.assertEqual(build.call_args.args[1:], ("t", ME))
+            self.assertEqual((_telegram_row(telegram_bridge.status()) or {})["state"], "ready")
+            fake.last_error = "timed out"
+            self.assertEqual((_telegram_row(telegram_bridge.status()) or {})["state"], "busy")
+
+    def test_setup_says_what_is_missing(self) -> None:
+        self.assertEqual((_telegram_row({"chat": False, "running": True, "error": None}) or {})["state"], "missing")
+        self.assertIn("TELEGRAM_ALLOWED_CHAT_ID", str((_telegram_row({"chat": False}) or {})["next"]))
+        self.assertEqual((_telegram_row({"chat": True, "running": False}) or {})["state"], "off")
 
 
 if __name__ == "__main__":

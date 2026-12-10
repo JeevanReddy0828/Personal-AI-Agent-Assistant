@@ -42,6 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from laptop_agent import telegram_bridge
 from laptop_agent.access import UPLOAD_DIR, UPLOAD_OWNER, SignedOut, acting_as, developer_only, hosted
 from laptop_agent.accounts import MAX_PASSWORD, Account, AccountError, AccountStore, HashingBusy, Principal
 from laptop_agent.app import build_orchestrator
@@ -676,7 +677,7 @@ def _guarded_approval(request: ApprovalRequest) -> bool:
     )
 
 
-_orchestrator = build_orchestrator(approval_callback=_guarded_approval, recording_enabled=True)
+_orchestrator = build_orchestrator(approval_callback=telegram_bridge.routed(_guarded_approval), recording_enabled=True)
 
 
 def _probe_llm(ping: Callable[[], bool], attempts: int = 2, delay: float = 1.5) -> bool:
@@ -2792,6 +2793,7 @@ def main() -> None:
     _warm_wake()
     _keep_warm()
     _schedule_ticker()
+    telegram_bridge.start(_orchestrator)
     print(f"J.A.R.V.I.S chat running at {url}")
     if hosted():
         print(
@@ -2884,6 +2886,7 @@ def run_desktop() -> None:
     _warm_wake()
     _keep_warm()
     _schedule_ticker()
+    telegram_bridge.start(_orchestrator)
     # Warm the speech model in the background so the first voice turn isn't slow
     # (no-op if no STT engine is installed).
     from laptop_agent.tools.transcribe import warm_stt
