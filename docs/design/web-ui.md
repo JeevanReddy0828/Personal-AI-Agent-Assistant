@@ -56,6 +56,22 @@ promise per phrase, and the server answers a repeated phrase from disk without t
 (a reopened chat costs nothing). A phrase with no picture, or a picture that fails to load,
 removes its slot - no broken frame.
 
+**Uploads preview themselves, and every output has a Quick look** (2026-12-09). An attached
+picture shows as a thumbnail in its composer chip and in the sent message; any other file shows
+its kind and size. A click (or Enter) opens **Quick look**, a modal `<dialog id="quickLook">`
+over the chat: a picture or clip as itself, a PDF in the browser's own viewer, CSV/TSV as a
+table (first 200 rows), Markdown rendered, text and code as text (first 200 KB). An upload is
+previewed from the browser's own copy (`URL.createObjectURL`, hence `blob:` in the policy's
+`img-src` and `frame-src`); nothing more is sent to the server. A chat keeps only a 160-pixel
+JPEG thumbnail (a `data:` URL, ~5-10 KB), never the `blob:` URL, which dies with the page;
+storage over quota drops thumbnails first. A generated document gets a **Quick look** button
+beside its download link: a PDF through `/api/document?name=…&view=1` (inline, and the only
+response this origin may frame), Word and PowerPoint as their text from
+`/api/document/preview`, Markdown rendered. A generated picture opens in Quick look on click.
+Every name and every line of a file is set with `textContent`: an uploaded `.html` or a CSV
+cell holding `<b>` stays text. Playwright's bundled headless Chromium has no PDF viewer and
+shows the frame blank; Chrome and Edge (the desktop window's WebView2) render it.
+
 **Nothing in the page may assume a secure context.** `http://<ip>` is not one, so the
 browser removes `crypto.randomUUID`, `navigator.clipboard` and `navigator.mediaDevices`
 outright. `send()` called `crypto.randomUUID()` on its first line, threw
