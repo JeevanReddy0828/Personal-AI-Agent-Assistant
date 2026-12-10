@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime
 
+from laptop_agent import ollama
 from laptop_agent.cancellation import check_cancelled
 from laptop_agent.context import accepts_context_query, accepts_keyword
 from laptop_agent.course import LANGUAGES
@@ -403,6 +404,15 @@ class ChatTiers:
             planner is not None and type(getattr(planner, "provider", None)).__name__ != "HeuristicPlannerProvider"
             for planner in (self.planner, self.smart_planner, self.ultra_planner, self.fallback_planner)
         )
+
+    def _unreachable_reply(self) -> str:
+        """No tier answered. On Ollama the cause is usually on this laptop and has one fix."""
+        provider = getattr(self.planner, "provider", None)
+        if ollama.is_ollama(getattr(provider, "base_url", None)):
+            hint = ollama.advice(str(getattr(provider, "model", "")), ollama.installed(provider.base_url))
+            if hint:
+                return hint
+        return "I couldn't reach any configured language model just now. Please try again in a minute."
 
     @staticmethod
     def _conversation_fallback(text: str) -> ToolResult:
