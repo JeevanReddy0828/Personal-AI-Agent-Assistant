@@ -1602,6 +1602,23 @@ function routeLine(st){
   document.getElementById('schedPanel').addEventListener('toggle',function(){if(this.open)loadSchedule();});
   pollWhenVisible(()=>{if(document.getElementById('schedPanel').open)loadSchedule();},15000);
 
+  /* skills: run and forget go through the chat as typed commands, so each step asks at its own risk */
+  function renderSkills(skills){
+    const list=document.getElementById('skillsList');
+    if(!skills||!skills.length){list.innerHTML='<div class="note">No skills yet.</div>';return;}
+    list.innerHTML=skills.map(s=>{
+      const name=esc(String(s.name||'')),steps=s.commands||[];
+      return '<div class="schedcard"><div class="top"><span class="kind">'+name+'</span><span class="when">'+steps.length+' step(s)</span></div>'+
+        steps.map((c,i)=>'<div class="spec">'+(i+1)+'. '+esc(String(c))+'</div>').join('')+
+        '<div class="meta"><span>from the '+esc(String(s.source||'run'))+'</span>'+
+        '<button data-skill="run" data-name="'+name+'">run</button>'+
+        '<button data-skill="forget" data-name="'+name+'">forget</button></div></div>';
+    }).join('');
+    list.querySelectorAll('button[data-skill]').forEach(b=>{b.onclick=async()=>{await send('skill '+b.dataset.skill+' '+b.dataset.name);loadSkills();};});
+  }
+  async function loadSkills(){try{const d=await (await fetch('/api/skills')).json();renderSkills(d.skills);}catch(e){document.getElementById('skillsMsg').textContent='Could not load skills. Check the local server.';}}
+  document.getElementById('skillsPanel').addEventListener('toggle',function(){if(this.open)loadSkills();});
+
   /* agent runs */
   function renderAgentRuns(runs){
     const list=document.getElementById('runsList');

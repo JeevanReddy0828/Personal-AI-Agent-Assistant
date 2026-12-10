@@ -29,7 +29,7 @@ from laptop_agent.planner import Planner
 from laptop_agent.reasoning import AutonomousAgent
 from laptop_agent.safety import ApprovalDenied, ApprovalRequest, RiskLevel
 from laptop_agent.scheduler import ScheduleError, parse_schedule
-from laptop_agent.skills import SkillStore, replayable, skill_name
+from laptop_agent.skills import SkillStore, replayable, said, skill_name
 from laptop_agent.supervisor import RunStopped, RunTree, Supervisor, Verdict, allowed_in_a_run
 from laptop_agent.tasks import TaskRecord
 from laptop_agent.tools.base import ToolResult
@@ -790,6 +790,11 @@ class AgentMode:
             self._skills_cache = SkillStore(self.data_dir / "skills.json")
         return self._skills_cache
 
+    def _restated(self, command: str, history_turns) -> str | None:
+        """The request a turn stands for: a saved skill said in plain words ("run my morning
+        routine"), or the reply to a question just asked (`_follow_up`)."""
+        return said(command, self._skill_store().names) or self._follow_up(command, history_turns)
+
     def _newest_run(self) -> tuple[str | None, list[object]]:
         """The newest agent run or workflow, named for the reply, and its steps."""
         runs = [
@@ -843,7 +848,9 @@ class AgentMode:
                 "No skills yet. After a workflow or agent run works, 'skill save <name>' keeps its steps.", skills=[]
             )
         return ToolResult.success(
-            "Saved skills: " + ", ".join(names) + ". Run one with 'skill run <name>'.", skills=names
+            "Saved skills: " + ", ".join(names) + ". Run one with 'skill run <name>' or say 'run my <name>'.",
+            skills=names,
+            details=self._skill_store().entries(),
         )
 
     def _skill_forget(self, raw: str) -> ToolResult:

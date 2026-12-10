@@ -27,7 +27,9 @@ code playground's explanations via `/api/explain` (chat tiers only, never routed
 `/api/health`, serves a
 Scheduled-jobs panel via `/api/schedule` (GET lists jobs; POST add/remove/enable/
 disable, routed through the same `schedule …` orchestrator commands), exposes
-read-only autonomous-agent run history via `/api/agent-runs`, serves a Map panel
+read-only autonomous-agent run history via `/api/agent-runs`, lists saved skills and their
+steps via `/api/skills` (developer-only; the panel's Run and Forget send `skill run|forget <name>`
+through the chat, so each step asks at its own risk), serves a Map panel
 via `/api/picture` (POST a ```picture block's phrase -> a Wikimedia Commons photo saved under
 `images/` and its credit; Wikimedia hosts only, MEDIUM, see web-ui.md), and via `/api/map` (POST
 a place or `A to B` -> OpenStreetMap embed/bbox/directions,

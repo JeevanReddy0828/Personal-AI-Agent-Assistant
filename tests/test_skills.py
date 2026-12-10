@@ -10,7 +10,7 @@ from test_everyday_requests import Everyday
 from laptop_agent.access import acting_as
 from laptop_agent.accounts import Principal
 from laptop_agent.reasoning import AgentRunResult, AgentStep
-from laptop_agent.skills import MAX_STEPS, replayable, skill_name
+from laptop_agent.skills import MAX_STEPS, SkillStore, replayable, said, skill_name
 
 
 class ReplayableTests(unittest.TestCase):
@@ -100,6 +100,109 @@ class SkillCommandTests(unittest.TestCase):
             result = self.say("skill run first")
         self.assertFalse(result.ok)
         self.assertEqual(self.orchestrator.context.workflows.latest()["run"], 1, "nothing was replayed")
+
+
+class SaidTests(unittest.TestCase):
+    NAMES = ["morning routine", "backup"]
+
+    def said(self, text: str) -> str | None:
+        return said(text, lambda: self.NAMES)
+
+    def test_plain_words_become_the_skill_commands(self) -> None:
+        cases = {
+            "run my morning routine": "skill run morning routine",
+            "Run my morning routine.": "skill run morning routine",
+            "run the backup skill": "skill run backup",
+            "do my backup every day at 8am": "schedule every day at 8am :: skill run backup",
+            "start my morning routine each day at 7am": "schedule every day at 7am :: skill run morning routine",
+            "schedule backup weekdays at 7": "schedule weekdays at 7 :: skill run backup",
+            "run backup on mondays at 9": "schedule on mondays at 9 :: skill run backup",
+            "save that as a skill called Morning Routine": "skill save morning routine",
+            "save this as my backup routine": "skill save backup",
+            "what skills do i have?": "skills",
+            "show me my skills": "skills",
+        }
+        for text, command in cases.items():
+            self.assertEqual(self.said(text), command, text)
+
+    def test_only_a_saved_name_runs_and_other_sentences_are_left_alone(self) -> None:
+        for text in (
+            "run my errands",
+            "run backup on the q3 file",
+            "run a backup of my files",
+            "schedule backup",
+            "do my homework",
+            "what skills do i have to learn for a data job",
+            "save that as a pdf",
+        ):
+            self.assertIsNone(self.said(text), text)
+
+    def test_the_saved_names_are_read_only_for_a_run_phrase(self) -> None:
+        def never() -> list[str]:
+            raise AssertionError("read the skills for a sentence that cannot run one")
+
+        for text in ("what's the weather", "save that as a skill called x", "show me my skills"):
+            said(text, never)
+
+
+class SkillPhraseTests(unittest.TestCase):
+    setUp = SkillCommandTests.setUp
+    tearDown = SkillCommandTests.tearDown
+    say = SkillCommandTests.say
+
+    def test_save_run_and_schedule_in_plain_words(self) -> None:
+        self.say("workflow remember pet = cat ;; memory")
+        saved = self.say("save that as a skill called errands")
+        self.assertTrue(saved.ok, saved.message)
+        replay = self.say("run my errands")
+        self.assertEqual(replay.data.get("skill"), "errands", replay.message)
+        self.assertEqual(self.orchestrator.context.workflows.latest()["run"], 2)
+
+        scheduled = self.say("run my errands every day at 8am")
+        self.assertTrue(scheduled.ok, scheduled.message)
+        (job,) = self.orchestrator.context.scheduler.list_jobs()
+        self.assertEqual((job.kind, job.spec), ("command", "skill run errands"))
+
+        listing = self.say("what skills do i have")
+        self.assertEqual(listing.data["details"][0]["name"], "errands")
+        self.assertEqual(listing.data["details"][0]["commands"], ["remember pet = cat", "memory"])
+
+    def test_a_personal_account_saying_it_is_refused_like_the_command(self) -> None:
+        self.say("workflow remember pet = cat ;; memory")
+        self.say("skill save errands")
+        with acting_as(Principal("p1", "pat", "personal")):
+            result = self.say("run my errands")
+        self.assertFalse(result.ok)
+        self.assertEqual(self.orchestrator.context.workflows.latest()["run"], 1, "nothing was replayed")
+
+
+class SkillsApiTests(unittest.TestCase):
+    def test_the_panel_reads_each_skill_with_its_steps(self) -> None:
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+
+        import laptop_agent.webui as webui
+
+        with tempfile.TemporaryDirectory() as raw:
+            store = SkillStore(Path(raw) / "skills.json")
+            store.save("errands", ["remember pet = cat", "memory"], "workflow 1")
+            previous = webui._orchestrator._skills_cache
+            webui._orchestrator._skills_cache = store
+            server = ThreadingHTTPServer((webui.HOST, 0), webui.Handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                url = f"http://{webui.HOST}:{server.server_address[1]}/api/skills"
+                body = json.loads(urllib.request.urlopen(url, timeout=15).read())
+            finally:
+                server.shutdown()
+                server.server_close()
+                webui._orchestrator._skills_cache = previous
+        (entry,) = body["skills"]
+        self.assertEqual(
+            (entry["name"], entry["commands"], entry["source"]),
+            ("errands", ["remember pet = cat", "memory"], "workflow 1"),
+        )
 
 
 if __name__ == "__main__":
