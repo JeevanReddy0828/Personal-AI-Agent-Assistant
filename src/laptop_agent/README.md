@@ -90,6 +90,7 @@ data.
 | `skills.py` | `skill save/run/forget <name>`, `skills`: the steps that worked in the newest agent run or workflow, kept by name and replayed as a workflow (each step asks again at its own risk; developer-only). Proof of concept. |
 | `cancellation.py` | Cooperative Stop: long work checks it and ends cleanly. |
 | `connections.py` | Kept-alive connections for model calls, so each call after the first skips the TCP and TLS handshake. |
+| `previews.py` | Quick look inside a generated Word or PowerPoint file: its paragraphs or slide text, read with the standard library (zip + XML, each part capped), for `/api/document/preview`. |
 | `progress.py` | A slow tool's fixed status line ("Writing the document"), streamed to the page while it runs. |
 | `tracing.py` | Per-turn timings (never the text) for `latency` and `/api/traces`. |
 | `failures.py` | Every swallowed error is recorded here (`failures`, `/api/failures`). |

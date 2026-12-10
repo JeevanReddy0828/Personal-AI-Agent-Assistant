@@ -57,6 +57,7 @@ from laptop_agent.google_oidc import cookie as google_cookie
 from laptop_agent.health import setup_report, system_health
 from laptop_agent.hotkey import GlobalHotkey
 from laptop_agent.metrics import system_metrics
+from laptop_agent.previews import document_preview
 from laptop_agent.progress import progress_listener
 from laptop_agent.reminders import RemindersUnreadable
 from laptop_agent.retention import sweep, sweep_uploads
@@ -229,6 +230,7 @@ _PERSONAL_ROUTES = frozenset(
         "/api/approvals",
         "/api/image",
         "/api/document",
+        "/api/document/preview",
         "/api/upload",
         "/auth/logout",
         "/auth/password",
@@ -870,8 +872,13 @@ class Handler(BaseHTTPRequestHandler):
     # every render despite asking for a day of caching.
     _chose_cache: bool = False
 
+    # A generated PDF shown in the page's own Quick look frame: only that response may be framed,
+    # and only by this origin. Every other response stays unframeable.
+    _frameable: bool = False
+
     def send_response(self, code, message=None) -> None:
         self._chose_cache = False  # one response, one choice; reset before it is made
+        self._frameable = False
         super().send_response(code, message)
 
     def _cache(self, value: str) -> None:
@@ -881,19 +888,20 @@ class Handler(BaseHTTPRequestHandler):
     def end_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if self._frameable else "DENY")
         if hosted():
             self.send_header("Strict-Transport-Security", "max-age=31536000")
         if not self._chose_cache:
             self.send_header("Cache-Control", "no-store")
+        frame_ancestors = "'self'" if self._frameable else "'none'"
         self.send_header(
             "Content-Security-Policy",
             (
                 f"default-src 'self'; script-src 'nonce-{_SCRIPT_NONCE}'; "
-                "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
+                "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; "
                 "media-src 'self' blob:; connect-src 'self'; "
-                "frame-src 'self' https://www.openstreetmap.org; "
-                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+                "frame-src 'self' blob: https://www.openstreetmap.org; "
+                f"object-src 'none'; base-uri 'none'; frame-ancestors {frame_ancestors}; form-action 'none'"
             ),
         )
         super().end_headers()
@@ -1735,6 +1743,8 @@ class Handler(BaseHTTPRequestHandler):
             self._serve_recording()
         elif path == "/api/document":
             self._serve_document()
+        elif path == "/api/document/preview":
+            self._serve_document_preview()
         else:
             self._send(404, b"not found", "text/plain")
 
@@ -2401,12 +2411,24 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"no such document", "text/plain")
             return
         data = target.read_bytes()
+        view = parse_qs(urlparse(self.path).query).get("view", [""])[0] == "1" and target.suffix.lower() == ".pdf"
         self.send_response(200)
+        self._frameable = view
         self.send_header("Content-Type", DOCUMENT_TYPES[target.suffix.lower()])
-        self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
+        self.send_header("Content-Disposition", f'{"inline" if view else "attachment"}; filename="{target.name}"')
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def _serve_document_preview(self) -> None:
+        """The text of a generated Word or PowerPoint file, for Quick look before downloading."""
+        from urllib.parse import parse_qs, urlparse
+
+        target = _document_path(parse_qs(urlparse(self.path).query).get("name", [""])[0])
+        if target is None:
+            self._json(404, {"ok": False, "message": "no such document"})
+            return
+        self._json(200, {"ok": True, "name": target.name, **document_preview(target)})
 
     def _serve_image(self) -> None:
         """Serve a generated picture so the chat can embed it (CSP allows img-src 'self')."""

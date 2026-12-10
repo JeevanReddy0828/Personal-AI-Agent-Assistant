@@ -27,7 +27,11 @@ code playground's explanations via `/api/explain` (chat tiers only, never routed
 `/api/health`, serves a
 Scheduled-jobs panel via `/api/schedule` (GET lists jobs; POST add/remove/enable/
 disable, routed through the same `schedule …` orchestrator commands), exposes
-read-only autonomous-agent run history via `/api/agent-runs`, serves a Map panel
+read-only autonomous-agent run history via `/api/agent-runs`, serves a generated PDF inline for
+Quick look via `/api/document?name=…&view=1` (that response alone may be framed, by this origin
+only: `X-Frame-Options: SAMEORIGIN`, `frame-ancestors 'self'`, reset per response) and a Word
+or PowerPoint file's text via `/api/document/preview` (`previews.py`, stdlib zip + XML, each
+part capped at 8 MB), serves a Map panel
 via `/api/picture` (POST a ```picture block's phrase -> a Wikimedia Commons photo saved under
 `images/` and its credit; Wikimedia hosts only, MEDIUM, see web-ui.md), and via `/api/map` (POST
 a place or `A to B` -> OpenStreetMap embed/bbox/directions,

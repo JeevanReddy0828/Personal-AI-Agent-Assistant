@@ -440,6 +440,8 @@ function routeLine(st){
       const wrap=document.createElement('div');wrap.className='figure';
       img.parentNode.insertBefore(wrap,img);wrap.appendChild(img);
       const bar=document.createElement('div');bar.className='oactions';
+      img.classList.add('zoomable');img.title='Click for a closer look';
+      img.addEventListener('click',()=>quickLook({name:decodeURIComponent(name),kind:'image',url:src,download:src}));
       bar.appendChild(actionBtn('Save','Download this picture',async b=>{
         try{const r=await fetch(src);download(decodeURIComponent(name),r.headers.get('Content-Type')||'image/png',await r.blob());flash(b,'Saved');}
         catch(e){flash(b,'Failed');}
@@ -457,6 +459,8 @@ function routeLine(st){
         const tag=document.createElement('span');tag.className='dockind';tag.textContent=kind;
         a.appendChild(tag);
       }
+      const href=a.getAttribute('href')||'';
+      a.after(actionBtn('Quick look','Preview this file without downloading it',()=>quickLook(documentItem(href))));
     });
     root.querySelectorAll('table:not([data-dec])').forEach(table=>{
       table.dataset.dec='1';
@@ -969,7 +973,7 @@ function routeLine(st){
     try{localStorage.setItem(chatKey,JSON.stringify(keep));}
     catch(e){
       // Over quota: the tool-data digests and saved charts are the expendable part — drop them and retry once.
-      sessions.forEach(s=>s.msgs.forEach(m=>{delete m.extra;delete m.chart;}));
+      sessions.forEach(s=>s.msgs.forEach(m=>{delete m.extra;delete m.chart;if(m.atts)m.atts.forEach(a=>{if(a&&typeof a==='object')a.thumb='';});}));
       try{localStorage.setItem(chatKey,JSON.stringify(keep));}
       catch(e2){hint.textContent='Chat could not be saved: browser storage is full or unavailable.';}
     }}
@@ -1064,7 +1068,7 @@ function routeLine(st){
     const m=document.createElement('div');m.className='msg '+role;
     m.innerHTML=(role==='user'?'':'<div class="av">J</div>')+'<div class="content"><div class="who">'+(role==='user'?'You':'J.A.R.V.I.S')+'</div><div class="md"></div></div>';
     if(role==='user')m.querySelector('.md').innerHTML=esc(text).replace(/\n/g,'<br>');else setMd(m.querySelector('.md'),text);
-    if(atts&&atts.length){const box=document.createElement('div');atts.forEach(a=>{const s=document.createElement('span');s.className='att';s.innerHTML='<span class="ic">&#128196;</span>'+esc(a);box.appendChild(s);});m.querySelector('.content').appendChild(box);}
+    if(atts&&atts.length){const box=node('div','atts');atts.forEach(a=>box.appendChild(attachmentTile(a,'att')));m.querySelector('.content').appendChild(box);}
     m.querySelector('.content').appendChild(msgActions(m,role,text));
     const stamp=document.createElement('div');stamp.className='stamp';
     const when=at?new Date(at):new Date();
@@ -1294,13 +1298,135 @@ function routeLine(st){
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); newSession(); ta.focus(); }
   });
 
+  /* Quick look: a small window over the chat showing an upload (before or after it is sent) or a
+     generated document or picture before it is downloaded. Built from DOM nodes and textContent:
+     a file name, a document's text or an uploaded page's markup is never interpolated as HTML.
+     An upload previews from the browser's own copy of the file (a blob: URL); nothing extra is
+     sent to the server, and a reload keeps only the small thumbnail saved with the chat. */
+  const QL_TEXT_BYTES=200*1024, QL_TABLE_ROWS=200;
+  function fileKind(name){
+    const n=String(name||'').toLowerCase();
+    if(/\.(png|jpe?g|gif|webp|bmp|svg)$/.test(n))return 'image';
+    if(/\.(mp4|webm|mov|m4v)$/.test(n))return 'video';
+    if(/\.(mp3|wav|ogg|m4a|flac)$/.test(n))return 'audio';
+    if(/\.pdf$/.test(n))return 'pdf';
+    if(/\.(docx|pptx)$/.test(n))return 'office';
+    if(/\.(md|markdown)$/.test(n))return 'markdown';
+    if(/\.(csv|tsv)$/.test(n))return 'table';
+    if(/\.(txt|log|json|ya?ml|xml|ini|toml|py|js|ts|html?|css|sql|sh|ps1|bat|java|c|cpp|h|go|rs|rb)$/.test(n))return 'text';
+    return 'file';
+  }
+  const KIND_ICON={image:'\u{1F5BC}',video:'\u{1F39E}',audio:'\u{1F3B5}',pdf:'\u{1F4D5}',office:'\u{1F4C4}',markdown:'\u{1F4DD}',table:'\u{1F4CA}',text:'\u{1F4C3}',file:'\u{1F4CE}'};
+  function fileSize(n){if(!(n>0))return '';const u=['B','KB','MB','GB'];let i=0;while(n>=1024&&i<3){n/=1024;i++;}return (i?n.toFixed(n<10?1:0):n)+' '+u[i];}
+  function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+  // A small JPEG of a picture, kept with the chat so it still shows after a reload (~5-10 KB).
+  function thumbnail(url){return new Promise(res=>{const img=new Image();img.onload=()=>{try{
+      const s=Math.min(1,160/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(img.naturalWidth*s));c.height=Math.max(1,Math.round(img.naturalHeight*s));
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',0.72));}catch(e){res('');}};
+    img.onerror=()=>res('');img.src=url;});}
+  function parseDelimited(text,sep){
+    const rows=[];let row=[],cell='',quoted=false;
+    for(let i=0;i<text.length&&rows.length<QL_TABLE_ROWS;i++){const ch=text[i];
+      if(quoted){if(ch==='"'){if(text[i+1]==='"'){cell+='"';i++;}else quoted=false;}else cell+=ch;}
+      else if(ch==='"')quoted=true;else if(ch===sep){row.push(cell);cell='';}
+      else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell='';}
+      else cell+=ch;}
+    if((cell||row.length)&&rows.length<QL_TABLE_ROWS){row.push(cell);rows.push(row);}
+    return rows;
+  }
+  async function readText(item){
+    if(item.file)return await item.file.slice(0,QL_TEXT_BYTES).text();
+    const r=await fetch(item.url);if(!r.ok)throw new Error('HTTP '+r.status);
+    return (await r.text()).slice(0,QL_TEXT_BYTES);
+  }
+  async function fillQuickLook(body,item){
+    const k=item.kind;
+    if(k==='image'){const img=new Image();img.alt=item.name;img.src=item.url||item.thumb;body.replaceChildren(img);return;}
+    if(k==='video'||k==='audio'){const m=document.createElement(k);m.controls=true;m.src=item.url;body.replaceChildren(m);return;}
+    if(k==='pdf'){const f=document.createElement('iframe');f.title=item.name;f.src=item.url;body.replaceChildren(f);return;}
+    if(k==='office'){
+      const d=await (await fetch(item.preview)).json();
+      const doc=node('div','qldoc');
+      if(d.kind==='paragraphs')d.paragraphs.forEach(p=>doc.appendChild(node('p','',p)));
+      else if(d.kind==='slides')d.slides.forEach((lines,i)=>{const s=node('section','qlslide');s.appendChild(node('h5','','Slide '+(i+1)));lines.forEach(l=>s.appendChild(node('p','',l)));doc.appendChild(s);});
+      else doc.appendChild(node('p','qlnote',d.reason||d.message||'No preview for this file.'));
+      if(d.more)doc.appendChild(node('p','qlnote','The preview stops here; download the file for the rest.'));
+      body.replaceChildren(doc);return;}
+    if(k==='markdown'||k==='text'||k==='table'){
+      const text=await readText(item);
+      if(k==='markdown'){const md=node('div','md');setMd(md,text);body.replaceChildren(md);return;}
+      if(k==='table'){
+        const rows=parseDelimited(text,/\.tsv$/i.test(item.name)?'\t':',');
+        const t=document.createElement('table');t.dataset.dec='1';
+        rows.forEach((r,i)=>{const tr=t.insertRow();r.forEach(c=>{const cell=document.createElement(i?'td':'th');cell.textContent=c;tr.appendChild(cell);});});
+        const wrap=node('div','qltable');wrap.appendChild(t);body.replaceChildren(wrap);
+        if(rows.length>=QL_TABLE_ROWS)body.appendChild(node('p','qlnote','Showing the first '+QL_TABLE_ROWS+' rows.'));return;}
+      body.replaceChildren(node('pre','qltext',text));return;}
+    body.replaceChildren(node('p','qlnote','No preview for this kind of file; download it to open it.'));
+  }
+  let qlDialog=null;
+  function quickLook(item){
+    if(!qlDialog){
+      qlDialog=document.createElement('dialog');qlDialog.className='quicklook';qlDialog.id='quickLook';
+      qlDialog.addEventListener('click',e=>{if(e.target===qlDialog)qlDialog.close();});
+      qlDialog.addEventListener('close',()=>qlDialog.replaceChildren());
+      document.body.appendChild(qlDialog);
+    }
+    const head=node('div','qlhead');
+    head.appendChild(node('span','qlicon',KIND_ICON[item.kind]||KIND_ICON.file));
+    head.appendChild(node('span','qlname',item.name));
+    if(item.size)head.appendChild(node('span','qlsize',fileSize(item.size)));
+    if(item.download){const a=node('a','qlbtn','Download');a.href=item.download;a.download=item.name;head.appendChild(a);}
+    const close=node('button','qlbtn qlclose','Close');close.type='button';close.onclick=()=>qlDialog.close();head.appendChild(close);
+    const body=node('div','qlbody','Loading preview…');
+    qlDialog.setAttribute('aria-label','Quick look: '+item.name);
+    qlDialog.replaceChildren(head,body);
+    if(!qlDialog.open)qlDialog.showModal();
+    close.focus();
+    fillQuickLook(body,item).catch(()=>body.replaceChildren(node('p','qlnote','This file could not be previewed; download it to open it.')));
+  }
+  // A generated document's Quick look: a PDF in the browser's own viewer, Word and PowerPoint as
+  // their text, Markdown rendered. The download link stays the one the reply gave.
+  function documentItem(href){
+    const name=decodeURIComponent((/[?&]name=([^&]+)/.exec(href)||[])[1]||'document');
+    const kind=fileKind(name),q=encodeURIComponent(name);
+    return {name,kind,download:href,url:kind==='pdf'?'/api/document?name='+q+'&view=1':href,preview:'/api/document/preview?name='+q};
+  }
+  // An upload's chip or message tile: a thumbnail for a picture, the kind and size otherwise, and
+  // a click opens it in Quick look while the page still holds the file.
+  function attachmentTile(a,cls){
+    const att=typeof a==='string'?{name:a}:a, kind=att.kind||fileKind(att.name);
+    const tile=node('div',cls);
+    if(att.thumb||(kind==='image'&&att.url)){const img=new Image();img.className='thumb';img.alt='';img.src=att.thumb||att.url;tile.appendChild(img);}
+    else tile.appendChild(node('span','ic',KIND_ICON[kind]||KIND_ICON.file));
+    tile.appendChild(node('span','attname',att.name));
+    if(att.size)tile.appendChild(node('span','attsize',fileSize(att.size)));
+    if(att.file||att.url){
+      tile.classList.add('previewable');tile.tabIndex=0;tile.setAttribute('role','button');
+      tile.setAttribute('aria-label','Preview '+att.name);tile.title='Preview';
+      const open=()=>quickLook({...att,kind});
+      tile.addEventListener('click',e=>{if(!e.target.closest('.rm'))open();});
+      tile.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('.rm')){e.preventDefault();open();}});
+    }
+    return tile;
+  }
+
   async function uploadFile(file){
     const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.onerror=()=>r('');fr.readAsDataURL(file);});
     const res=await fetch('/api/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:file.name,data})});
     // One file at a time for a personal account: several run as `multi`, which is a developer's.
-    const d=await res.json(); if(d.ok){if(document.body.dataset.role==='personal')attachments=[];attachments.push(d);renderChips();}else{hint.textContent=d.message||'Upload failed';}
+    const d=await res.json();
+    if(!d.ok){hint.textContent=d.message||'Upload failed';return;}
+    d.kind=fileKind(d.name);d.file=file;d.url=URL.createObjectURL(file);
+    if(d.kind==='image')d.thumb=await thumbnail(d.url);
+    if(document.body.dataset.role==='personal')attachments=[];attachments.push(d);renderChips();
   }
-  function renderChips(){chips.innerHTML='';attachments.forEach((a,i)=>{const c=document.createElement('div');c.className='chip';c.innerHTML='<span class="ic">&#128196;</span>'+esc(a.name)+' <button class="rm" aria-label="Remove attachment">&times;</button>';c.querySelector('.rm').onclick=()=>{attachments.splice(i,1);renderChips();};chips.appendChild(c);});}
+  function renderChips(){chips.replaceChildren();attachments.forEach((a,i)=>{
+    const c=attachmentTile(a,'chip');
+    const rm=node('button','rm','×');rm.type='button';rm.setAttribute('aria-label','Remove attachment');
+    rm.onclick=e=>{e.stopPropagation();attachments.splice(i,1);renderChips();};
+    c.appendChild(rm);chips.appendChild(c);});}
   attachBtn.onclick=()=>fileIn.click();
   fileIn.onchange=()=>{[...fileIn.files].forEach(uploadFile);fileIn.value='';};
   ['dragenter','dragover'].forEach(e=>document.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('on');}));
@@ -1325,11 +1451,11 @@ function routeLine(st){
     if(waked!==null){renderMsg('user',text);setMd(renderMsg('bot','').querySelector('.md'),waked);ta.value='';auto();return;}
     if(agentMode&&text){return runAgent(text);}
     if(!current){newSession();keepGreeting();}
-    const sent=attachments.slice(), attNames=sent.map(a=>a.name);
+    const sent=attachments.slice(), kept=sent.map(a=>({name:a.name,kind:a.kind,size:a.size,thumb:a.thumb||''}));
     const s=curSession();
     const history=sessionHistory(s);
-    renderMsg('user',text||'(sent attachment)',attNames);
-    if(s){s.msgs.push({role:'user',text:text||'(sent attachment)',atts:attNames,at:Date.now()});if(!s.title)s.title=(text||'Attachment').slice(0,32);saveSessions();renderSessions();}
+    renderMsg('user',text||'(sent attachment)',sent);
+    if(s){s.msgs.push({role:'user',text:text||'(sent attachment)',atts:kept,at:Date.now()});if(!s.title)s.title=(text||'Attachment').slice(0,32);saveSessions();renderSessions();}
     const predicted=estimateTier(text); activeTier=predicted;
     ta.value='';auto();attachments=[];renderChips();setBusy(true,predicted);
     const node=renderMsg('bot',''); const md=node.querySelector('.md');
