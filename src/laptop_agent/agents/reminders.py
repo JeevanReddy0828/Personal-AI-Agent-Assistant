@@ -466,13 +466,17 @@ class Reminders:
             self.context.reminders.remove(int(item["id"]))
         said_parts = [f"Cancelled your alarm {named}." if once else ""]
         for job in repeating:
-            self.context.scheduler.skip_day(job.id, day, today)
+            if not self.context.scheduler.skip_day(job.id, day, today):
+                continue
             after = _next_alarm_day(job.schedule.days, day)
             said_parts.append(
                 f"Your {job.schedule.describe()} alarm won't go off {named}; "
                 f"it rings again {_day_label(after)} at {job.schedule.hour:02d}:{job.schedule.minute:02d}."
             )
-        return ToolResult.success(" ".join(part for part in said_parts if part), skipped=day.isoformat())
+        said = " ".join(part for part in said_parts if part)
+        if not said:
+            return ToolResult.failure(f"You have no alarm {named}.")
+        return ToolResult.success(said, skipped=day.isoformat())
 
     def _repeating_reminder(
         self, cleaned: str, repeat: re.Match[str], label: str = "", default_half: str = ""

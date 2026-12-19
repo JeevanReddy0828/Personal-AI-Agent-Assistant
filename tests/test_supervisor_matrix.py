@@ -107,7 +107,7 @@ GROUPS = {
     "timer <duration>": "guarded",
     "alarm <time>": "safe",
     "timer pause|resume [name]": "guarded",
-    "alarm skip <day>": "safe",
+    "alarm skip <day>": "guarded",
     "timers": "safe",
     "alarms": "safe",
     "lists": "safe",

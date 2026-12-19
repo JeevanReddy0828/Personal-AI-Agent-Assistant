@@ -57,7 +57,16 @@ def file_lock(path: Path):
 
 
 _REFRESH = {
-    "SchedulerStore": {"add", "remove", "set_enabled", "list_jobs", "due_jobs", "claim_due_jobs", "mark_ran"},
+    "SchedulerStore": {
+        "add",
+        "remove",
+        "set_enabled",
+        "skip_day",
+        "list_jobs",
+        "due_jobs",
+        "claim_due_jobs",
+        "mark_ran",
+    },
     "MemoryStore": {"set_profile_value", "add_note", "get_profile", "dump"},
     "JobTracker": {
         "add",

@@ -41,6 +41,28 @@ class SchedulerSkipTests(unittest.TestCase):
             self.assertEqual(store.list_jobs()[0].skip_dates, ("2026-12-20",))
             self.assertFalse(store.skip_day(99, date(2026, 12, 20), today=date(2026, 12, 18)))
 
+    def test_a_skip_keeps_a_job_another_process_added(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "schedule.json"
+            made = datetime(2026, 12, 14, 20, tzinfo=UTC)
+            first = SchedulerStore(path)
+            alarm = first.add("command", "reminder add now Alarm", "daily at 07:00", made)
+            second = SchedulerStore(path)  # the web app, loaded before the CLI adds a job
+            first.add("command", "reminder add now Water", "daily at 09:00", made)
+            self.assertTrue(second.skip_day(alarm.id, date(2026, 12, 15), today=date(2026, 12, 14)))
+            self.assertEqual(
+                [job.spec for job in SchedulerStore(path).list_jobs()],
+                ["reminder add now Alarm", "reminder add now Water"],
+            )
+
+
+class AgentSkipIsGuardedTests(unittest.TestCase):
+    def test_a_tainted_run_is_asked_before_it_skips_an_alarm(self) -> None:
+        from laptop_agent import supervisor
+
+        self.assertEqual(supervisor.group_of("alarm skip tomorrow")[0], "guarded")
+        self.assertEqual(supervisor.group_of("alarm 7am")[0], "safe")
+
 
 class ReminderPauseStoreTests(unittest.TestCase):
     def test_a_paused_reminder_is_never_due_until_resumed(self) -> None:
