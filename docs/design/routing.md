@@ -31,6 +31,15 @@ Moved unchanged from `CLAUDE.md` on 2026-10-06, when CLAUDE.md was cut to its co
   - **Stop ≠ delete.** "stop/turn off/dismiss" only touches what is going off or a running
     timer, never a schedule; "cancel/delete" removes, prefers what is ringing, and removing
     more than one asks first (HIGH).
+  - **One day off is not a cancel** (2026-12-18). "skip my alarm tomorrow", "turn off my alarm for
+    tomorrow", "cancel saturday's alarm", "no alarm on friday" and "don't wake me up tomorrow" run
+    `alarm skip <day>`: a one-off alarm that day is removed, a repeating one gets that date in its job's
+    `skip_dates` (`SchedulerStore.skip_day`, checked in `due_jobs`) and keeps repeating. A day word is
+    required; without one, stop and cancel keep their meanings. Today is not skipped once its alarm
+    has rung. "pause/resume the <name> timer" run `timer pause|resume`: a paused timer keeps its time
+    left in `paused_left` and `ReminderStore.list()` leaves it out unless `include_paused=True`, because
+    every reader of what is due (the page, Telegram, the CLI) takes a past `due_at` as ringing. "restart
+    the timer" starts over and is not a resume.
   - **A task is not a process.** "stop the backup task" and "stop the timer task" must not
     become `end process`. Ending a process requires that word or an explicit "force quit".
   - **Two requests in one sentence** split only where every part starts like a request and

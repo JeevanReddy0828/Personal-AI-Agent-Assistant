@@ -108,6 +108,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
 - **Windows CI: same file, different path** (`RUNNER~1`) → compare with `samefile`. (09-28)
 
 ### Routing and the chat model
+- **"turn off my alarm for tomorrow" stopped nothing and "cancel tomorrow's alarm" looked for a
+  reminder about "tomorrow's"; "pause the timer" reached the chat model** (2026-12-18) → no command
+  could leave one day out of an alarm or hold a timer, so the cancel pattern took the day as the
+  reminder's words → `alarm skip <day>` and `timer pause|resume`, routed whole-sentence by `_ALARM_SKIP`
+  and `_TIMER_HOLD`; a paused timer is left out of `ReminderStore.list()` so nothing delivers it
+  (`tests/test_alarm_skip_timer_pause.py`).
 - **A list was read off a word inside it** - "add machine learning papers to my briefing" saved
   the laptop line, "bottom 2 regions by revenue" called the lowest the leader, and "calculate total
   revenue by region in x.csv" went to the chat model (review of #296) → section words matched with

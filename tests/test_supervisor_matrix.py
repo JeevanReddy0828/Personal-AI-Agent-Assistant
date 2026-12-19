@@ -106,6 +106,8 @@ GROUPS = {
     "reminder add <YYYY-MM-DD> <text>": "guarded",
     "timer <duration>": "guarded",
     "alarm <time>": "safe",
+    "timer pause|resume [name]": "guarded",
+    "alarm skip <day>": "safe",
     "timers": "safe",
     "alarms": "safe",
     "lists": "safe",

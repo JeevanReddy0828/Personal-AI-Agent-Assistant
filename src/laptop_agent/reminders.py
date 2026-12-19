@@ -56,9 +56,15 @@ class ReminderStore:
         return {"ok": True, "reminder": reminder.__dict__}
 
     @synchronized
-    def list(self, include_done: bool = False) -> list[dict[str, object]]:
+    def list(self, include_done: bool = False, include_paused: bool = False) -> list[dict[str, object]]:
+        """A paused timer is left out unless asked for: every reader of what is due (the page,
+        Telegram, the CLI) takes a past `due_at` as ringing."""
         reminders = self._load()["reminders"]
-        filtered = [item for item in reminders if include_done or not item.get("done")]
+        filtered = [
+            item
+            for item in reminders
+            if (include_done or not item.get("done")) and (include_paused or "paused_left" not in item)
+        ]
         return sorted(filtered, key=lambda item: str(item.get("due_at", "")))
 
     @synchronized
@@ -107,9 +113,26 @@ class ReminderStore:
         for item in store["reminders"]:
             if int(item.get("id", 0)) == reminder_id and not item.get("done"):
                 item["due_at"] = to.astimezone(UTC).isoformat()
+                item.pop("paused_left", None)
                 self._save(store)
                 return dict(item)
         return None
+
+    @synchronized
+    def pause(self, reminder_id: int, left_seconds: int) -> dict[str, object] | None:
+        """Hold an active reminder with this much time left; it is due nowhere until resumed."""
+        store = self._load()
+        for item in store["reminders"]:
+            if int(item.get("id", 0)) == reminder_id and not item.get("done"):
+                item["paused_left"] = max(1, int(left_seconds))
+                self._save(store)
+                return dict(item)
+        return None
+
+    @synchronized
+    def resume(self, reminder_id: int, due: datetime) -> dict[str, object] | None:
+        """Run a paused reminder again, due at ``due``."""
+        return self.move(reminder_id, due)
 
     @synchronized
     def snooze(self, reminder_id: int, until: datetime) -> dict[str, object] | None:
@@ -118,6 +141,7 @@ class ReminderStore:
         for item in store["reminders"]:
             if int(item.get("id", 0)) == reminder_id and not item.get("done"):
                 item["due_at"] = until.astimezone(UTC).isoformat()
+                item.pop("paused_left", None)
                 item["snoozed"] = int(item.get("snoozed", 0) or 0) + 1
                 self._save(store)
                 return dict(item)
