@@ -369,8 +369,8 @@ command is shown for reference. `help` and `what can you do` list them in the ap
 ### ⏰ Everyday
 | Capability | Say | 
 |---|---|
-| Timers · countdowns | "set a timer for five minutes" · "count down 10 minutes" · "how much time is left on my timer" |
-| Alarms | "wake me up at 7" · `alarm 6:30am` |
+| Timers · countdowns | "set a timer for five minutes" · "count down 10 minutes" · "how much time is left on my timer" · "pause the pasta timer" · "resume the timer" |
+| Alarms | "wake me up at 7" · `alarm 6:30am` · "skip my alarm tomorrow" (a repeating alarm keeps repeating) |
 | Reminders, one-off or repeating | "remind me to call mom at 6pm" · "remind me every weekday at 9am to stretch" · `reminders` · "what's my next reminder" |
 | Snooze · done · stop · delete | "snooze for 5 minutes" · `reminder done` · "stop reminding me about the oven" |
 | Lists | "add milk to my shopping list" · "what's on my shopping list" · "remove eggs from my shopping list" · `lists` |

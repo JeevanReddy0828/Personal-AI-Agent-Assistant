@@ -31,6 +31,15 @@ Moved unchanged from `CLAUDE.md` on 2026-10-06, when CLAUDE.md was cut to its co
   - **Stop ≠ delete.** "stop/turn off/dismiss" only touches what is going off or a running
     timer, never a schedule; "cancel/delete" removes, prefers what is ringing, and removing
     more than one asks first (HIGH).
+  - **One day off is not a cancel** (2026-12-18). "skip my alarm tomorrow", "turn off my alarm for
+    tomorrow", "cancel saturday's alarm", "no alarm on friday" and "don't wake me up tomorrow" run
+    `alarm skip <day>`: a one-off alarm that day is removed, a repeating one gets that date in its job's
+    `skip_dates` (`SchedulerStore.skip_day`, checked in `due_jobs`) and keeps repeating. A day word is
+    required; without one, stop and cancel keep their meanings. Today is not skipped once its alarm
+    has rung. "pause/resume the <name> timer" run `timer pause|resume`: a paused timer keeps its time
+    left in `paused_left` and `ReminderStore.list()` leaves it out unless `include_paused=True`, because
+    every reader of what is due (the page, Telegram, the CLI) takes a past `due_at` as ringing. "restart
+    the timer" starts over and is not a resume.
   - **A task is not a process.** "stop the backup task" and "stop the timer task" must not
     become `end process`. Ending a process requires that word or an explicit "force quit".
   - **Two requests in one sentence** split only where every part starts like a request and
@@ -62,9 +71,10 @@ Moved unchanged from `CLAUDE.md` on 2026-10-06, when CLAUDE.md was cut to its co
   - **A computed answer can be asked again with one thing changed** (`_asked_again`): "and in
     feet?" after a conversion, "what about london" after the time, "and halloween?" or "in
     weeks?" after a count of days. Keyed to the answer's own shape, never the user's words,
-    so a chain of them works; a connecting word is required, and the new request must parse
-    as its own ("what about the weather in london" is not the time in London). It runs
-    before the refusal check, which reads "what about meters" as a question. A new amount
+    so a chain of them works (a count's unit is read from `counted_in` in the answer's data
+    first: "6 days" does not show that the question asked in weeks); a connecting word is
+    required, and the new request must parse as its own ("what about the weather in london" is
+    not the time in London). It runs before the refusal check, which reads "what about meters" as a question. A new amount
     ("what about 10?", "and 12 km?", which turns the conversion round) is rebuilt by
     `units.convert_again` from the answer's own units; after a time between zones, a new
     place or a new time; after a gap between zones, a new place. Also: a new place after a

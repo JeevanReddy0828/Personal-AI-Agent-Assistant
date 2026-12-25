@@ -6,7 +6,7 @@ rest of the orchestrator through `self`."""
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from laptop_agent.agents.common import (
     _DAY_NAMES,
@@ -121,6 +121,10 @@ class Reminders:
         extend = re.match(r"\s*(?:add|extend(?:\s+(?:it|by))?)\s+(?P<rest>.+)$", cleaned, re.IGNORECASE)
         if extend:
             return self._timer_extend(extend.group("rest"))
+        held = re.match(r"\s*(?P<verb>pause|resume)\b\s*(?P<name>.*?)\s*$", cleaned, re.IGNORECASE)
+        if held:
+            name = " ".join(re.sub(r"\b(?:the|my|timer)\b", " ", held.group("name"), flags=re.I).split()).lower()
+            return self._timer_pause(name) if held.group("verb").lower() == "pause" else self._timer_resume(name)
         # "an hour and a half", "2 and a half minutes"
         cleaned = re.sub(
             rf"\b(\d+|an?)\s+(?:and\s+a\s+half\s+({_UNIT_WORDS})|({_UNIT_WORDS})\s+and\s+a\s+half)\b",
@@ -205,7 +209,10 @@ class Reminders:
         if repeating:
             parts.append(
                 "Repeating: "
-                + "; ".join(f"{job.schedule.describe()} — {job.spec[len('reminder add now ') :]}" for job in repeating)
+                + "; ".join(
+                    f"{job.schedule.describe()} — {job.spec[len('reminder add now ') :]}{_skip_note(job, now)}"
+                    for job in repeating
+                )
                 + "."
             )
         if not parts:
@@ -222,6 +229,70 @@ class Reminders:
                 r"(?:[a-z][\w' -]*\s)?timer(?:\s+to\s.+)?\s\(.+\)", str(item.get("message", "")), re.IGNORECASE
             )
         ]
+
+    def _paused_timers(self) -> list[dict]:
+        return [
+            item
+            for item in self.context.reminders.list(include_paused=True)
+            if "paused_left" in item
+            and re.fullmatch(r"(?:[a-z][\w' -]*\s)?timer(?:\s+to\s.+)?\s\(.+\)", str(item.get("message", "")), re.I)
+        ]
+
+    def _timer_pause(self, name: str) -> ToolResult:
+        """`timer pause [name]` - "pause the pasta timer": held with the time it has left."""
+        now = datetime.now().astimezone()
+        running = [
+            (due, item)
+            for due, item in self._running_timers()
+            if not name or str(item.get("message", "")).lower().startswith(f"{name} timer ")
+        ]
+        if not running:
+            paused = [
+                item
+                for item in self._paused_timers()
+                if not name or str(item["message"]).lower().startswith(f"{name} timer ")
+            ]
+            if paused:
+                label = re.sub(r"\s*\(.*\)$", "", str(paused[0]["message"]))
+                return ToolResult.failure(f'{label} is already paused. Say "resume the timer" to carry on.')
+            return ToolResult.failure(f"No {name + ' ' if name else ''}timer is running.")
+        if len(running) > 1:
+            return ToolResult.failure(
+                "Which one? " + "; ".join(re.sub(r"\s*\(.*\)$", "", str(item["message"])) for _due, item in running)
+            )
+        due, item = running[0]
+        label = re.sub(r"\s*\(.*\)$", "", str(item["message"]))
+        left = round((due - now).total_seconds())
+        if left <= 0:
+            return ToolResult.failure(f'{label} is going off now. Say "stop the timer" to stop it.')
+        self.context.reminders.pause(int(item["id"]), left)
+        return ToolResult.success(
+            f'Paused the {label[0].lower() + label[1:]} with {_say_seconds(left)} left. Say "resume the timer" to carry on.',
+            id=item["id"],
+            paused_left=left,
+        )
+
+    def _timer_resume(self, name: str) -> ToolResult:
+        """`timer resume [name]` - the paused timer runs again for the time it had left."""
+        paused = [
+            item
+            for item in self._paused_timers()
+            if not name or str(item["message"]).lower().startswith(f"{name} timer ")
+        ]
+        if not paused:
+            return ToolResult.failure(f"No {name + ' ' if name else ''}timer is paused.")
+        if len(paused) > 1:
+            return ToolResult.failure(
+                "Which one? " + "; ".join(re.sub(r"\s*\(.*\)$", "", str(item["message"])) for item in paused)
+            )
+        item = paused[0]
+        now = datetime.now().astimezone()
+        due = now + timedelta(seconds=int(item["paused_left"]))
+        self.context.reminders.resume(int(item["id"]), due)
+        label = re.sub(r"\s*\(.*\)$", "", str(item["message"]))
+        return ToolResult.success(
+            f"Resumed: {label} goes off {describe(due, now, local=True)}.", id=item["id"], due_local=due.isoformat()
+        )
 
     def _timer_extend(self, raw: str) -> ToolResult:
         """`timer add <length> [<name>]` - more time on a running timer: "add 5 minutes to the laundry
@@ -265,21 +336,27 @@ class Reminders:
         one named: "is my egg timer still going"."""
         now = datetime.now().astimezone()
         running = self._running_timers()
+        paused = self._paused_timers()
         if name:
+            paused = [item for item in paused if str(item["message"]).lower().startswith(f"{name.lower()} timer ")]
             named = [
                 (due, item)
                 for due, item in running
                 if str(item.get("message", "")).lower().startswith(f"{name.lower()} timer ")
             ]
-            if not named:
+            if not named and not paused:
                 others = self._timers() if running else None
                 return ToolResult.success(
                     f"No {name} timer is running." + (f" {others.message}" if others is not None else ""), timers=[]
                 )
             running = named
-        if not running:
+        if not running and not paused:
             return ToolResult.success('No timer is running. Say "set a timer for 10 minutes" to start one.', timers=[])
-        lines = []
+        lines = [
+            re.sub(r"\s*\(.*\)$", "", str(item["message"]))
+            + f": paused, **{_say_seconds(int(item['paused_left']))}** left"
+            for item in paused
+        ]
         for due, item in sorted(running, key=lambda pair: pair[0]):
             name = re.sub(r"\s*\(.*\)$", "", str(item["message"]))
             left = (due - now).total_seconds()
@@ -288,7 +365,7 @@ class Reminders:
                 f"{name}: {status} (at {on_laptop_clock(due, now.tzinfo).strftime('%I:%M:%S %p').lstrip('0')})"
             )
         return ToolResult.success(
-            "\n".join(lines) if len(lines) > 1 else lines[0], timers=[item for _due, item in running]
+            "\n".join(lines) if len(lines) > 1 else lines[0], timers=[item for _due, item in running] + paused
         )
 
     def _alarms(self) -> ToolResult:
@@ -311,7 +388,10 @@ class Reminders:
                 'You have no alarms set. Say "wake me up at 7" to set one.', alarms=[], repeating=[]
             )
         lines = [f"- #{item['id']} {describe(due, now, local=True)}" for due, item in upcoming]
-        lines += [f"- every: {job.schedule.describe()}" + ("" if job.enabled else " (off)") for job in repeating]
+        lines += [
+            f"- every: {job.schedule.describe()}" + ("" if job.enabled else " (off)") + _skip_note(job, now)
+            for job in repeating
+        ]
         count = len(lines)
         return ToolResult.success(
             f"You have {count} alarm{'s' if count != 1 else ''}:\n" + "\n".join(lines),
@@ -321,6 +401,9 @@ class Reminders:
 
     def _alarm(self, expression: str) -> ToolResult:
         """`alarm 7` / `alarm at 6:30am tomorrow`. A bare hour is in the morning."""
+        skip = re.match(r"\s*skip\s+(?P<day>.+?)\s*$", expression, re.IGNORECASE)
+        if skip:
+            return self._alarm_skip(skip.group("day"))
         cleaned = re.sub(r"^(?:for|to|at)\s+", "at ", _spoken_request(expression), flags=re.IGNORECASE)
         if re.fullmatch(r"\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.m\.|p\.m\.))?", cleaned, re.IGNORECASE):
             cleaned = "at " + cleaned
@@ -344,6 +427,56 @@ class Reminders:
                 said = f"on {said}" if re.fullmatch(r"(?:mon|tues|wednes|thurs|fri|satur|sun)day", said, re.I) else said
                 return ToolResult.failure(f'When should the alarm go off {said}? Try "at 7".')
         return self._set_reminder(cleaned, default_half="am", label="Alarm", what="alarm")
+
+    def _alarm_skip(self, day_text: str) -> ToolResult:
+        """`alarm skip <day>` - "skip my alarm tomorrow", "cancel saturday's alarm". A one-off alarm
+        that day is cancelled; a repeating one leaves that day out and keeps its repeat."""
+        now = datetime.now().astimezone()
+        said = re.sub(r"^(?:on|for)\s+|\s+morning$", "", day_text.strip().lower())
+        said = "today" if said == "tonight" else said
+        resolved = resolve_date(said, now)
+        if resolved is None:
+            return ToolResult.failure(
+                f'I could not read the day in "{day_text.strip()}". Try "skip my alarm tomorrow".'
+            )
+        day = resolved[0]
+        today = on_laptop_clock(now, now.tzinfo).date()
+        if day < today:
+            return ToolResult.failure("That day has already passed.")
+        named = "today" if day == today else "tomorrow" if day == today + timedelta(days=1) else f"on {_day_label(day)}"
+        once = [
+            item
+            for due, item in self._dated("alarm")
+            if due > now
+            and str(item.get("message", "")).strip().lower() == "alarm"
+            and on_laptop_clock(due, now.tzinfo).date() == day
+        ]
+        repeating = [
+            job
+            for job in self._repeating_reminders()
+            if job.enabled
+            and job.schedule.kind == "daily"
+            and job.spec[len("reminder add now ") :].strip().lower() == "alarm"
+            and (not job.schedule.days or day.weekday() in job.schedule.days)
+            and not (day == today and (now.hour, now.minute) >= (job.schedule.hour, job.schedule.minute))
+        ]
+        if not once and not repeating:
+            return ToolResult.failure(f"You have no alarm {named}.")
+        for item in once:
+            self.context.reminders.remove(int(item["id"]))
+        said_parts = [f"Cancelled your alarm {named}." if once else ""]
+        for job in repeating:
+            if not self.context.scheduler.skip_day(job.id, day, today):
+                continue
+            after = _next_alarm_day(job.schedule.days, day)
+            said_parts.append(
+                f"Your {job.schedule.describe()} alarm won't go off {named}; "
+                f"it rings again {_day_label(after)} at {job.schedule.hour:02d}:{job.schedule.minute:02d}."
+            )
+        said = " ".join(part for part in said_parts if part)
+        if not said:
+            return ToolResult.failure(f"You have no alarm {named}.")
+        return ToolResult.success(said, skipped=day.isoformat())
 
     def _repeating_reminder(
         self, cleaned: str, repeat: re.Match[str], label: str = "", default_half: str = ""
@@ -463,6 +596,7 @@ class Reminders:
                 job
                 for job in self._repeating_reminders()
                 if job.enabled
+                and resolved[0].isoformat() not in job.skip_dates
                 and (
                     job.schedule.kind != "daily" or not job.schedule.days or resolved[0].weekday() in job.schedule.days
                 )
@@ -510,7 +644,7 @@ class Reminders:
     def _find_reminder(self, raw: str) -> tuple[dict | None, str]:
         """A reminder named by id, "last", or its words. (reminder, why-not)."""
         wanted = raw.strip().lstrip("#").lower()
-        active = self.context.reminders.list()
+        active = self.context.reminders.list(include_paused=True)
         if wanted.isdigit():
             found = next((item for item in active if int(item.get("id", 0)) == int(wanted)), None)
             return found, "" if found else f"There is no active reminder #{wanted}."
@@ -671,7 +805,7 @@ class Reminders:
         """ "cancel all my reminders" - asks first when it would remove more than one, since
         nothing brings them back."""
         now = datetime.now().astimezone()
-        active = self.context.reminders.list()
+        active = self.context.reminders.list(include_paused=True)
         if kind == "reminders":
             chosen, repeating = active, self._repeating_reminders()
         else:
@@ -734,3 +868,22 @@ class Reminders:
             id=reminder["id"],
             due_local=until.isoformat(),
         )
+
+
+def _day_label(day: date) -> str:
+    """ "Fri 19 Dec"."""
+    return f"{day:%a} {day.day} {day:%b}"
+
+
+def _next_alarm_day(days: tuple[int, ...], after: date) -> date:
+    following = after + timedelta(days=1)
+    while days and following.weekday() not in days:
+        following += timedelta(days=1)
+    return following
+
+
+def _skip_note(job: object, now: datetime) -> str:
+    """ " (not Fri 19 Dec)" for the days a repeating alarm leaves out from today on."""
+    today = on_laptop_clock(now, now.tzinfo).date().isoformat()
+    coming = [date.fromisoformat(day) for day in getattr(job, "skip_dates", ()) if day >= today]
+    return f" (not {', '.join(_day_label(day) for day in coming)})" if coming else ""

@@ -108,6 +108,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
 - **Windows CI: same file, different path** (`RUNNER~1`) → compare with `samefile`. (09-28)
 
 ### Routing and the chat model
+- **"turn off my alarm for tomorrow" stopped nothing and "cancel tomorrow's alarm" looked for a
+  reminder about "tomorrow's"; "pause the timer" reached the chat model** (2026-12-18) → no command
+  could leave one day out of an alarm or hold a timer, so the cancel pattern took the day as the
+  reminder's words → `alarm skip <day>` and `timer pause|resume`, routed whole-sentence by `_ALARM_SKIP`
+  and `_TIMER_HOLD`; a paused timer is left out of `ReminderStore.list()` so nothing delivers it
+  (`tests/test_alarm_skip_timer_pause.py`).
 - **A list was read off a word inside it** - "add machine learning papers to my briefing" saved
   the laptop line, "bottom 2 regions by revenue" called the lowest the leader, and "calculate total
   revenue by region in x.csv" went to the chat model (review of #296) → section words matched with
@@ -143,6 +149,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   the first line is read, and the tests send the page's own shape); the answer writes "1,500
   metres", which the parser read as 1.5; and on Windows the laptop's own zone is "Eastern
   Daylight Time", which a one-word label pattern missed. (10-10)
+- **"and thanksgiving?" after "how many weeks until christmas" answered in days, and
+  `test_a_count_of_days_is_asked_again` failed on main from 19 to 25 December** → `_asked_again` read
+  the unit from the answer's words, and under a week away the answer is "6 days" (hours are lost the
+  same way in the last day) → the answer's data carries `counted_in`, read before the words; the test
+  ran on the real clock, and on 25 December its "in hours" check met "Christmas was … ago" → its clock
+  is stopped (`test_everyday_requests.AskedAgainTests`, each half reverted and caught). (2026-12-25)
 - **"what about 10?" after a conversion and "and in london?" after "convert 9am pst to ist"
   still reached the chat model** → `_asked_again` knew only a new unit, a plain clock and a day
   count → `units.convert_again` rebuilds a new amount from the answer's own units ("and 12 km?"

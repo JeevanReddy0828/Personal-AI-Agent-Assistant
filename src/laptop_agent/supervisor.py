@@ -114,6 +114,8 @@ GUARDED = (
     # (security review). A timer keeps the name it is given; an alarm is only ever labelled "Alarm".
     "reminder add",
     "timer",
+    # Cancels or silences an alarm the user set: a page must not be able to make them oversleep.
+    "alarm skip",
     "screenshot",
     "play music",
     "window",

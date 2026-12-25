@@ -835,6 +835,27 @@ _TIMER_EXTEND = re.compile(
     rf"(?:(?P<name2>{_TIMER_NAME})\s+)?timer)\s*[.!]*$",
     re.IGNORECASE,
 )
+# "pause the pasta timer", "resume the timer": it reached the chat model. "restart" starts over, so it is not here.
+_TIMER_HOLD = re.compile(
+    _POLITE + r"(?P<verb>pause|hold|freeze|resume|unpause|un-pause|continue)\s+(?:the|my)\s+"
+    rf"(?:(?P<name>{_TIMER_NAME})\s+)?timer(?:\s+again)?\s*[.!]*$",
+    re.IGNORECASE,
+)
+# One day of an alarm: "skip my alarm tomorrow", "turn off my alarm for tomorrow", "cancel saturday's alarm",
+# "no alarm on friday". "turn off my alarm for tomorrow" stopped nothing, as `reminder stop tomorrow`.
+_ALARM_DAY = (
+    r"(?:today|tonight|tomorrow(?:\s+morning)?|(?:this\s+|next\s+)?"
+    r"(?:mon|tues|wednes|thurs|fri|satur|sun)day(?:\s+morning)?)"
+)
+_ALARM_OFF = r"(?:skip|cancel|delete|remove|turn\s+off|switch\s+off|shut\s+off|disable|stop|silence|drop)"
+_ALARM_SKIP = re.compile(
+    _POLITE + rf"(?:{_ALARM_OFF}\s+(?:the\s+|my\s+)?alarm\s+(?:for\s+|on\s+)?(?P<day>{_ALARM_DAY})"
+    rf"|{_ALARM_OFF}\s+(?P<day2>{_ALARM_DAY})(?:'s|s)?\s+alarm"
+    rf"|(?:turn|switch)\s+(?:the\s+|my\s+)alarm\s+off\s+(?:for\s+|on\s+)?(?P<day3>{_ALARM_DAY})"
+    rf"|(?:i\s+(?:don'?t|do\s+not)\s+need\s+(?:an?|my|the)\s+alarm|no\s+alarm)\s+(?:for\s+|on\s+)?(?P<day4>{_ALARM_DAY})"
+    rf"|(?:don'?t|do\s+not)\s+wake\s+me(?:\s+up)?\s+(?:on\s+)?(?P<day5>{_ALARM_DAY}))\s*[.!]*$",
+    re.IGNORECASE,
+)
 _SNOOZE = re.compile(
     r"^\s*(?:please\s+)?snooze(?:\s+(?:it|that|this|the\s+(?:reminder|alarm|timer)|(?:reminder|alarm)"
     r"\s+#?(?P<id>\d+)))?(?:\s+for)?(?:\s+(?:another\s+)?(?P<minutes>\d+)\s*(?:more\s+)?(?:minutes?|mins?|m))?"
@@ -2304,6 +2325,15 @@ class HeuristicPlannerProvider:
             )
             name = "" if name in {"current", "running", "active", "last", "only", "new"} else name
             return self._command(f"timers {name}".strip(), "User asked about running timers.", 0.88)
+        held = _TIMER_HOLD.match(spoken)
+        if held:
+            verb = "pause" if held.group("verb").lower() in {"pause", "hold", "freeze"} else "resume"
+            return self._command(f"timer {verb} {held.group('name') or ''}".strip(), "Pause or resume a timer.", 0.88)
+        skipped = _ALARM_SKIP.match(spoken)
+        if skipped:
+            day = next(group for group in skipped.groups() if group)
+            day = re.sub(r"\s+morning$", "", " ".join(day.lower().split()))
+            return self._command(f"alarm skip {day}", "Leave out one day of an alarm.", 0.88)
         if _TIMER_BARE.match(spoken):
             return self._command("timer", "User wants a timer but gave no length.", 0.84)
         if _ALARM_BARE.match(spoken):
