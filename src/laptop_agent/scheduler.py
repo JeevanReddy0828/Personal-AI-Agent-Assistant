@@ -4,7 +4,7 @@ import json
 import re
 import threading
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from laptop_agent.failures import record_failure
@@ -186,9 +186,10 @@ class ScheduledJob:
     last_run_at: str | None = None
     last_status: str | None = None
     run_count: int = 0
+    skip_dates: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        data: dict[str, object] = {
             "id": self.id,
             "kind": self.kind,
             "spec": self.spec,
@@ -200,6 +201,9 @@ class ScheduledJob:
             "last_status": self.last_status,
             "run_count": self.run_count,
         }
+        if self.skip_dates:
+            data["skip_dates"] = list(self.skip_dates)
+        return data
 
     @staticmethod
     def from_dict(data: dict) -> ScheduledJob:
@@ -213,6 +217,7 @@ class ScheduledJob:
             last_run_at=data.get("last_run_at"),
             last_status=data.get("last_status"),
             run_count=int(data.get("run_count", 0)),
+            skip_dates=tuple(str(day) for day in data.get("skip_dates") or ()),
         )
 
 
@@ -275,6 +280,18 @@ class SchedulerStore:
             return False
 
     @synchronized
+    def skip_day(self, job_id: int, day: date, today: date) -> bool:
+        """Leave out one day of a daily job ("skip my alarm tomorrow"); days before ``today`` are dropped."""
+        with self._lock:
+            for job in self._jobs:
+                if job.id == job_id:
+                    kept = {d for d in job.skip_dates if d >= today.isoformat()}
+                    job.skip_dates = tuple(sorted(kept | {day.isoformat()}))
+                    self._save()
+                    return True
+            return False
+
+    @synchronized
     def list_jobs(self) -> list[ScheduledJob]:
         with self._lock:
             return list(self._jobs)
@@ -291,6 +308,10 @@ class SchedulerStore:
                     # A daily target that had already passed when the job was made is not owed:
                     # "every weekday at 7" set at 21:00 rang at 21:00.
                     last = _parse_iso(job.created_at)
+                if job.schedule.kind == "daily" and job.skip_dates:
+                    day = (on_laptop_clock(now, now.tzinfo) if local else now).date()
+                    if day.isoformat() in job.skip_dates:
+                        continue
                 if job.schedule.is_due(now, last, local=local):
                     due.append(job)
             return due

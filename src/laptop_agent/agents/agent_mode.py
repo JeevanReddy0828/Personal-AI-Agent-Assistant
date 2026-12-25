@@ -205,6 +205,8 @@ class AgentMode:
         "reminder add <YYYY-MM-DD> <text>",
         "timer <duration>",
         "alarm <time>",
+        "timer pause|resume [name]",
+        "alarm skip <day>",
         "timers",
         "alarms",
         "lists",

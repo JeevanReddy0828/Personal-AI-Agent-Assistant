@@ -246,6 +246,7 @@ class Presentation:
                 "  reminder delete <id|words|all>  ·  reminder stop <words>  (only what is going off now)",
                 "  reminder snooze [id] [<n>m]",
                 "  timer <duration> [label]  ·  alarm <time>  ·  timers  (running timers and the time left)",
+                "  timer pause|resume [name]  ·  alarm skip <day>  (one day off; a repeating alarm keeps repeating)",
                 "  lists | list <name> show | list <name> add <items> | list <name> remove <item> | list <name> clear",
                 "  calendar | calendar add <event and time>  (no calendar is connected: it sets a reminder)",
                 "  system status  (battery, CPU, memory, disk)",

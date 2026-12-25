@@ -705,8 +705,12 @@ class Routing:
                 re.fullmatch(r"volume \d{1,3}%?", rest)
             )
         if verb == "timer":
+            if re.fullmatch(r"(?:pause|resume)(?:\s+[a-z][\w'-]*){0,3}", rest):
+                return False
             return not re.search(r"(?:\d|\ban?\b|\bhalf\b)\s*(?:" + _UNIT_WORDS + r")\b", spoken_to_digits(rest))
         if verb == "alarm":
+            if re.fullmatch(r"skip\s+(?:on\s+)?(?:this\s+|next\s+)?[a-z]+day", rest):
+                return False
             return not re.search(
                 r"\d|\b(?:noon|midnight|morning|tomorrow|one|two|three|four|five|six|seven"
                 r"|eight|nine|ten|eleven|twelve)\b",
