@@ -14,6 +14,7 @@ from laptop_agent.agents.common import (
     _CLOCK_ANSWER,
     _CONVERT_AGAIN,
     _CONVERTED,
+    _COUNTED_IN,
     _CURRENCY,
     _DAY_ANSWER,
     _DRAW_AGAIN,
@@ -934,8 +935,11 @@ class Routing:
         hours = re.fullmatch(r"([\d,]+) hours?(?: \d+ minutes?)?", count)
         minutes = re.fullmatch(r"([\d,]+) minutes?", count)
         # Counted in a unit the default would not have used: kept for the next thing asked about.
+        asked_in = _COUNTED_IN.search(asked, len(head))
         unit = (
-            "weeks"
+            asked_in.group("unit")
+            if asked_in
+            else "weeks"
             if "week" in count
             else "hours"
             if hours and int(hours.group(1).replace(",", "")) >= 24
