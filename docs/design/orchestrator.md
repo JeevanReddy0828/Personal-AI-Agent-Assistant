@@ -127,8 +127,8 @@ command that ran goes through `Repairs.mend`, which acts only on a flag the tool
 |---|---|
 | `retry="network"`, `retry="model"` | run once more after 1.5 s; `second_try()` sends a writer to the next tier |
 | `missing="<package>"` | HIGH card, `pip install` from the fixed `PACKAGES`, then run again; never packaged or personal |
-| an exception out of `laptop_agent` that is not an OSError | written up in `<data>/repairs/`, deduplicated by place and kind |
-| a chat answer to a whole-sentence laptop action | "nothing was changed on your laptop", and written up |
+| an exception that is not an OSError | written up in `<data>/repairs/`, deduplicated by place and kind; called "a bug in my own code" only when this app's own line raised it |
+| a chat answer to a whole-sentence laptop action | "nothing was changed on your laptop", and written up; it may be a routing miss, so it never claims no tool exists |
 
 **A tool may set `retry` only where nothing was done yet**: the call runs again as it stands. The flag is
 data and never the message, because "Try again" also ends refusals. One repair a turn; a step of a

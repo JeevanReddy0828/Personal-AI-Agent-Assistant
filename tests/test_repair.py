@@ -15,7 +15,7 @@ from laptop_agent.access import acting_as, refused_command
 from laptop_agent.accounts import Principal
 from laptop_agent.diagnosis import Finding
 from laptop_agent.planner.heuristic import HeuristicPlannerProvider
-from laptop_agent.repair import PACKAGES, Repairs, repairable_turn, second_try
+from laptop_agent.repair import PACKAGES, Repairs, own_frame, repairable_turn, second_try
 from laptop_agent.safety import ApprovalDenied, ApprovalGate, RiskLevel
 from laptop_agent.tools.base import ToolResult
 
@@ -148,9 +148,16 @@ class RepairTests(unittest.TestCase):
             return self.repairs.bug(exc, "workspace", "make ```x``` with key nvapi-" + "a1B2" * 16)
         raise AssertionError("nothing was raised")
 
+    def own_bug(self) -> str:
+        try:
+            own_frame(None)  # type: ignore[arg-type]
+        except AttributeError as exc:
+            return self.repairs.bug(exc, "workspace", "make ```x``` with key nvapi-" + "a1B2" * 16)
+        raise AssertionError("nothing was raised")
+
     def test_a_bug_in_the_app_is_written_up_once_with_its_place_and_no_secret(self) -> None:
-        self.assertIn("a bug in my own code (KeyError in repair.py", self.bug())
-        self.assertIn("isn't fixed yet", self.bug())
+        self.assertIn("a bug in my own code (AttributeError in repair.py", self.own_bug())
+        self.assertIn("isn't fixed yet", self.own_bug())
         [row] = self.repairs.listing().data["repairs"]
         self.assertEqual((row["number"], row["times"]), (1, 2))
         text = (self.folder / row["file"]).read_text(encoding="utf-8")
@@ -280,13 +287,22 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(result.message.count("ran it again and it worked"), 1)
 
     def test_a_bug_reaches_the_user_as_one_and_is_listed(self) -> None:
-        self.orch._workspace_tool = lambda: (_ for _ in ()).throw(KeyError("place"))
+        self.orch._workspace_tool_cache = SimpleNamespace()  # so the app's own line raises
         result = self.say("create a folder called trips on my desktop")
         self.assertFalse(result.ok)
         self.assertIn("a bug in my own code", result.message)
         self.assertIn("repair #1", result.message)
         self.assertIn("#1", self.say("repairs").message)
         self.assertTrue(self.say("repair done 1").ok)
+
+    def test_a_library_that_chokes_on_the_input_is_not_called_a_bug_of_mine(self) -> None:
+        def broken(*args, **kwargs):
+            raise RuntimeError("the file is damaged")
+
+        self.orch.context.files.read_text = broken
+        message = self.say("read file notes.txt").message
+        self.assertNotIn("a bug in my own code", message)
+        self.assertIn("out of test_repair.py, which I call from agents/dispatch_core.py", message)
 
     def test_fix_yourself_writes_up_the_last_request(self) -> None:
         self.assertFalse(self.say("fix yourself").ok)

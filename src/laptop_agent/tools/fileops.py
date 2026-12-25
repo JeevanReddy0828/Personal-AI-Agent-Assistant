@@ -44,14 +44,15 @@ PLACES = {
     "videos": "Videos",
     "home": "",
 }
-# What `file create` writes: plain text only, by name, so nothing Windows runs or acts on (.bat, .ps1,
-# .lnk, .url) and nothing a real document needs its own writer for (.docx, .pdf).
+# What `file create` writes: plain text only, by name, so none of Windows' own scripts and shortcuts (.bat,
+# .ps1, .lnk, .url) and nothing a real document needs its own writer for (.docx, .pdf).
 TEXT_SUFFIXES = frozenset(
     ".txt .md .csv .tsv .json .yaml .yml .xml .html .css .js .ts .py .java .c .cpp .h .cs .go .rs .rb .php .sql"
     " .ini .toml .cfg .log .tex .r .srt".split()
 )
 DOCUMENT_SUFFIXES = frozenset({".pdf", ".docx", ".doc", ".pptx", ".ppt"})
 MAX_NEW_FILE = 40_000
+MAX_NAME = 200
 _NEW_FILE_PREVIEW = 3_000
 _UNNAMED = "untitled.txt"
 _BAD_NAME = re.compile(r'[<>:"|?*\x00-\x1f]')
@@ -252,6 +253,8 @@ class FileOps:
             )
         path = Path(name or _UNNAMED).expanduser()
         target = path if path.is_absolute() else folder / path
+        if len(target.name) > MAX_NAME:
+            return ToolResult.failure(f"That name is too long for a file. Keep it under {MAX_NAME} characters.")
         if any(_BAD_NAME.search(part) or _RESERVED_NAME.fullmatch(part) for part in target.parts[1:]):
             return ToolResult.failure("Windows doesn't allow that file name. Leave out < > : \" | ? * and try again.")
         if not target.suffix:
@@ -270,6 +273,9 @@ class FileOps:
             return ToolResult.failure(f"I won't write {target.name}: it's where passwords or keys are kept.")
         if refused := self._checked(target):
             return refused
+        if "start menu" in str(target).lower():
+            # A .js or .py in its Startup folder would run by itself at the next sign-in.
+            return ToolResult.failure("I won't create a file in the Start menu: Windows runs what is put there.")
         if not name:
             for count in range(2, 100):
                 if not target.exists():
@@ -475,7 +481,7 @@ class FileOps:
         history = read_json(self._journal, [])
         if not isinstance(history, list) or not history:
             return ToolResult.failure("There's no file change of mine to undo.")
-        kinds = {"move": ("move",), "rename": ("move",), "copy": ("copy",), "create": ("create",)}.get(op or "", None)
+        kinds = {"move": ("move",), "rename": ("move",), "copy": ("copy",)}.get(op or "", None)
         last = next((entry for entry in reversed(history) if kinds is None or entry.get("op") in kinds), None)
         if last is None:
             return ToolResult.failure(f"There's no {op} of mine to undo.")

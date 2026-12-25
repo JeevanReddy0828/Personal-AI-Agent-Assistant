@@ -14,7 +14,7 @@ What it does depends on the cause, which the tool that failed names itself, neve
   run again.
 - an exception out of the app's own code: a bug. It cannot be repaired while running, so it is written up
   as a repair, with the error, the lines and how to prove the fix, ready to hand to Claude Code.
-- a request nothing here can do: written up the same way, as a missing ability.
+- a request for something to be done that no tool took: written up the same way.
 
 Everything else (a file that is not there, a name already taken) is an answer, not a fault, and is left
 alone. So are a refusal at an approval card, Stop and an ended session: asking again for what was just
@@ -143,14 +143,23 @@ def _short(text: str) -> str:
     return " ".join(text.split())[:160].rstrip(".")
 
 
-def own_frame(exc: BaseException) -> tuple[str, int, str] | None:
-    """The deepest line of the app's own code an error came through: (file, line, function)."""
-    for frame in reversed(traceback.extract_tb(exc.__traceback__)):
-        try:
-            inside = Path(frame.filename).resolve().relative_to(PACKAGE_ROOT)
-        except (ValueError, OSError):
-            continue
-        return inside.as_posix(), frame.lineno or 0, frame.name
+def _inside(filename: str) -> str:
+    """A file of the app's own code, as a path within it; "" for anyone else's."""
+    try:
+        return Path(filename).resolve().relative_to(PACKAGE_ROOT).as_posix()
+    except (ValueError, OSError):
+        return ""
+
+
+def own_frame(exc: BaseException) -> tuple[str, int, str, str] | None:
+    """Where the app's own code last had hold of an error: (file, line, function, raised in), the last
+    being "" when that very line raised it, else the module it came out of. Every turn passes through this
+    app, so a frame of its own is on every traceback and by itself proves nothing about whose fault it is."""
+    frames = traceback.extract_tb(exc.__traceback__)
+    for frame in reversed(frames):
+        if file := _inside(frame.filename):
+            outside = "" if frame is frames[-1] else Path(frames[-1].filename).name
+            return file, frame.lineno or 0, frame.name, outside
     return None
 
 
@@ -240,33 +249,40 @@ class Repairs:
         frame = own_frame(exc)
         if frame is None or isinstance(exc, OSError) or is_personal():
             return ""
-        file, line, function = frame
+        file, line, function, outside = frame
+        kind, place = type(exc).__name__, f"{file}, line {line}"
         error = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-4000:].replace("```", "'''")
         number = self._write_up(
-            key=f"bug:{file}:{function}:{type(exc).__name__}",
-            title=f"{type(exc).__name__} in {file}, line {line}",
+            key=f"bug:{file}:{function}:{kind}",
+            title=f"{kind} in {place}" if not outside else f"{kind} out of {outside}, called from {place}",
             asked=asked,
             found=(
-                f"`{verb or 'the request'}` stopped with an unexpected {type(exc).__name__} in `{function}`, "
-                f"`src/laptop_agent/{file}` line {line}.\n\n```\n{error.strip()}\n```"
+                f"`{verb or 'the request'}` stopped with an unexpected {kind} in `{function}`, "
+                f"`src/laptop_agent/{file}` line {line}"
+                + (f", raised inside `{outside}`, which is not this app's code" if outside else "")
+                + f".\n\n```\n{error.strip()}\n```"
             ),
             steps=(
-                f"Work out why `{function}` in `src/laptop_agent/{file}` raises this for that request, and fix the "
-                "cause there, not where the error is caught."
+                f"Work out why `{function}` in `src/laptop_agent/{file}` meets this for that request. Fix the cause "
+                "there, or if the input is at fault, have it say so plainly."
             ),
         )
-        return (
-            f"I looked into it: this unexpected error is a bug in my own code ({type(exc).__name__} in {file}, line "
-            f"{line}), not something you did. `failures` has the error." + self._handed_over(number)
+        cause = (
+            f"it's an unexpected error out of {outside}, which I call from {place}. That can be my mistake or "
+            "something odd in what it was given."
+            if outside
+            else f"this unexpected error is a bug in my own code ({kind} in {place}), not something you did."
         )
+        return f"I looked into it: {cause} `failures` has the error." + self._handed_over(number)
 
     def missing_ability(self, asked: str) -> str:
-        """The line to add to a chat answer when the user asked for an action no tool here can do."""
+        """The line to add to a chat answer when the user asked for something to be done and no tool took it."""
         if not _ACT.match(asked or "") or _CODE_TALK.search(asked) or is_personal():
             return ""
         number = self.want(asked)
-        return "To be clear, nothing was changed on your laptop: I have no tool that does that." + self._handed_over(
-            number
+        return (
+            "To be clear, nothing was changed on your laptop: none of my tools took that request."
+            + self._handed_over(number)
         )
 
     def notice(self, findings: list[Finding]) -> str:
@@ -294,12 +310,13 @@ class Repairs:
         words = " ".join(re.findall(r"\w+", asked.lower()))[:120]
         return self._write_up(
             key=f"want:{words}",
-            title="Something I was asked to do and can't",
+            title="Something I was asked to do and didn't",
             asked=asked,
             found="No command matched this, so it was answered as chat and nothing was done.",
             steps=(
-                "Add the ability: search the tools in `src/laptop_agent/tools/` for one to extend before writing a new "
-                "one, then the route in `planner/heuristic.py`, the dispatcher, `access.py`, `supervisor.py`, the help "
+                "First check whether a tool in `src/laptop_agent/tools/` already does this and only the wording missed "
+                "it: then the fix is the route. If none does, extend the closest one before writing a new one, then add "
+                "the route in `planner/heuristic.py`, the dispatcher, `access.py`, `supervisor.py`, the help "
                 "and a `selfcheck.py` phrase. Anything that changes the laptop asks first, through the approval gate."
             ),
         )

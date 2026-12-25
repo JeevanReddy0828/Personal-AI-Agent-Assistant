@@ -185,6 +185,12 @@ class CreateTests(FileOpsTests):
                 self.assertFalse(self.ops.create(f"{name} in desktop", text="x").ok)
         self.assertEqual(self.cards, [])
 
+    def test_the_start_menu_and_an_endless_name_are_refused_before_a_card(self) -> None:
+        startup = self.home / "AppData" / "Roaming" / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+        self.assertFalse(self.ops.create(f"a.js in {startup}", text="x").ok)
+        self.assertFalse(self.ops.create("a" * 300 + ".txt in desktop", text="x").ok)
+        self.assertEqual(self.cards, [])
+
     def test_a_missing_folder_is_said_on_the_card_and_made(self) -> None:
         target = self.home / "Trips" / "2027"
         self.assertTrue(self.ops.create(f"plan.txt in {target}", text="x").ok)
@@ -270,6 +276,28 @@ class FileOpsCommandTests(unittest.TestCase):
         self.assertTrue(made.ok, made.message)
         self.assertEqual((self.home / "Desktop" / "notes.txt").read_text(encoding="utf-8"), "buy milk\n")
         self.assertIn("Created the file", made.message)
+
+    def test_undo_that_after_making_a_file_takes_it_away(self) -> None:
+        made = self.say("create a file called notes.txt on my desktop saying milk and eggs")
+        self.assertEqual((self.home / "Desktop" / "notes.txt").read_text(encoding="utf-8"), "milk and eggs\n")
+        recycled: list[Path] = []
+        self.orch._file_ops_cache._recycle = recycled.append
+        undone = self.say("undo that", [{"role": "assistant", "text": made.message}])
+        self.assertTrue(undone.ok, undone.message)
+        self.assertEqual(recycled, [self.home / "Desktop" / "notes.txt"])
+
+    def test_the_model_cannot_make_a_file_nobody_named(self) -> None:
+        router = test_orchestrator._StubRouter
+        for said, command, made in (
+            ("what is a csv file", "file create data.csv in desktop :: what a csv is", False),
+            ("don't create a file called budget.csv, just explain it", "file create budget.csv in desktop", False),
+            ("put a file budget.csv together for me on the desktop ok", "file create budget.csv in desktop", True),
+        ):
+            with self.subTest(said):
+                self.orch.planner = test_orchestrator.Planner(router(command))
+                self.say(said)
+                name = command.split()[2]
+                self.assertEqual((self.home / "Desktop" / name).exists(), made)
 
     def test_every_form_is_developer_only(self) -> None:
         with acting_as(PERSONAL):
