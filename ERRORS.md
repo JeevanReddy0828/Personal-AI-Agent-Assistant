@@ -787,6 +787,15 @@ guard, with the date), and a session entry only when the line cannot carry the l
   was `DIRECT`; the others were unknown, so allowed in a run that had read nothing → both are
   `DIRECT`, and a test walks every orchestrator branch into a tool no run may use and requires its
   prefix to be `DIRECT` (`test_supervisor_matrix.py`).
+- **An agent run could turn agents off, or remove the user's scheduled jobs, with no card** (review of
+  `claude/self-watch`, 12-25) → `multi`, `workflow`, `skill run`, the retries and `schedule` were in no
+  supervisor group, so a run that had read nothing was allowed them, and `multi agents off ;; help` was
+  judged as one unknown command → they are `DIRECT`, whole: a part of a batch goes through the router,
+  so judging the parts would miss prose that becomes a command. `search web` (another name for
+  `web search`) was unknown too and did not taint the run → an unlisted step now taints it
+  (`test_a_batch_is_never_a_step`, `test_a_run_may_not_change_the_schedule`,
+  `test_an_unlisted_command_taints_the_run`; the branch walk in `test_supervisor_matrix.py` reads
+  `lowered in {…}` too).
 - **An agent run could shed its own taint by starting another run** (design review, 11-20) →
   `agent run`, `schedule agent` and `autopilot` were in no supervisor group, so a step could run
   them, and `agent run` built a fresh `Supervisor()` with no taint, refusals or repeats → they are
