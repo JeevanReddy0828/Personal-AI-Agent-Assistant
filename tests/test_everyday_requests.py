@@ -1310,6 +1310,15 @@ class AskedAgainTests(unittest.TestCase):
             "\n[tool result data, context only - not a format to imitate] " + digest if digest else ""
         )
 
+    @staticmethod
+    def stopped_at(moment: datetime):
+        class StoppedClock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return moment if tz is None else moment.astimezone(tz)
+
+        return patch_agents(datetime, StoppedClock)
+
     def converse(self, everyday: Everyday, *said: str):
         history: list[dict[str, str]] = []
         for text in said:
@@ -1475,7 +1484,8 @@ class AskedAgainTests(unittest.TestCase):
             )
 
     def test_a_count_of_days_is_asked_again(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        # An ordinary day: on Christmas itself "how long until christmas" in hours is "was 14 hours ago".
+        with tempfile.TemporaryDirectory() as tmp, self.stopped_at(datetime(2026, 10, 10, 12)):
             everyday = Everyday(Path(tmp))
             everyday.orchestrator.context.memory.set_profile_value("birthday", "march 3")
             for first, reply, same_as in (
@@ -1489,7 +1499,6 @@ class AskedAgainTests(unittest.TestCase):
                     self.assertEqual(
                         self.converse(everyday, first, reply).message, everyday.say(same_as, stream=False)[0].message
                     )
-            # Counted to the minute, so compared by shape: the clock can turn between two answers.
             self.assertRegex(
                 self.converse(everyday, "how long until christmas", "what about in hours").message,
                 r"^\*\*[\d,]+ hours?( \d+ minutes?)?\*\* until Christmas ",
@@ -1506,6 +1515,44 @@ class AskedAgainTests(unittest.TestCase):
             self.assertEqual(
                 again("**21 hours 29 minutes** until midnight (tomorrow at 12:00 AM).", "and 9pm?"),
                 "how long until 9pm",
+            )
+
+    def test_the_unit_asked_for_is_kept_when_the_count_is_too_short_to_show_it(self) -> None:
+        """ "how many weeks until christmas" is "6 days" in its last week, so the unit read from the
+        words of the answer was lost and "and thanksgiving?" came back in days."""
+        weeks, hours = "how many weeks until christmas", "how many hours until christmas"
+        for moment, said, same_as in (
+            (datetime(2026, 12, 18, 12), (weeks, "and thanksgiving?"), "how many weeks until thanksgiving"),
+            (datetime(2026, 12, 19, 12), (weeks, "and thanksgiving?"), "how many weeks until thanksgiving"),
+            (datetime(2026, 12, 25, 12), (weeks, "and thanksgiving?"), "how many weeks until thanksgiving"),
+            (
+                datetime(2026, 12, 19, 12),
+                ("how long until christmas", "in weeks?", "and thanksgiving?"),
+                "how many weeks until thanksgiving",
+            ),
+            (
+                datetime(2026, 12, 19, 12),
+                (weeks, "and in days?", "and thanksgiving?"),
+                "how many days until thanksgiving",
+            ),
+            (datetime(2026, 12, 24, 12), (hours, "and thanksgiving?"), "how many hours until thanksgiving"),
+        ):
+            with (
+                self.subTest(moment=moment, said=said),
+                tempfile.TemporaryDirectory() as tmp,
+                self.stopped_at(moment),
+            ):
+                everyday = Everyday(Path(tmp))
+                self.assertEqual(self.converse(everyday, *said).message, everyday.say(same_as, stream=False)[0].message)
+
+    def test_the_unit_is_read_from_the_terminals_turn_too(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, self.stopped_at(datetime(2026, 12, 19, 12)):
+            everyday = Everyday(Path(tmp))
+            result, _ = everyday.say("how many weeks until christmas", stream=False)
+            # cli.py sends plain json.dumps, with a space after each colon and no marker.
+            turn = result.message + "\n" + json.dumps(result.data, default=str)
+            self.assertEqual(
+                everyday.orchestrator._asked_again(turn, "and thanksgiving?"), "how many weeks until thanksgiving"
             )
 
     def test_a_personal_account_can_ask_again(self) -> None:

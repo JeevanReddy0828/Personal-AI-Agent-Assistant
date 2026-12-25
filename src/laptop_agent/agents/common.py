@@ -412,6 +412,8 @@ _ZONE_AGAIN = re.compile(
     re.IGNORECASE,
 )
 _UNTIL_ANSWER = re.compile(r"\*\*(?P<count>[^*\n]+)\*\* until (?P<name>[^\n]+?) \([^()\n]+\)\.")
+# The unit the question asked for, from the answer's data: "6 days" does not show it was asked in weeks.
+_COUNTED_IN = re.compile(r'"counted_in":\s*"(?P<unit>weeks|hours|minutes)"')
 _UNTIL_IN = re.compile(
     r"(?:(?:and\s+|what\s+about\s+|how\s+about\s+)?(?:in|as)\s+|how\s+many\s+)"
     r"(?P<unit>days|weeks|hours|minutes)(?:\s+is\s+that)?\s*\??",

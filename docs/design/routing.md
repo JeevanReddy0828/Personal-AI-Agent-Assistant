@@ -62,9 +62,10 @@ Moved unchanged from `CLAUDE.md` on 2026-10-06, when CLAUDE.md was cut to its co
   - **A computed answer can be asked again with one thing changed** (`_asked_again`): "and in
     feet?" after a conversion, "what about london" after the time, "and halloween?" or "in
     weeks?" after a count of days. Keyed to the answer's own shape, never the user's words,
-    so a chain of them works; a connecting word is required, and the new request must parse
-    as its own ("what about the weather in london" is not the time in London). It runs
-    before the refusal check, which reads "what about meters" as a question. A new amount
+    so a chain of them works (a count's unit is read from `counted_in` in the answer's data
+    first: "6 days" does not show that the question asked in weeks); a connecting word is
+    required, and the new request must parse as its own ("what about the weather in london" is
+    not the time in London). It runs before the refusal check, which reads "what about meters" as a question. A new amount
     ("what about 10?", "and 12 km?", which turns the conversion round) is rebuilt by
     `units.convert_again` from the answer's own units; after a time between zones, a new
     place or a new time; after a gap between zones, a new place. Also: a new place after a

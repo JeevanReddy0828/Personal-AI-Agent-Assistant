@@ -212,7 +212,10 @@ class Everyday:
                     at=moment.isoformat(),
                 )
             return ToolResult.success(
-                f"**{span_text(minutes, other)}** until {name} ({when}).", minutes=minutes, at=moment.isoformat()
+                f"**{span_text(minutes, other)}** until {name} ({when}).",
+                minutes=minutes,
+                at=moment.isoformat(),
+                counted_in=other,
             )
         found = resolve_date(what, now, profile)
         if found is None:
@@ -259,7 +262,10 @@ class Everyday:
                     f" and {spare} day{'s' if spare != 1 else ''}" if spare else ""
                 )
             return ToolResult.success(
-                f"**{count}** until {name} ({day:%A %d %B %Y}).".replace(" 0", " "), days=days, date=day.isoformat()
+                f"**{count}** until {name} ({day:%A %d %B %Y}).".replace(" 0", " "),
+                days=days,
+                date=day.isoformat(),
+                counted_in=other,
             )
         if name.lower() in RELATIVE_DAYS:
             # "Tomorrow is on Sunday, 27 September — tomorrow" said it twice.
