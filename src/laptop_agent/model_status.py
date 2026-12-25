@@ -165,6 +165,11 @@ class ModelStatus:
         with self._lock:
             return [tier for tier, state in self._state.items() if state == BROKEN]
 
+    def broken_since(self, tier: str) -> float | None:
+        """When a broken tier first failed (wall clock), kept across a restart; None when it is not."""
+        with self._lock:
+            return self._broken_at.get(tier)
+
     def status(self, tier: str) -> str:
         """'ok', 'degraded', or 'unknown' if the tier hasn't been exercised yet."""
         with self._lock:

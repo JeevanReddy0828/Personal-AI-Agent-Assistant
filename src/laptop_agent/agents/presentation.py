@@ -297,7 +297,7 @@ class Presentation:
                 "  web search <query>",
                 "  clipboard | clipboard copy <text|that> | clipboard ask <request>  (what you copied; 'copy that' copies my last reply)",
                 "  news [topic]  (real headlines from free feeds, with article text)",
-                "  watch news <topic> | watch health | watches | unwatch <topic|health>  (told when there's a new headline, or the laptop needs attention)",
+                "  watch news <topic> | watch health | watch self | watches | unwatch <topic|health|self>  (told of a new headline, or when the laptop or I need attention)",
                 "  image <description>  (draw a picture; add landscape/portrait/wide/tall)",
                 "  document <request> [as pdf|word|markdown]  (write and render a real file; keep any length asked for, such as 'one page')",
                 "  workspace <request>  (make a folder and fill it with files, e.g. 'a folder called python basics with starter scripts'; asks first)",

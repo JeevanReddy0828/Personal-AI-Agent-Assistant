@@ -6,11 +6,12 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from laptop_agent.tracing import TraceStore, TurnTrace, begin_trace, current_trace, end_trace
+from laptop_agent.tracing import NO_BASELINE_MS, TraceStore, TurnTrace, begin_trace, current_trace, end_trace
 
 
 class TraceRollupTests(unittest.TestCase):
@@ -212,6 +213,103 @@ class TraceRollupTests(unittest.TestCase):
                 store.add(TurnTrace(at=f"2026-10-01T05:0{minute}:00+00:00", total_ms=100))
             self.assertFalse((Path(raw) / "traces.json.bak").exists())
             self.assertEqual(len(TraceStore(Path(raw) / "traces.json").recent()), 3)
+
+
+class SlowdownTests(unittest.TestCase):
+    """Slower than its own usual, from the timing log alone."""
+
+    NOW = datetime(2026, 11, 11, 18, 0, tzinfo=UTC)
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.store = TraceStore(Path(temp.name) / "traces.json")
+
+    def log(self, *waits: int | None, tier: str = "fast", every: float = 1.0, **fields: object) -> None:
+        """Turns `every` minutes apart, the last of them now. None is a turn that fell back."""
+        lines = [
+            {
+                "at": (self.NOW - timedelta(minutes=every * (len(waits) - 1 - index))).isoformat(),
+                "kind": "chat",
+                "tier": tier,
+                "ok": True,
+                "degraded": wait is None,
+                "ttft_ms": wait,
+                **fields,
+            }
+            for index, wait in enumerate(waits)
+        ]
+        with self.store.timings_path.open("a", encoding="utf-8") as log:
+            log.writelines(json.dumps(line) + "\n" for line in lines)
+
+    def found(self):
+        return self.store.slowdowns(self.NOW)
+
+    def test_replies_far_slower_than_usual_are_found_with_when_it_began(self) -> None:
+        self.log(*[900, 1000, 1100] * 7, 5000, 5200, 5400, 5600)
+        [slow] = self.found()
+        self.assertEqual((slow.series, slow.tier, slow.bad, slow.fell_back), ("chat", "fast", 4, 0))
+        self.assertEqual((slow.usual_ms, slow.now_ms), (1000, 5200))
+        self.assertEqual(slow.since, self.NOW - timedelta(minutes=3))
+
+    def test_the_outage_of_november_11_two_slow_then_two_fallbacks(self) -> None:
+        """Neither signal alone found it: two replies took 23-29 s, and the next two fell back."""
+        self.log(465, 1290, 1799, 2113, 1072, 1585, 511, 23457, 28935, None, None)
+        [slow] = self.found()
+        self.assertEqual((slow.bad, slow.fell_back, slow.usual_ms), (4, 2, None))
+
+    def test_one_or_three_slow_replies_are_a_bad_moment(self) -> None:
+        for slow in ((9000,), (9000, 9000, 9000)):
+            with self.subTest(slow):
+                self.log(*[900, 1000, 1100] * 7, *slow)
+                self.assertEqual(self.found(), [])
+                self.store.timings_path.unlink()
+
+    def test_a_tier_is_judged_against_itself(self) -> None:
+        """Five questions for the deep model are slow for the chat model and usual for it."""
+        self.log(*[900, 1000, 1100] * 7)
+        self.NOW += timedelta(hours=1)
+        self.log(*[9000] * 5, tier="ultra")
+        self.assertEqual(self.found(), [])
+        self.NOW += timedelta(hours=1)
+        self.log(*[9000] * 5)
+        self.assertEqual([slow.tier for slow in self.found()], ["fast"])
+
+    def test_a_long_slowdown_does_not_become_the_usual_that_hides_it(self) -> None:
+        self.log(*[1000] * 20, *[5000] * 50)
+        [slow] = self.found()
+        self.assertEqual((slow.usual_ms, slow.since), (1000, self.NOW - timedelta(minutes=49)))
+
+    def test_a_change_that_has_lasted_is_how_things_are_now(self) -> None:
+        self.log(*[1000] * 20, *[5000] * 90)
+        self.assertEqual(self.found(), [])
+
+    def test_it_is_over_once_replies_are_back_to_usual(self) -> None:
+        self.log(*[1000] * 20, *[5000] * 6, *[1000] * 4)
+        self.assertEqual(self.found(), [])
+
+    def test_old_turns_say_nothing_about_now(self) -> None:
+        self.log(*[1000] * 20, *[5000] * 5)
+        self.assertEqual(len(self.found()), 1)
+        self.assertEqual(self.store.slowdowns(self.NOW + timedelta(days=2)), [])
+
+    def test_five_turns_spread_over_weeks_are_not_a_slowdown(self) -> None:
+        self.log(*[1000] * 20, *[5000] * 5, every=60 * 24 * 3)
+        self.assertEqual(self.found(), [])
+
+    def test_routing_and_voice_waits_have_their_own_usual(self) -> None:
+        self.log(*[0] * 25, kind="command", tier="", ttft_ms=None, route="llm", route_ms=400)
+        self.log(*[0] * 25, kind="voice", tier="", ttft_ms=None, total_ms=2500)
+        self.assertEqual(self.found(), [])
+        self.NOW += timedelta(hours=1)
+        self.log(*[0] * 5, kind="command", tier="", ttft_ms=None, route="llm", route_ms=2400)
+        self.log(*[0] * 5, kind="voice", tier="", ttft_ms=None, total_ms=9000)
+        self.assertEqual(sorted(slow.series for slow in self.found()), ["routing", "voice"])
+
+    def test_without_a_baseline_the_limit_is_the_chats_own_patience(self) -> None:
+        from laptop_agent.agents.chat_tiers import FIRST_WORD_SECONDS
+
+        self.assertEqual(NO_BASELINE_MS, FIRST_WORD_SECONDS * 1000)
 
 
 class TurnTraceTests(unittest.TestCase):

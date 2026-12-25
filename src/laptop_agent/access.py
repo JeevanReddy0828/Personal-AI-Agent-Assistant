@@ -197,6 +197,8 @@ _DEV_EXACT = frozenset(
         "watches",
         "watch health",
         "watch check health",
+        "watch self",
+        "watch check self",
         # acting on its own
         "autopilot status",
         "autonomous status",

@@ -16,6 +16,7 @@ from pathlib import Path
 from laptop_agent.advisor import ProblemSolver
 from laptop_agent.cancellation import OperationCancelled
 from laptop_agent.config import load_config
+from laptop_agent.diagnosis import watch_findings
 from laptop_agent.failures import record_failure
 from laptop_agent.metrics import battery_status, system_metrics
 from laptop_agent.planner.core import CutOff
@@ -280,9 +281,18 @@ class ToolAccess:
                 return [item["title"] for item in (found.data.get("headlines") or [])] if found.ok else []
 
             self._watches_cache = Watches(
-                self.data_dir / "watches.json", self.context.scheduler, notify, headlines, self._health_readings
+                self.data_dir / "watches.json",
+                self.context.scheduler,
+                notify,
+                headlines,
+                self._health_readings,
+                self_findings=lambda: watch_findings(self),
             )
         return self._watches_cache
+
+    def start_self_watch(self) -> bool:
+        """Called by the web server as it starts, never on construction: tests build many of these."""
+        return self._watches().start_self()
 
     def _health_readings(self) -> dict[str, object]:
         """What `watch check health` judges: battery, CPU, memory and free disk, from this machine."""

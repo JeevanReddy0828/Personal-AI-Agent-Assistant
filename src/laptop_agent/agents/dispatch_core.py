@@ -574,6 +574,10 @@ class CoreDispatch:
             return self._watches().watch_health()
         if lowered == "watch check health":
             return self._watches().check_health()
+        if lowered == "watch self":
+            return self._watches().watch_self()
+        if lowered == "watch check self":
+            return self._watches().check_self()
         if lowered.startswith("watch check news "):
             return self._watches().check_news(command[len("watch check news ") :])
         if lowered.startswith("watch news "):

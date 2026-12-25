@@ -348,6 +348,22 @@ _WATCH_HEALTH = re.compile(
     r"\s*[?.!]*\s*$",
     re.IGNORECASE,
 )
+# "yourself" alone is no request: "watch yourself" is a warning and "stop watching yourself" is about film.
+_SELF_CHECKS = r"self[-\s]?(?:checks?|checking|monitoring|diagnosis\s+alerts?)"
+_WATCH_SELF = re.compile(
+    _POLITE
+    + r"(?:(?:monitor|keep\s+(?:an\s+eye|tabs)\s+on)\s+yourself|keep\s+checking\s+yourself"
+    + rf"|(?:turn\s+on|enable|start|switch\s+on)\s+(?:the\s+|your\s+)?{_SELF_CHECKS}"
+    r"|(?:warn|alert|tell|notify|let)\s+me(?:\s+know)?\s+(?:when(?:ever)?|if)\s+(?:you(?:'re|\s+are|\s+get)\s+"
+    r"(?:getting\s+|running\s+)?(?:slow|slower|broken)(?:\s+than\s+usual)?|(?:something|anything)\s+(?:in|with)\s+you\s+"
+    r"(?:breaks|is\s+broken|goes\s+wrong|is\s+wrong)))\s*[?.!]*\s*$",
+    re.IGNORECASE,
+)
+_UNWATCH_SELF = re.compile(
+    _POLITE + r"(?:stop\s+(?:monitoring|checking)\s+yourself"
+    rf"|(?:turn\s+off|disable|stop|switch\s+off)\s+(?:the\s+|your\s+)?{_SELF_CHECKS})\s*[?.!]*\s*$",
+    re.IGNORECASE,
+)
 _WATCH_LIST = re.compile(
     _POLITE + r"(?:what\s+(?:am\s+i|are\s+you)\s+watching|(?:show|list)(?:\s+me)?\s+(?:my|the)\s+watch(?:es|\s+list)"
     r"|what\s+(?:watches|alerts)\s+(?:do\s+i\s+have|are\s+(?:on|set)))\s*[?.!]*\s*$",
@@ -2831,6 +2847,10 @@ class HeuristicPlannerProvider:
             )
         if _WATCH_HEALTH.match(text or ""):
             return self._command("watch health", "User wants the laptop's health watched.", 0.88)
+        if _WATCH_SELF.match(text or ""):
+            return self._command("watch self", "User wants the assistant to check itself.", 0.9)
+        if _UNWATCH_SELF.match(text or ""):
+            return self._command("unwatch self", "User wants the self-checks stopped.", 0.9)
         if _WATCH_LIST.match(text or ""):
             return self._command("watches", "User asks what is watched.", 0.9)
         stop = _UNWATCH.match(text or "")
