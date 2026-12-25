@@ -149,7 +149,7 @@ class RulesTests(unittest.TestCase):
 
     def test_a_batch_is_never_a_step(self) -> None:
         """`multi code run a.py ;; help` was judged as one unknown command, so it ran what `code run` alone
-        is refused, and each part went to the router, which can turn prose into any command."""
+        is refused, and each part went to the router, which can turn prose into a command not seen here."""
         for command in (
             "multi code run a.py ;; help",
             "Multi  help ;; memory",

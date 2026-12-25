@@ -141,7 +141,7 @@ CARDED = (
 # `terminal` and `shell` run the shell like `run command` does, and were unknown here until a test walked
 # every branch into the shell (tests/test_supervisor_matrix.py).
 # A batch (`multi`, `workflow`, a saved skill, a retry) is here whole, not judged part by part: each part goes
-# through the router, which can turn prose into any command, and a card refused inside it is never counted.
+# through the router, which can turn prose into a command not seen here, and a card refused inside it is never counted.
 # So is `schedule`: it removes the user's jobs, or adds one that runs later outside any run (`schedules` lists).
 # `knowledge clear` empties the index with no card.
 DIRECT = (
