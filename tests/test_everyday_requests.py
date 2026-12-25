@@ -41,10 +41,11 @@ from laptop_agent.agents.orchestrator import AgentOrchestrator
 from laptop_agent.app import build_context
 from laptop_agent.failures import FAILURES
 from laptop_agent.planner import HeuristicPlannerProvider, PlanDecision, Planner
-from laptop_agent.safety import ApprovalDenied, RiskLevel
+from laptop_agent.safety import ApprovalDenied, ApprovalGate, RiskLevel
 from laptop_agent.selfcheck import MUST_STAY_CHAT as SELFCHECK_MUST_STAY_CHAT
 from laptop_agent.selfcheck import ROUTING_CONTRACT
 from laptop_agent.tools.desktop import DesktopTool
+from laptop_agent.tools.fileops import FileOps
 from laptop_agent.tools.music import MusicTool
 from laptop_agent.tools.news import NewsTool
 from laptop_agent.tools.research import ResearchTool
@@ -120,6 +121,9 @@ class Everyday:
                 for name, label in (("planner", "fast"), ("smart_planner", "smart"), ("ultra_planner", "ultra"))
             }
         self.orchestrator = AgentOrchestrator(context, data_dir=tmp, **tiers)
+        self.orchestrator._file_ops_cache = FileOps(
+            ApprovalGate(ask=lambda request: True), tmp / "file_journal.json", home=tmp / "home"
+        )
         self.orchestrator._weather_tool_cache = WeatherTool(
             transport=lambda url: GEO if "geocoding" in url else FORECAST, approval_gate=gate
         )

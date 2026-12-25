@@ -828,7 +828,11 @@ class FileTool:
         try:
             from pypdf import PdfReader  # type: ignore
         except ImportError:
-            return "", ToolResult.failure("PDF support requires: pip install pdfplumber (or pypdf)"), {}
+            return (
+                "",
+                ToolResult.failure("PDF support requires: pip install pdfplumber (or pypdf)", missing="pdfplumber"),
+                {},
+            )
         reader = PdfReader(str(target))
         text = "\n".join(page.extract_text() or "" for page in reader.pages)
         return text, None, {"kind": "PDF", "pages": len(reader.pages)}
@@ -838,7 +842,7 @@ class FileTool:
         try:
             from docx import Document  # type: ignore
         except ImportError:
-            return "", ToolResult.failure("DOCX support requires: pip install python-docx"), {}
+            return "", ToolResult.failure("DOCX support requires: pip install python-docx", missing="python-docx"), {}
         document = Document(str(target))
         text = "\n".join(paragraph.text for paragraph in document.paragraphs)
         return text, None, {"kind": "DOCX"}

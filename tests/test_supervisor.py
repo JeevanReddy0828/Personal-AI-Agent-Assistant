@@ -124,12 +124,6 @@ class RulesTests(unittest.TestCase):
         for command in ("run command whoami", "code run a.py", "code fix a.py", "file delete notes.txt"):
             self.assertIs(Supervisor().check(command).verdict, Verdict.REFUSE, command)
 
-    def test_a_run_may_stop_a_watch_but_not_the_assistants_own_checks(self) -> None:
-        for command in ("unwatch self", "Unwatch  yourself", "unwatch about self-checks"):
-            self.assertIs(Supervisor().check(command).verdict, Verdict.REFUSE, command)
-        for command in ("unwatch health", "unwatch nvidia", "unwatch self driving cars"):
-            self.assertIs(Supervisor().check(command).verdict, Verdict.ALLOW, command)
-
     def test_the_same_step_a_third_time_stops_the_run(self) -> None:
         run = Supervisor()
         self.assertIs(run.check("knowledge stats").verdict, Verdict.ALLOW)

@@ -18,7 +18,7 @@ from unittest.mock import MagicMock, patch
 from agent_patches import patch_agents
 
 from laptop_agent import diagnosis
-from laptop_agent.diagnosis import Probe, diagnose, run_probes, watch_findings
+from laptop_agent.diagnosis import Probe, diagnose, model_advice, run_probes, turn_findings
 from laptop_agent.model_status import BROKEN, DEGRADED, ModelStatus
 from laptop_agent.safety import ApprovalDenied
 from laptop_agent.selfcheck import Check
@@ -368,31 +368,24 @@ SLOW = Slowdown(
 )
 
 
-class WatchFindingTests(Quiet):
-    """What the self-check may interrupt for (`watch check self`)."""
-
-    def failures(self, *ages: float, where: str = "llm/http") -> None:
-        entries = [{"where": where, "kind": "TimeoutError", "age_seconds": age} for age in ages]
-        patcher = patch.object(diagnosis, "FAILURES", Failures(entries))
-        patcher.start()
-        self.addCleanup(patcher.stop)
+class TurnFindingTests(Quiet):
+    """What a turn may say about the assistant itself, under the reply."""
 
     def test_nothing_is_ever_asked_of_a_model_or_the_web(self) -> None:
         providers = [Provider((BROKEN, "gone (m) - HTTP 410")), Provider(), Provider(), Provider(), Provider()]
         search = Search()
         orchestrator = agent(*providers, search=search)
-        self.assertEqual(watch_findings(orchestrator), [])
+        self.assertEqual(turn_findings(orchestrator), [])
         orchestrator.model_status.record("fast", False, reason=BROKEN, detail="gone (m) - HTTP 410")
         orchestrator.traces.slower = [SLOW]
-        self.failures(10, 20, 30, 40, 50)
-        self.assertEqual(len(watch_findings(orchestrator)), 3)
+        self.assertEqual(len(turn_findings(orchestrator)), 2)
         self.assertEqual([provider.calls for provider in providers], [0] * 5)
         self.assertEqual(search.threads, [])
 
     def test_a_broken_tier_says_since_when_and_never_its_model_id(self) -> None:
         orchestrator = agent(ultra=Provider())
         orchestrator.model_status.record("ultra", False, reason=BROKEN, detail="retired (secret/model-x) - HTTP 410")
-        [finding] = watch_findings(orchestrator)
+        [finding] = turn_findings(orchestrator)
         self.assertEqual((finding.severity, finding.area, finding.key), ("problem", "Deep model", "tier:ultra:broken"))
         self.assertIn("Since today at", finding.detail)
         self.assertTrue(finding.since)
@@ -401,40 +394,28 @@ class WatchFindingTests(Quiet):
     def test_a_broken_tier_that_is_no_longer_configured_is_not_told(self) -> None:
         orchestrator = agent(fast=Provider())
         orchestrator.model_status.record("ultra", False, reason=BROKEN, detail="HTTP 410")
-        self.assertEqual(watch_findings(orchestrator), [])
+        self.assertEqual(turn_findings(orchestrator), [])
 
-    def test_only_the_chat_models_busy_state_is_fresh_enough_to_tell(self) -> None:
-        """A deeper tier that was busy once stays marked busy until it is next used."""
-        orchestrator = agent(fast=Provider(), smart=Provider(), ultra=Provider())
-        orchestrator.model_status.record("smart", False, reason=DEGRADED, detail="HTTP 503")
-        self.assertEqual(watch_findings(orchestrator), [])
+    def test_a_busy_model_is_left_to_the_reply_that_fell_back(self) -> None:
+        orchestrator = agent(fast=Provider())
         orchestrator.model_status.record("fast", False, reason=DEGRADED, detail="HTTP 503")
-        self.assertEqual([finding.key for finding in watch_findings(orchestrator)], ["tier:fast:degraded"])
+        self.assertEqual(turn_findings(orchestrator), [])
+        self.assertIn("HTTP 503", model_advice(orchestrator))
 
-    def test_the_same_failure_five_times_in_an_hour_is_told_since_its_run_began(self) -> None:
-        self.failures(60, 600, 1200, 1800)
-        self.assertEqual(watch_findings(agent()), [])
-        self.failures(60, 600, 1200, 1800, 3000, 6000, 90000)
-        [finding] = watch_findings(agent())
-        self.assertIn("llm/http (TimeoutError) failed 5 times in the last hour", finding.detail)
-        began = datetime.now(UTC) - datetime.fromisoformat(finding.since)
-        self.assertAlmostEqual(began.total_seconds(), 6000, delta=30)
-
-    def test_housekeeping_is_not_a_failure(self) -> None:
-        self.failures(1, 2, 3, 4, 5, where="retention/swept")
-        self.assertEqual(watch_findings(agent()), [])
+    def test_advice_for_models_that_say_nothing_is_to_wait(self) -> None:
+        self.assertIn("try again in a minute", model_advice(agent(fast=Provider())))
 
     def test_a_check_that_cannot_run_is_told_and_the_others_still_run(self) -> None:
         orchestrator = agent(fast=Provider())
         orchestrator.traces.slower = [SLOW]
-        with patch.object(diagnosis, "run_selfcheck", side_effect=RuntimeError("no router")):
-            keys = [finding.key for finding in watch_findings(orchestrator)]
-        self.assertEqual(keys, ["check:routing", "slow:chat:fast"])
+        with patch.object(diagnosis, "storage_warnings", side_effect=RuntimeError("no disk")):
+            keys = [finding.key for finding in turn_findings(orchestrator)]
+        self.assertEqual(keys, ["check:storage", "slow:chat:fast"])
 
     def test_a_tier_that_is_not_set_up_is_never_slow(self) -> None:
         orchestrator = agent(smart=Provider())
         orchestrator.traces.slower = [SLOW, replace(SLOW, series="voice", tier="")]
-        self.assertEqual([finding.key for finding in watch_findings(orchestrator)], ["slow:voice:"])
+        self.assertEqual([finding.key for finding in turn_findings(orchestrator)], ["slow:voice:"])
 
     def test_a_timing_log_that_cannot_be_read_does_not_end_the_diagnosis(self) -> None:
         orchestrator = agent(fast=Provider())
@@ -604,34 +585,6 @@ class EndpointTests(unittest.TestCase):
         with patch.dict(self.webui._LLM_STATUS, {"reachable": False}):
             self.post("dev")
             self.assertIs(self.webui._LLM_STATUS["reachable"], True)
-
-    def test_the_server_turns_the_self_check_on_as_it_starts(self):
-        """Both ways in start it before the ticker that runs it."""
-        import inspect
-
-        for start in (self.webui.main, self.webui.run_desktop):
-            source = inspect.getsource(start)
-            self.assertLess(source.index("_start_self_watch()"), source.index("_schedule_ticker()"))
-        with patch.object(self.webui, "_orchestrator") as orchestrator:
-            self.webui._start_self_watch()
-            orchestrator.start_self_watch.assert_called_once_with()
-
-    def test_a_hosted_copy_does_not_check_itself_into_its_guests_reminders(self):
-        with (
-            patch.object(self.webui, "_orchestrator") as orchestrator,
-            patch.dict(os.environ, {"LAPTOP_AGENT_HOSTED": "1"}),
-        ):
-            self.webui._start_self_watch()
-            orchestrator.start_self_watch.assert_not_called()
-
-    def test_a_store_that_cannot_be_written_does_not_stop_the_start(self):
-        with (
-            patch.object(self.webui, "_orchestrator") as orchestrator,
-            patch.object(self.webui, "record_failure") as recorded,
-        ):
-            orchestrator.start_self_watch.side_effect = OSError("locked")
-            self.webui._start_self_watch()
-            self.assertEqual(recorded.call_args.args[0], "watch/self-start")
 
     def test_the_server_gives_the_orchestrator_its_setup_rows(self):
         self.assertIs(self.webui._orchestrator.setup_source, self.webui._setup_items)

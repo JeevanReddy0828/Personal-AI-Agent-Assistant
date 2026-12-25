@@ -36,6 +36,8 @@ GROUPS = {
     "process file <path>": "reads",
     "file info <path>": "safe",
     "search files <query> <path>": "reads",
+    "file create <name> in <folder> :: <the words it holds>": "carded",
+    "file draft <name> in <folder> :: <what it should hold>": "carded",
     "file move <file> to <folder>": "carded",
     "file copy <file> to <folder>": "carded",
     "file rename <file> to <name>": "carded",

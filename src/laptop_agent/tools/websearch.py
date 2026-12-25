@@ -56,12 +56,13 @@ class WebSearchTool:
         except WebSearchError as exc:
             return ToolResult.failure(str(exc))
         except Exception as exc:  # pragma: no cover - defensive for live network calls.
-            return ToolResult.failure(f"Web search failed: {exc}")
+            return ToolResult.failure(f"Web search failed: {exc}", retry="network")
 
         if not results:
             return ToolResult.failure(
                 "No web results found (the search endpoint may be rate-limited or unreachable).",
                 query=cleaned,
+                retry="network",
             )
         return ToolResult.success(f"Found {len(results)} web result(s).", query=cleaned, results=results[:safe_limit])
 

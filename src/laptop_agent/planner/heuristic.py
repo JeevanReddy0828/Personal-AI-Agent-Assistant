@@ -348,20 +348,16 @@ _WATCH_HEALTH = re.compile(
     r"\s*[?.!]*\s*$",
     re.IGNORECASE,
 )
-# "yourself" alone is no request: "watch yourself" is a warning and "stop watching yourself" is about film.
-_SELF_CHECKS = r"self[-\s]?(?:checks?|checking|monitoring|diagnosis\s+alerts?)"
-_WATCH_SELF = re.compile(
+_REPAIR_LAST = re.compile(
     _POLITE
-    + r"(?:(?:monitor|keep\s+(?:an\s+eye|tabs)\s+on)\s+yourself|keep\s+checking\s+yourself"
-    + rf"|(?:turn\s+on|enable|start|switch\s+on)\s+(?:the\s+|your\s+)?{_SELF_CHECKS}"
-    r"|(?:warn|alert|tell|notify|let)\s+me(?:\s+know)?\s+(?:when(?:ever)?|if)\s+(?:you(?:'re|\s+are|\s+get)\s+"
-    r"(?:getting\s+|running\s+)?(?:slow|slower|broken)(?:\s+than\s+usual)?|(?:something|anything)\s+(?:in|with)\s+you\s+"
-    r"(?:breaks|is\s+broken|goes\s+wrong|is\s+wrong)))\s*[?.!]*\s*$",
+    + r"(?:(?:repair|fix|heal)\s+yourself(?:\s+(?:so\s+(?:that\s+)?you\s+can\s+(?:do\s+(?:that|it|this))|then|now))?"
+    r"|repair\s+that|learn\s+(?:how\s+)?to\s+do\s+that)\s*[.!]*\s*$",
     re.IGNORECASE,
 )
-_UNWATCH_SELF = re.compile(
-    _POLITE + r"(?:stop\s+(?:monitoring|checking)\s+yourself"
-    rf"|(?:turn\s+off|disable|stop|switch\s+off)\s+(?:the\s+|your\s+)?{_SELF_CHECKS})\s*[?.!]*\s*$",
+_REPAIR_LIST = re.compile(
+    _POLITE
+    + r"(?:(?:show|list)(?:\s+me)?\s+(?:my|the|your)\s+repairs|what\s+(?:needs|have\s+you\s+got\s+to)\s+repair(?:ing)?"
+    r"|what\s+repairs\s+(?:are\s+(?:there|open|waiting)|do\s+you\s+have))\s*[?.!]*\s*$",
     re.IGNORECASE,
 )
 _WATCH_LIST = re.compile(
@@ -485,6 +481,39 @@ _FILE_DELETE = re.compile(
     + r")\s*[.!]*\s*$",
     re.IGNORECASE,
 )
+# "create a file called notes.txt on my desktop saying buy milk": one plain file, whole sentence only.
+# A place is a named folder or a path, so "create a file in python" and "make a file organizer" stay
+# with the chat; "a script" counts only once it is named, since "make a script that ..." asks for code.
+_TEXT_NAME = r"[\w-][\w.-]*\.(?:txt|md|csv|tsv|json|ya?ml|xml|html|css|js|ts|py|java|c|cpp|h|cs|go|rs|rb|php|sql|ini|toml|cfg|log)"
+_FILE_NAME = rf"(?:\"[^\"]+\"|'[^']+'|[\w-]+(?:\s+[\w-]+){{0,3}}?\s+{_TEXT_NAME}|{_TEXT_NAME}|[\w.-]+)"
+_FILE_PLACE = (
+    r"(?:\s+(?:on|in|to|at|under|inside)\s+(?:\"(?P<path{n}>[^\"]+)\"|(?:my\s+|the\s+)?(?P<home{n}>desktop|documents|downloads"
+    r"|home)(?:\s+folder)?|(?P<bare{n}>[A-Za-z]:[\\/][^\s,]*|~[\\/][^\s,]*)))?"
+)
+_FILE_KINDS = {
+    "python": ".py",
+    "markdown": ".md",
+    "csv": ".csv",
+    "json": ".json",
+    "html": ".html",
+    "text": ".txt",
+    "txt": ".txt",
+}
+_FILE_CREATE = re.compile(
+    _POLITE
+    + r"(?:i\s+(?:want|need)\s+(?:you\s+to\s+)?)?(?:create|make|add|write|save|start)\s+(?:me\s+)?"
+    + r"(?:(?:an?\s+|the\s+)?(?:(?:new|empty|blank|simple)\s+)*(?:(?P<kind>python|markdown|csv|json|html|text|txt)\s+)?"
+    + r"(?:file|(?P<script>script)|document(?=\s+(?:called|named)\s))"
+    + _FILE_PLACE.replace("{n}", "1")
+    + rf"(?:\s+(?:called|named)\s+(?P<name>{_FILE_NAME})|\s+(?P<plain>{_TEXT_NAME}))?"
+    + rf"|(?P<only>{_TEXT_NAME}))"
+    + _FILE_PLACE.replace("{n}", "2")
+    + r"(?:\s*[,:]?\s+(?:(?:and\s+)?(?:saying|that\s+says|(?:write|put)(?=\s.+\s+in\s+it\s*[.!]*$)"
+    + r"|with\s+the\s+(?:text|words?|contents?|line)s?:?)\s+(?P<text>.+?)(?:\s+in\s+it)?"
+    + r"|(?P<want>(?:with|that|containing|for|about|listing|explaining)\s+.+?)))?"
+    + r"\s*[.!]*\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
 _FILE_UNDO = re.compile(
     # "the last change" names nothing about files; only a file verb does (review of #287).
     _POLITE + r"(?:undo|reverse|revert)\s+(?:the\s+last\s+(?:file\s+)?(?P<named>move|rename|copy)"
@@ -492,7 +521,7 @@ _FILE_UNDO = re.compile(
     re.IGNORECASE,
 )
 # Our own words when a file change is done: "undo that" after one of these means the file.
-_FILE_CHANGED = re.compile(r"^(?:Moved|Copied|Renamed)\s(?!.*Recycle Bin)", re.IGNORECASE)
+_FILE_CHANGED = re.compile(r"^(?:Moved|Copied|Renamed|Created\s+the\s+file)\s(?!.*Recycle Bin)", re.IGNORECASE)
 
 
 def follows_a_file_change(history: list[dict] | None) -> bool:
@@ -2063,6 +2092,10 @@ class HeuristicPlannerProvider:
         if written:
             return written
 
+        created = self._file_create(raw)
+        if created:
+            return created
+
         picture = self._image(raw)
         if picture:
             return picture
@@ -2821,6 +2854,31 @@ class HeuristicPlannerProvider:
             return None
         return self._command(f"workspace {text.strip()}", "User wants a folder created, with files in it.", 0.88)
 
+    def _file_create(self, text: str) -> PlanDecision | None:
+        """'create a file called notes.txt on my desktop saying buy milk' -> `file create`, or
+        `file draft` when it says what the file should hold rather than the words themselves."""
+        asked = _FILE_CREATE.match(text or "")
+        if not asked or _WORKSPACE_IN_CODE.search(text) and not asked.group("text"):
+            return None
+        name = (asked.group("name") or asked.group("plain") or asked.group("only") or "").strip().strip("\"'")
+        if asked.group("script") and not name:
+            return None
+        kind = ".py" if asked.group("script") else _FILE_KINDS.get((asked.group("kind") or "").lower(), ".txt")
+        if not re.search(r"\.[A-Za-z]\w{0,5}$", name) and (name or kind != ".txt"):
+            name = f"{name or 'untitled'}{kind}"
+        place = next(
+            (asked.group(f"{part}{n}") for n in "12" for part in ("path", "home", "bare") if asked.group(f"{part}{n}")),
+            "",
+        )
+        where = " ".join(
+            part for part in (f'"{name}"' if " " in name else name, f"in {place}" if place else "") if part
+        )
+        words, want = asked.group("text"), asked.group("want")
+        if want:
+            return self._command(f"file draft {where} :: {want.strip()}", "User wants a file written.", 0.88)
+        command = f"file create {where}".rstrip() + (f" :: {words.strip()}" if words else "")
+        return self._command(command, "User wants a file created.", 0.88)
+
     def _document(self, text: str) -> PlanDecision | None:
         """'write a report on X as a pdf' -> the document tool. The named format is what
         separates this from an ordinary request to write something in the chat."""
@@ -2875,12 +2933,12 @@ class HeuristicPlannerProvider:
             return self._command(
                 f"watch news {news.group('topic').strip()}", "User wants to hear of new headlines.", 0.88
             )
+        if _REPAIR_LAST.match(text or ""):
+            return self._command("repair last", "User wants what just failed repaired.", 0.88)
+        if _REPAIR_LIST.match(text or ""):
+            return self._command("repairs", "User asks what needs repairing.", 0.9)
         if _WATCH_HEALTH.match(text or ""):
             return self._command("watch health", "User wants the laptop's health watched.", 0.88)
-        if _WATCH_SELF.match(text or ""):
-            return self._command("watch self", "User wants the assistant to check itself.", 0.9)
-        if _UNWATCH_SELF.match(text or ""):
-            return self._command("unwatch self", "User wants the self-checks stopped.", 0.9)
         if _WATCH_LIST.match(text or ""):
             return self._command("watches", "User asks what is watched.", 0.9)
         stop = _UNWATCH.match(text or "")

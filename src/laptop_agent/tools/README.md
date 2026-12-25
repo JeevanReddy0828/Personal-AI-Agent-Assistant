@@ -71,7 +71,7 @@ in words, and add a contract row in `selfcheck.py`. Then `tests/test_<tool>.py`.
 ### Files and documents
 | File | What it does |
 |---|---|
-| `fileops.py` | `file move\|copy\|rename\|delete …` and `undo file`: each asks, never overwrites, keeps out of Windows' folders; a journal undoes the last change; deletion goes to the Recycle Bin. |
+| `fileops.py` | `file create <name> [in <place>] :: <words>` and `file draft … :: <what to write>` (plain text and code files; Documents when no place is said), `file move\|copy\|rename\|delete …` and `undo file`: each asks, never overwrites, keeps out of Windows' folders; a journal undoes the last change; deletion goes to the Recycle Bin. |
 | `files.py` | Scan, read, search, summarize and ask questions of files; spreadsheet stats; the shared CSV reader and number parser. A file that looks like a credential (`looks_like_credential`: keys, `.env`, token and session stores, browser profiles) is never read. |
 | `file_processor.py` | `process file <path>`: detects the type and picks the right action. |
 | `document.py` | `document …`: the model writes Markdown, rendered to PDF, Word, PowerPoint or Markdown. |
@@ -91,7 +91,7 @@ in words, and add a contract row in `selfcheck.py`. Then `tests/test_<tool>.py`.
 | `mcp.py` | `mcp`, `mcp <server> <tool> <json>`: tools from MCP servers in `<data dir>/mcp.json`, over stdio JSON-RPC with no extra package; starting a server and each call ask. |
 | `research.py` | Searches, fetches pages, extracts readable text, writes a sourced report. |
 | `browser.py` | Playwright automation: inspect pages and forms, preview and fill forms (asks first). |
-| `watch.py` | `watch news …`, `watch health`, `watch self`: scheduled checks that raise a reminder when a topic has a new headline, the laptop needs attention, or the assistant itself is broken or slower than usual (on by default; told once per trouble). |
+| `watch.py` | `watch news …`, `watch health`: scheduled checks that raise a reminder when a topic has a new headline or the laptop needs attention. |
 | `news.py` | Real headlines from free feeds (BBC first, Google News for topics), with article text. |
 | `weather.py` | Open-Meteo current weather and 3-day forecast; no key. |
 | `clipboard.py` | `clipboard …`: what is copied, copying a reply, and asking the model about the copied text; Win32 through ctypes, pbpaste/xclip elsewhere. |

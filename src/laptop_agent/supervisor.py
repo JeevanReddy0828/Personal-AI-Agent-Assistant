@@ -45,7 +45,6 @@ from urllib.parse import urlsplit
 
 from laptop_agent.failures import record_failure
 from laptop_agent.storage import atomic_write_text
-from laptop_agent.tools.watch import stops_self_check
 
 
 class Verdict(str, Enum):
@@ -123,6 +122,8 @@ GUARDED = (
 # CARDED: its own tool already asks at HIGH or CRITICAL, so a second card would add nothing.
 CARDED = (
     "download",
+    "file create",
+    "file draft",
     "file move",
     "file copy",
     "file rename",
@@ -290,9 +291,6 @@ def group_of(command: str) -> tuple[str, str]:
         verb = re.match(r"list (?P<name>.+?)\s+(?P<verb>show|add|remove|clear|has)\b", lowered)
         if verb and verb.group("verb") == "add":
             return ("guarded", "list add")
-    if best[1] == "unwatch" and stops_self_check(lowered.removeprefix("unwatch")):
-        # A run may not switch off the checks that would notice it broke something.
-        return ("direct", "unwatch self")
     return best
 
 

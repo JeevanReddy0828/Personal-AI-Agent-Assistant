@@ -129,6 +129,8 @@ class AgentMode:
         "process file <path>",
         "file info <path>",
         "search files <query> <path>",
+        "file create <name> in <folder> :: <the words it holds>",
+        "file draft <name> in <folder> :: <what it should hold>",
         "file move <file> to <folder>",
         "file copy <file> to <folder>",
         "file rename <file> to <name>",

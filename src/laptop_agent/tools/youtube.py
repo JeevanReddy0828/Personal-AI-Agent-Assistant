@@ -58,7 +58,8 @@ class YouTubeTool:
         try:
             raw = self._fetch(video_id)
         except MissingTranscriptError as exc:
-            return ToolResult.failure(str(exc))
+            needed = {"missing": "youtube-transcript-api"} if isinstance(exc.__cause__, ImportError) else {}
+            return ToolResult.failure(str(exc), **needed)
         except Exception as exc:  # pragma: no cover - depends on the live service / captions.
             return ToolResult.failure(f"Couldn't get a transcript for that video (no captions?): {exc}")
         text = " ".join((raw or "").split())

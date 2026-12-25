@@ -16,11 +16,12 @@ from pathlib import Path
 from laptop_agent.advisor import ProblemSolver
 from laptop_agent.cancellation import OperationCancelled
 from laptop_agent.config import load_config
-from laptop_agent.diagnosis import watch_findings
+from laptop_agent.diagnosis import model_advice, turn_findings
 from laptop_agent.failures import record_failure
 from laptop_agent.metrics import battery_status, system_metrics
 from laptop_agent.planner.core import CutOff
 from laptop_agent.progress import report_progress
+from laptop_agent.repair import Repairs, second_try
 from laptop_agent.tools import clipboard as clipboard_tools
 from laptop_agent.tools import fileops
 from laptop_agent.tools import system as system_tools
@@ -202,18 +203,18 @@ class ToolAccess:
     def _build_document_writer(self, max_tokens: int = 6000):
         """A document is long-form prose, so it goes to the best available tier with a
         generous token budget — the chat default would truncate it mid-section."""
-        planner = self.smart_planner or self.planner
-        if planner is None:
+        first = getattr(self.smart_planner or self.planner, "provider", None)
+        if first is None or not hasattr(first, "answer"):
             return None
-        provider = getattr(planner, "provider", None)
-        if provider is None or not hasattr(provider, "answer"):
-            return None
-
-        # Never past the endpoint's own cap: one it rejects is an HTTP 400 on every call (review of #282).
-        limit = getattr(provider, "max_output_tokens", None)
-        tokens = min(max_tokens, limit) if isinstance(limit, int) and limit > 0 else max_tokens
+        # A repair's second try asks the next tier: the same busy model twice is the same failure twice.
+        others = (getattr(tier, "provider", None) for tier in (self.planner, self.fallback_planner))
+        other = next((p for p in others if p is not None and p is not first and hasattr(p, "answer")), first)
 
         def write(prompt: str) -> str:
+            provider = other if second_try() else first
+            # Never past the endpoint's own cap: one it rejects is an HTTP 400 on every call (review of #282).
+            limit = getattr(provider, "max_output_tokens", None)
+            tokens = min(max_tokens, limit) if isinstance(limit, int) and limit > 0 else max_tokens
             return provider.answer(prompt, {}, max_tokens=tokens) or ""
 
         return write
@@ -239,9 +240,51 @@ class ToolAccess:
     def _file_ops(self) -> fileops.FileOps:
         if self._file_ops_cache is None:
             self._file_ops_cache = fileops.FileOps(
-                self.context.web.approval_gate, self.data_dir / "file_journal.json", recycler=fileops.system_recycler()
+                self.context.web.approval_gate,
+                self.data_dir / "file_journal.json",
+                recycler=fileops.system_recycler(),
+                writer=self._build_document_writer(),
             )
         return self._file_ops_cache
+
+    def _repairs(self) -> Repairs:
+        if self._repairs_cache is None:
+            self._repairs_cache = Repairs(
+                self.data_dir / "repairs", self.context.web.approval_gate, advice=lambda: model_advice(self)
+            )
+        return self._repairs_cache
+
+    def _repair_command(self, lowered: str, history_turns: list[dict[str, str]]) -> ToolResult | None:
+        """`repairs`, `repair done <n>` and `repair last` (write up what I just asked for)."""
+        if lowered == "repairs":
+            return self._repairs().listing()
+        done = re.fullmatch(r"repair done #?(\d{1,6})", lowered)
+        if done:
+            return self._repairs().done(int(done.group(1)))
+        if lowered != "repair last":
+            return None
+        asked = next((str(t.get("text") or "") for t in reversed(history_turns) if t.get("role") == "user"), "")
+        if not asked.strip():
+            return ToolResult.failure("There's nothing before this to repair. Ask for it, and if it fails say so.")
+        number = self._repairs().want(asked)
+        if not number:
+            return ToolResult.failure("I couldn't save the write-up; `failures` has the error.")
+        return ToolResult.success(
+            f"I've written up your last request as repair #{number}, ready to give to Claude Code. "
+            "Nothing is changed yet. Say `repairs` to see it."
+        )
+
+    def _with_update(self, asked: str, result: ToolResult, notes: list[str], on_token=None) -> ToolResult:
+        """The reply with what went wrong and what was done about it at its end."""
+        chat = bool((result.data.get("planner") or {}).get("model"))
+        if chat:  # a page polling a command must not use up a note nobody reads
+            notes = [*notes, self._repairs().missing_ability(asked), self._repairs().notice(turn_findings(self))]
+        said = "".join(f"\n\n_{note}_" for note in notes if note)
+        if said:
+            result.message += said
+            if chat and on_token is not None:
+                on_token(said)
+        return result
 
     def _knowledge_reindex(self) -> ToolResult:
         """`knowledge reindex` — give older documents the vector newer ones get on save."""
@@ -281,18 +324,9 @@ class ToolAccess:
                 return [item["title"] for item in (found.data.get("headlines") or [])] if found.ok else []
 
             self._watches_cache = Watches(
-                self.data_dir / "watches.json",
-                self.context.scheduler,
-                notify,
-                headlines,
-                self._health_readings,
-                self_findings=lambda: watch_findings(self),
+                self.data_dir / "watches.json", self.context.scheduler, notify, headlines, self._health_readings
             )
         return self._watches_cache
-
-    def start_self_watch(self) -> bool:
-        """Called by the web server as it starts, never on construction: tests build many of these."""
-        return self._watches().start_self()
 
     def _health_readings(self) -> dict[str, object]:
         """What `watch check health` judges: battery, CPU, memory and free disk, from this machine."""

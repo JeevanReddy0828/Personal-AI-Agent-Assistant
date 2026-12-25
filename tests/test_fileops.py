@@ -137,6 +137,98 @@ class FileOpsTests(unittest.TestCase):
         self.assertTrue(self.report.exists())
 
 
+class CreateTests(FileOpsTests):
+    """ "create a file called notes.txt" had no tool, and the chat model answered as if it had one."""
+
+    def test_the_words_given_are_written_after_a_card_that_shows_them(self) -> None:
+        result = self.ops.create("notes.txt in desktop", text="buy milk")
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual((self.home / "Desktop" / "notes.txt").read_text(encoding="utf-8"), "buy milk\n")
+        self.assertIs(self.cards[0].risk, RiskLevel.HIGH)
+        self.assertIn("buy milk", self.cards[0].preview)
+
+    def test_no_place_is_documents_and_no_ending_is_text(self) -> None:
+        self.assertTrue(self.ops.create("ideas").ok)
+        self.assertTrue((self.home / "Documents" / "ideas.txt").exists())
+
+    def test_no_name_takes_the_next_free_one(self) -> None:
+        for name in ("untitled.txt", "untitled-2.txt", "untitled-3.txt"):
+            self.assertTrue(self.ops.create("in desktop").ok)
+            self.assertTrue((self.home / "Desktop" / name).exists(), name)
+
+    def test_a_refused_card_writes_nothing(self) -> None:
+        self.approve = False
+        with self.assertRaises(ApprovalDenied):
+            self.ops.create("notes.txt in desktop", text="x")
+        self.assertFalse((self.home / "Desktop" / "notes.txt").exists())
+
+    def test_a_file_that_is_there_is_never_written_over(self) -> None:
+        taken = self.home / "Desktop" / "notes.txt"
+        taken.write_text("mine", encoding="utf-8")
+        self.assertFalse(self.ops.create("notes.txt in desktop", text="x").ok)
+        self.assertEqual(self.cards, [])
+        taken.unlink()
+
+        def arrives(request) -> bool:
+            self.cards.append(request)
+            if len(self.cards) == 1:
+                taken.write_text("mine", encoding="utf-8")
+            return True
+
+        self.ops._gate = ApprovalGate(ask=arrives)
+        self.ops.create("notes.txt in desktop", text="x")
+        self.assertEqual(taken.read_text(encoding="utf-8"), "mine")
+
+    def test_what_windows_runs_or_keeps_secret_is_refused_before_a_card(self) -> None:
+        for name in ("run.bat", "a.ps1", "a.lnk", "a.url", "report.docx", "photo.png", ".env", "a?.txt", "con.txt"):
+            with self.subTest(name):
+                self.assertFalse(self.ops.create(f"{name} in desktop", text="x").ok)
+        self.assertEqual(self.cards, [])
+
+    def test_a_missing_folder_is_said_on_the_card_and_made(self) -> None:
+        target = self.home / "Trips" / "2027"
+        self.assertTrue(self.ops.create(f"plan.txt in {target}", text="x").ok)
+        self.assertIn("doesn't exist yet", self.cards[0].preview)
+        self.assertTrue((target / "plan.txt").exists())
+
+    def test_a_place_windows_refuses_is_repaired_by_offering_documents(self) -> None:
+        from unittest import mock
+
+        real = Path.open
+
+        def refuse(path, *args, **kwargs):
+            if path.parent.name == "Locked":
+                raise PermissionError(13, "Access is denied")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "open", refuse):
+            result = self.ops.create(f"plan.txt in {self.home / 'Locked'}", text="x")
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(len(self.cards), 2, "the new place was not asked about")
+        self.assertTrue((self.home / "Documents" / "plan.txt").exists())
+        self.assertIn("Access is denied", result.data["repair"])
+
+    def test_what_it_should_hold_is_written_by_the_model(self) -> None:
+        self.ops._writer = lambda prompt: "```python\nprint('hello')\n```"
+        self.assertTrue(self.ops.create("hello.py in desktop", request="that prints hello").ok)
+        self.assertEqual((self.home / "Desktop" / "hello.py").read_text(encoding="utf-8"), "print('hello')\n")
+
+    def test_a_model_that_says_nothing_writes_nothing_and_may_be_retried(self) -> None:
+        self.ops._writer = lambda prompt: ""
+        result = self.ops.create("hello.py in desktop", request="that prints hello")
+        self.assertEqual((result.ok, result.data.get("retry"), self.cards), (False, "model", []))
+
+    def test_undo_recycles_the_new_file_unless_it_was_edited(self) -> None:
+        made = self.home / "Desktop" / "notes.txt"
+        self.ops.create("notes.txt in desktop", text="x")
+        made.write_text("my own words", encoding="utf-8")
+        self.assertFalse(self.ops.undo().ok)
+        self.assertTrue(made.exists())
+        self.ops.create("more.txt in desktop", text="x")
+        self.assertTrue(self.ops.undo().ok)
+        self.assertEqual(self.recycled, [self.home / "Desktop" / "more.txt"])
+
+
 class FileOpsCommandTests(unittest.TestCase):
     build = test_orchestrator.OrchestratorTests.build
     config = test_orchestrator.OrchestratorTests.config
@@ -173,9 +265,17 @@ class FileOpsCommandTests(unittest.TestCase):
         self.say("undo that", [{"role": "assistant", "text": "Reminder set for 5pm."}])
         self.assertTrue((self.home / "Desktop" / "report.pdf").exists())
 
+    def test_his_own_sentence_makes_the_file(self) -> None:
+        made = self.say("create a file called notes.txt on my desktop saying buy milk")
+        self.assertTrue(made.ok, made.message)
+        self.assertEqual((self.home / "Desktop" / "notes.txt").read_text(encoding="utf-8"), "buy milk\n")
+        self.assertIn("Created the file", made.message)
+
     def test_every_form_is_developer_only(self) -> None:
         with acting_as(PERSONAL):
             for command in (
+                "file create a.txt",
+                "file draft a.txt :: a poem",
                 "file move a.txt to desktop",
                 "file copy a.txt to desktop",
                 "file rename a.txt to b.txt",
@@ -196,8 +296,25 @@ class FileOpsRoutingTests(unittest.TestCase):
         "rename notes.txt as ideas": "file rename notes.txt to ideas",
         "delete old-notes.txt": "file delete old-notes.txt",
         "undo the last move": "undo file move",
+        "create a file called notes.txt on my desktop": "file create notes.txt in desktop",
+        "create a file": "file create",
+        "can you make a new text file named todo.txt": "file create todo.txt",
+        "create a file called hello.py that prints hello": "file draft hello.py :: that prints hello",
+        "write a file notes.txt saying Buy milk. Then eggs": "file create notes.txt :: Buy milk. Then eggs",
+        "save a file called x.txt and write hello in it": "file create x.txt :: hello",
+        'create a file called "my trip.md" in "D:\\My Files"': 'file create "my trip.md" in D:\\My Files',
     }
     STAY = (
+        "make a file organizer",
+        "create a file in python",
+        "how do i create a file called notes.txt",
+        "create a file called x.txt using python",
+        "create a file upload form in react",
+        "make a python script that sorts a list",
+        "don't create a file",
+        "make add.py faster",
+        "add a file to the email",
+        "create a zip file of my photos",
         "move the meeting to friday",
         "delete my last note",
         "copy that to my clipboard",

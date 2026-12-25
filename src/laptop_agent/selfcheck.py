@@ -84,8 +84,6 @@ ROUTING_CONTRACT: tuple[tuple[str, str, str], ...] = (
     ("news", "news", "headlines"),
     ("tell me when there's news about nvidia", "watch news", "a watch, not today's headlines"),
     ("warn me when my battery is low", "watch health", "a watch, not a status"),
-    ("keep an eye on yourself", "watch self", "the assistant's own checks, not the laptop's"),
-    ("stop checking yourself", "unwatch self", "same"),
     ("draw me a picture of a fox", "image", "image generation"),
     ("make me a logo for my coffee shop", "image logo for my coffee shop", "a picture named by what it is for"),
     ("describe this image C:/pics/a.png", "describe image C:/pics/a.png", "a path makes it a picture to look at"),
@@ -233,6 +231,8 @@ ROUTING_CONTRACT: tuple[tuple[str, str, str], ...] = (
     ("take the news out of my briefing", "briefing remove", "same"),
     ("what's in my briefing?", "briefing format", "same"),
     ("jarvis, brief me", "briefing", "'brief me' alone asks for the briefing"),
+    ("fix yourself", "repair last", "write up what just failed"),
+    ("create a file called notes.txt on my desktop", "file create", "a plain file, not a folder or a document"),
     ("move report.pdf to my desktop", "file move", "a file, moved and undoable, not the shell"),
     ("what's wrong with you?", "diagnose", "answered by a chat model that cannot see its own state"),
     ("can you diagnose yourself", "diagnose", "only the bare word `diagnose` ran a check"),
@@ -250,6 +250,7 @@ ROUTING_CONTRACT: tuple[tuple[str, str, str], ...] = (
 # real routing rule was, or nearly was, wrong about — they are regression fuel, not
 # decoration.
 MUST_STAY_CHAT: tuple[tuple[str, str], ...] = (
+    ("create a file upload form in react", "code to write in the chat, not a file on this laptop"),
     ("record a podcast about space", "not a voice capture instruction"),
     ("how much ram do i need for gaming", "advice, not this machine"),
     ("how much memory does a 4k movie take", "knowledge, not this machine"),
@@ -360,7 +361,6 @@ MUST_STAY_CHAT: tuple[tuple[str, str], ...] = (
     ("what's wrong with my code", "the user's code, not the assistant"),
     ("what's wrong with you people", "an exclamation about people, not the assistant"),
     ("how do doctors diagnose diabetes", "a question about diagnosis"),
-    ("watch yourself", "a warning, not a request for self-checks"),
     ("diagnose my car's rattling noise", "a car, not the assistant"),
     ("run diagnostics on my car", "same"),
     ("self diagnosis of adhd is risky", "a remark about medicine"),

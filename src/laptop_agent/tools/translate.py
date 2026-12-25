@@ -340,12 +340,13 @@ class TranslateTool:
         except Exception as exc:
             record_failure("translate", exc)
             return ToolResult.failure(
-                nvcf.describe(exc, "NVIDIA's translation service") or f"The translation service failed: {exc}"
+                nvcf.describe(exc, "NVIDIA's translation service") or f"The translation service failed: {exc}",
+                retry="network",
             )
         if len(out) != len(flat):
             error = RuntimeError(f"expected {len(flat)} translations, got {len(out)}")
             record_failure("translate/shape", error)
-            return ToolResult.failure("The translation service returned an incomplete answer.")
+            return ToolResult.failure("The translation service returned an incomplete answer.", retry="network")
         answers = iter(out)
         result = "\n".join(
             "".join(separator + next(answers).strip() for separator, _ in line) for line in lines

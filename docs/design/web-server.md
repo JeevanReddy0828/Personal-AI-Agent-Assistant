@@ -217,22 +217,11 @@ developer-only by the route allow-list, and its chat forms are in `access._DEV_E
 is still the routing contract alone. Tests: `tests/test_diagnosis.py`, and the button in
 `tests/test_browser_accounts.py`.
 
-**The self-check is the part of that which runs by itself** (`watch self`, 2026-12-25; Jeevan: "it
-should always check if there's any delay in its own response time, or if it's anything broken in its
-own system"). `webui._start_self_watch` adds one scheduled job, `watch check self` every 15 minutes,
-the first time the app runs; "stop checking yourself" or removing the job on the Jobs page keeps it
-off, because the `self` record left in `watches.json` stops the next start from adding it again. Not
-on a hosted copy, whose guests share the reminders. `diagnosis.watch_findings` decides what is worth
-an interruption: a misconfigured tier, the chat model silent, storage, routing, one failure five
-times in an hour, a wait far past its usual, or a check that could not run. It **never calls a model
-or searches**: tier state comes from real turns and the keep-warm ping, and only the chat model's
-*busy* is told, since a deeper tier that was busy once says so until it is next used. Setup rows that
-are off or missing are not breakage and never alert. `tools/watch.py` tells each trouble **once**, by
-a key that stays the same while its counts change: a problem at once, a warning when the next check
-still finds it, all that opened together in one reminder, and again only if it closed (three checks
-without it) and a day has passed. It is marked told after the reminder is saved, so a locked store is
-tried again. The alert names no model id, path or failure text: a reminder also goes to Telegram.
-`unwatch self` is refused as a step of an agent run (`supervisor.group_of`).
+**A chat reply ends with what is wrong with the assistant itself, once a day for each trouble**
+(`diagnosis.turn_findings`, said by `repair.py`; there is no timer, see "When a request fails" in
+orchestrator.md). A misconfigured tier, damaged storage, a wait far past its usual, or a check that
+could not run; never a model call or a search. Reading 5,000 logged turns takes about 100 ms, 500 about
+20 ms. A busy tier is left out, since the reply that fell back already says so.
 
 **Slower than usual means bad turns, not a slower median** (`TraceStore.slowdowns`). Replayed over
 two months of real turns, "median twice the usual" fired falsely 4 to 14 times per 200 turns, and a
@@ -244,4 +233,4 @@ alarm in 2,400 resampled calm turns; within 20 turns it catches a threefold slow
 and a fivefold one always, typically at the fifth turn. The usual is that tier's own last 60 turns
 from *before* the slowdown began. Limits: it needs turns, so an idle assistant learns nothing; a
 doubling is caught only a third of the time; and tool time is left out, because it includes the wait
-for an approval card. Tests: `SlowdownTests`, `WatchFindingTests`, `SelfWatchTests`.
+for an approval card. Tests: `SlowdownTests`, `TurnFindingTests`.

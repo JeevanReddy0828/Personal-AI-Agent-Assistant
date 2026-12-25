@@ -11,8 +11,8 @@ is slow, busy or not installed), each with what to do. Like the Setup report it 
 a model id, a key or a path: the reason a tier failed names its model id, so the wording
 here is rebuilt from the HTTP status alone.
 
-`watch_findings` is the part that runs by itself every few minutes (`watch check self`,
-tools/watch.py): only what is worth interrupting for, and never a model call or a search.
+`turn_findings` is the part looked at after a chat turn (repair.py says it, once a day for each
+trouble): only what is worth a line under a reply, and never a model call or a search.
 """
 
 from __future__ import annotations
@@ -53,9 +53,6 @@ _NOT_FAILURES = {"retention/swept"}
 SLOW_FIRST_TOKEN_MS = 4000
 MODEL_ROUTED_PERCENT = 25.0
 MIN_TURNS = 5
-# The same failure this often within FAILURE_WINDOW is something broken, not a bad moment: over the
-# real log it named seven outages in two months, and three an hour named eleven.
-REPEATED_FAILURES = 5
 
 # key, name, orchestrator attribute, model variable, key variable, base URL variable
 _TIERS = (
@@ -82,8 +79,8 @@ class Finding:
     area: str
     detail: str
     fix: str | None = None
-    # Set on what the self-check may tell the user about: the same trouble keeps the same key while
-    # its counts change, so it is told once. `since` (ISO) is when it began, where that is known.
+    # Set on what a turn may tell the user about: the same trouble keeps the same key while its
+    # counts change, so it is told once. `since` (ISO) is when it began, where that is known.
     key: str = ""
     since: str = ""
 
@@ -475,61 +472,36 @@ def _known_tiers(orchestrator: Any) -> list[Finding]:
     return findings
 
 
-def _repeated_failures(_orchestrator: Any = None) -> list[Finding]:
-    """The same caught failure over and over in the last hour, and when that run of it began."""
-    ages: dict[tuple[str, str], list[float]] = {}
-    for entry in FAILURES.recent(200):
-        age = entry.get("age_seconds")
-        if isinstance(age, (int, float)) and entry.get("where") not in _NOT_FAILURES:
-            ages.setdefault((str(entry.get("where")), str(entry.get("kind"))), []).append(float(age))
-    findings: list[Finding] = []
-    for (where, kind), found in ages.items():
-        found.sort()
-        count = sum(age <= FAILURE_WINDOW for age in found)
-        if count < REPEATED_FAILURES:
-            continue
-        oldest = found[0]
-        for age in found:
-            if age - oldest > FAILURE_WINDOW:
-                break
-            oldest = age
-        since = datetime.now(UTC) - timedelta(seconds=oldest)
-        findings.append(
-            Finding(
-                "warning",
-                "Keeps failing",
-                f"{where} ({kind}) failed {count} times in the last hour, since {_since(since)}.",
-                "Say `failures` for the details.",
-                key=f"failure:{where}:{kind}",
-                since=since.isoformat(),
-            )
-        )
-    return findings
-
-
 def _checked(name: str, check: Callable[[Any], list[Finding]], orchestrator: Any) -> list[Finding]:
     try:
         return check(orchestrator)
     except Exception as exc:
-        record_failure(f"diagnosis/watch {name}", exc)
+        record_failure(f"diagnosis/turn {name}", exc)
         return [
             Finding("warning", "Self-check", f"I could not check my {name}.", "Say `failures`.", key=f"check:{name}")
         ]
 
 
-def watch_findings(orchestrator: Any) -> list[Finding]:
-    """What the self-check may interrupt the user for: a misconfigured or silent model, damaged
-    storage, a broken route, a failure that keeps happening, a wait far past its usual. Offline: it
-    never calls a model or searches. A check that cannot run is itself a finding, or the watch would
-    die as quietly as what it watches."""
+def turn_findings(orchestrator: Any) -> list[Finding]:
+    """What a turn may tell the user about the assistant itself: a misconfigured model (a busy one is
+    already said in the reply that fell back), damaged
+    storage, a wait far past its usual. Offline and cheap: it runs on the reply path. A tool that fails is
+    dealt with in its own turn (repair.py). Routing is left to `diagnose`, since it cannot change while the app runs. A check that
+    cannot run is itself a finding, or it would die as quietly as what it watches."""
     checks: tuple[tuple[str, Callable[[Any], list[Finding]]], ...] = (
-        ("models", _known_tiers),
+        ("models", lambda orch: [f for f in _known_tiers(orch) if f.severity == "problem"]),
         ("storage", _storage),
-        ("routing", lambda orch: _routing(orch)[0]),
-        ("failures", _repeated_failures),
         ("response times", _slowdowns),
     )
     return [finding for name, check in checks for finding in _checked(name, check, orchestrator)]
+
+
+def model_advice(orchestrator: Any) -> str:
+    """Why the models are not answering and what to set, as far as is already known; else to wait."""
+    known = _checked("models", _known_tiers, orchestrator)
+    return " ".join(f"{f.area}: {f.detail} {f.fix or ''}".strip() for f in known) or (
+        "The model is busy or gave nothing usable; try again in a minute."
+    )
 
 
 def offline_checks(

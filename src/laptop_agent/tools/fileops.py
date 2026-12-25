@@ -1,10 +1,14 @@
-"""`file move|copy <src> to <dst>`, `file rename <src> to <name>`, `file delete <path>`, `undo file`.
+"""`file create|draft <name> [in <place>] :: <text>`, `file move|copy <src> to <dst>`, `file rename`, `file delete`, `undo file`.
 
 "move report.pdf to my desktop" and "delete old-notes.txt" had no tool: only reading, searching and
 organising a folder were built, so the model reached for the shell. Each change here asks first
 (HIGH), never overwrites, keeps out of Windows' own folders, and is written to a journal so "undo
 that" can put it back: a move or rename moves back, a copy is removed. A deletion goes to the
 Recycle Bin, where the user restores it; it is not erased.
+
+"create a file called notes.txt" had none either: folders and documents could be made, a plain file
+could not, and the chat model answered as if it had. `file create` writes the words given, `file
+draft` has the model write what the file should hold.
 """
 
 from __future__ import annotations
@@ -21,10 +25,13 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from laptop_agent.cancellation import check_cancelled
 from laptop_agent.failures import record_failure
+from laptop_agent.planner.core import CutOff
 from laptop_agent.safety import ApprovalGate, ApprovalRequest, RiskLevel
 from laptop_agent.storage import atomic_write_text, file_lock, read_json
 from laptop_agent.tools.base import ToolResult
+from laptop_agent.tools.files import looks_like_credential
 
 JOURNAL_KEPT = 20
 PLACES = {
@@ -37,7 +44,27 @@ PLACES = {
     "videos": "Videos",
     "home": "",
 }
+# What `file create` writes: plain text only, by name, so nothing Windows runs or acts on (.bat, .ps1,
+# .lnk, .url) and nothing a real document needs its own writer for (.docx, .pdf).
+TEXT_SUFFIXES = frozenset(
+    ".txt .md .csv .tsv .json .yaml .yml .xml .html .css .js .ts .py .java .c .cpp .h .cs .go .rs .rb .php .sql"
+    " .ini .toml .cfg .log .tex .r .srt".split()
+)
+DOCUMENT_SUFFIXES = frozenset({".pdf", ".docx", ".doc", ".pptx", ".ppt"})
+MAX_NEW_FILE = 40_000
+_NEW_FILE_PREVIEW = 3_000
+_UNNAMED = "untitled.txt"
+_BAD_NAME = re.compile(r'[<>:"|?*\x00-\x1f]')
+_RESERVED_NAME = re.compile(r"(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?", re.IGNORECASE)
+
+_WRITE_PROMPT = """Write the contents of the file {name}.
+
+It should hold: {request}
+
+Reply with the file's contents and nothing else: no introduction, no explanation, no code fence.
+"""
 _DRIVE_FIXED = 3
+Writer = Callable[[str], str]
 Recycler = Callable[[Path], None]
 
 
@@ -127,14 +154,27 @@ def _protected(path: Path, home: Path | None = None) -> bool:
     return any(text == root.lower() or text.startswith(root.lower().rstrip("\\") + "\\") for root in roots if root)
 
 
+def file_contents(reply: str) -> str:
+    """The file in a model's reply, without the one code fence some models put round all of it."""
+    text = (reply or "").strip()
+    fenced = re.fullmatch(r"```[\w+-]*\s*\n(.*?)\n?```", text, re.DOTALL)
+    return (fenced.group(1) if fenced and "```" not in fenced.group(1) else text).strip()
+
+
 class FileOps:
     def __init__(
-        self, approval_gate: ApprovalGate, journal: Path, home: Path | None = None, recycler: Recycler | None = None
+        self,
+        approval_gate: ApprovalGate,
+        journal: Path,
+        home: Path | None = None,
+        recycler: Recycler | None = None,
+        writer: Writer | None = None,
     ) -> None:
         self._gate = approval_gate
         self._journal = journal
         self._home = home or Path.home()
         self._recycle = recycler
+        self._writer = writer
 
     def _places(self) -> list[Path]:
         return [self._home / "Desktop", self._home / "Documents", self._home / "Downloads", self._home]
@@ -197,6 +237,125 @@ class FileOps:
                     f"I won't change {path}: it's a system folder, a drive's root or your home folder."
                 )
         return None
+
+    def _new_file(self, words: str) -> Path | ToolResult:
+        """Where "<name> [in <place>]" puts a new file: Documents when no place is said."""
+        named = re.fullmatch(
+            r"(?P<name>\"[^\"]+\"|'[^']+'|.+?)??(?:(?:^|\s+)in\s+(?P<place>.+))?", words.strip(), re.IGNORECASE
+        )
+        name = ((named and named.group("name")) or "").strip().strip("\"'")
+        where = ((named and named.group("place")) or "documents").strip().strip("\"'")
+        folder = self._place(where) or Path(where).expanduser()
+        if not folder.is_absolute():
+            return ToolResult.failure(
+                f"Where is {where!r}? Say Desktop, Documents or Downloads, or give the full path."
+            )
+        path = Path(name or _UNNAMED).expanduser()
+        target = path if path.is_absolute() else folder / path
+        if any(_BAD_NAME.search(part) or _RESERVED_NAME.fullmatch(part) for part in target.parts[1:]):
+            return ToolResult.failure("Windows doesn't allow that file name. Leave out < > : \" | ? * and try again.")
+        if not target.suffix:
+            target = target.with_name(target.name + ".txt")
+        target = target.resolve()
+        if target.suffix.lower() in DOCUMENT_SUFFIXES:
+            kind = target.suffix.lower().lstrip(".")
+            return ToolResult.failure(
+                f'A {kind} needs its own writer: say what it is about, such as "write a page on solar power as a {kind}".'
+            )
+        if target.suffix.lower() not in TEXT_SUFFIXES:
+            return ToolResult.failure(
+                f"I only create plain text files, and {target.suffix} isn't one I write. .txt, .md, .csv and code files work."
+            )
+        if looks_like_credential(target):
+            return ToolResult.failure(f"I won't write {target.name}: it's where passwords or keys are kept.")
+        if refused := self._checked(target):
+            return refused
+        if not name:
+            for count in range(2, 100):
+                if not target.exists():
+                    break
+                target = target.with_name(f"untitled-{count}.txt")
+        if target.exists():
+            return ToolResult.failure(f"{target} already exists, and I never overwrite. Pick another name or place.")
+        return target
+
+    def create(self, words: str, text: str = "", request: str = "") -> ToolResult:
+        """A new text file holding `text`, or what the model writes for `request`."""
+        target = self._new_file(words)
+        if isinstance(target, ToolResult):
+            return target
+        if request:
+            if self._writer is None:
+                return ToolResult.failure(
+                    "Writing what goes in it needs a language model, and none is configured. "
+                    'I can still make it with your words: "create a file called notes.txt saying ...".'
+                )
+            try:
+                reply = self._writer(_WRITE_PROMPT.format(name=target.name, request=request))
+            except Exception as exc:
+                record_failure("fileops/writer", exc)
+                reply = ""
+            check_cancelled()
+            text = file_contents(reply)
+            if not text:
+                return ToolResult.failure("The model gave me nothing to put in the file.", retry="model")
+            if isinstance(reply, CutOff):
+                return ToolResult.failure("What the model wrote ran past its length limit. Ask for a shorter file.")
+        if len(text) > MAX_NEW_FILE:
+            return ToolResult.failure(f"That's over {MAX_NEW_FILE:,} characters; that's more than I put in one file.")
+        why = self._write_new(target, text)
+        note = ""
+        documents = (self._home / "Documents").resolve()
+        if why and target.parent != documents and not (documents / target.name).exists():
+            # Refused by Windows, so nothing was written: the same file somewhere it can go, on its own card.
+            refused, target = target, documents / target.name
+            first, why = why, self._write_new(target, text)
+            if not why:
+                note = f"Windows wouldn't let me write in {refused.parent} ({first}), so I put it in Documents."
+        if why:
+            return ToolResult.failure(f"I couldn't create {target}: {why}. Nothing was written.")
+        kept = self._record(
+            lambda: {
+                "op": "create",
+                "src": str(target),
+                "dst": str(target),
+                "id": _identity(target, contents=True),
+                "at": datetime.now().astimezone().isoformat(),
+            }
+        )
+        size = f"{len(text):,} characters" if text else "empty"
+        data = {"repair": note} if note else {}
+        return ToolResult.success(
+            f"Created the file **{target.name}** at {target} ({size}).{kept}", path=str(target), **data
+        )
+
+    def _write_new(self, target: Path, text: str) -> str:
+        """Asks, then writes; why Windows refused, or "" once it is there. Opened exclusively, so a file
+        that arrived while the card was open is never written over."""
+        missing = "" if target.parent.is_dir() else f"\nThe folder {target.parent} doesn't exist yet; I'll make it."
+        shown = text[:_NEW_FILE_PREVIEW] + ("…" if len(text) > _NEW_FILE_PREVIEW else "")
+        self._gate.require(
+            ApprovalRequest(
+                action=f"Create the file {target}",
+                risk=RiskLevel.HIGH,
+                reason='This writes a new file; it never overwrites one, and "undo that" removes it.',
+                preview=f"{target}{missing}\n\n{shown or '(empty)'}",
+            )
+        )
+        made = False
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("x", encoding="utf-8", newline="\n") as file:
+                made = True
+                file.write(text + ("\n" if text and not text.endswith("\n") else ""))
+        except FileExistsError:
+            return "a file with that name appeared while you were deciding"
+        except (OSError, UnicodeError) as exc:
+            record_failure("fileops/create", exc)
+            if made:
+                target.unlink(missing_ok=True)
+            return (exc.strerror if isinstance(exc, OSError) else "") or type(exc).__name__
+        return ""
 
     def move(self, src: str, dst: str, copy: bool = False) -> ToolResult:
         source, why = self.find(src)
@@ -316,7 +475,7 @@ class FileOps:
         history = read_json(self._journal, [])
         if not isinstance(history, list) or not history:
             return ToolResult.failure("There's no file change of mine to undo.")
-        kinds = {"move": ("move",), "rename": ("move",), "copy": ("copy",)}.get(op or "", None)
+        kinds = {"move": ("move",), "rename": ("move",), "copy": ("copy",), "create": ("create",)}.get(op or "", None)
         last = next((entry for entry in reversed(history) if kinds is None or entry.get("op") in kinds), None)
         if last is None:
             return ToolResult.failure(f"There's no {op} of mine to undo.")
@@ -328,9 +487,9 @@ class FileOps:
             )
         if not dst.exists():
             return ToolResult.failure(f"{dst} isn't there any more, so I can't undo that.")
-        if last.get("id") != _identity(dst, contents=last["op"] == "copy"):
+        if last.get("id") != _identity(dst, contents=last["op"] in {"copy", "create"}):
             return ToolResult.failure(
-                f"{dst} isn't the one I {'copied' if last['op'] == 'copy' else 'moved'} any more "
+                f"{dst} isn't the one I { {'copy': 'copied', 'create': 'created'}.get(last['op'], 'moved') } any more "
                 "(it was replaced or changed since), so I left it."
             )
         if last["op"] == "move":
@@ -350,16 +509,17 @@ class FileOps:
             message = f"Put {src.name} back at {src}."
         else:
             if self._recycle is None:
-                return ToolResult.failure("Removing the copy needs the Recycle Bin, built for Windows only so far.")
+                return ToolResult.failure("Removing it needs the Recycle Bin, built for Windows only so far.")
+            made = last["op"] == "create"
             self._gate.require(
                 ApprovalRequest(
-                    action=f"Delete the copy {dst} (to the Recycle Bin)",
+                    action=f"Delete the {'new file' if made else 'copy'} {dst} (to the Recycle Bin)",
                     risk=RiskLevel.HIGH,
-                    reason="Undoing the last copy; the original stays.",
+                    reason="Undoing the file I created." if made else "Undoing the last copy; the original stays.",
                     preview=str(dst),
                 )
             )
             self._recycle(dst)
-            message = f"Removed the copy at {dst} (it's in the Recycle Bin)."
+            message = f"Removed the {'file I created' if made else 'copy'} at {dst} (it's in the Recycle Bin)."
         self._drop(last)
         return ToolResult.success(message)

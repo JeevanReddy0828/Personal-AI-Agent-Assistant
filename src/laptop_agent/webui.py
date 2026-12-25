@@ -820,17 +820,6 @@ def _schedule_ticker(interval: float = 60.0) -> None:
     threading.Thread(target=loop, daemon=True).start()
 
 
-def _start_self_watch() -> None:
-    """The assistant checks itself from the first run on, unless the user turned it off. Not when
-    hosted: what it finds is the owner's business, and there every account is a personal one."""
-    if hosted():
-        return
-    try:
-        _orchestrator.start_self_watch()
-    except Exception as exc:  # a store that cannot be written must not stop the app from starting
-        record_failure("watch/self-start", exc)
-
-
 class _Server(ThreadingHTTPServer):
     """ThreadingHTTPServer with a realistic listen backlog.
 
@@ -2833,7 +2822,6 @@ def main() -> None:
     _warmup()
     _warm_wake()
     _keep_warm()
-    _start_self_watch()
     _schedule_ticker()
     telegram_bridge.start(_orchestrator)
     print(f"J.A.R.V.I.S chat running at {url}")
@@ -2927,7 +2915,6 @@ def run_desktop() -> None:
     _warmup()
     _warm_wake()
     _keep_warm()
-    _start_self_watch()
     _schedule_ticker()
     telegram_bridge.start(_orchestrator)
     # Warm the speech model in the background so the first voice turn isn't slow

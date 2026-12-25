@@ -108,6 +108,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
 - **Windows CI: same file, different path** (`RUNNER~1`) → compare with `samefile`. (09-28)
 
 ### Routing and the chat model
+- **"Create a file called notes.txt" got a cheerful answer and no file, with nothing in `failures`** →
+  only folders (`workspace`) and documents had a tool, so it was answered as chat, which counts as a
+  success → `file create` / `file draft` (`tools/fileops.py`), and a chat answer to a laptop action no
+  tool took now says nothing was done and writes it up (`repair.py`; `test_repair.py`,
+  `test_fileops.py`). (12-25)
 - **"turn off my alarm for tomorrow" stopped nothing and "cancel tomorrow's alarm" looked for a
   reminder about "tomorrow's"; "pause the timer" reached the chat model** (2026-12-18) → no command
   could leave one day out of an alarm or hold a timer, so the cancel pattern took the day as the

@@ -264,10 +264,11 @@ class WorkspaceTool:
                 )
             except Exception as exc:  # a model outage must not raise out of a tool
                 record_failure("workspace/writer", exc)
-                return ToolResult.failure(f"The model could not plan those files: {exc}")
+                return ToolResult.failure(f"The model could not plan those files: {exc}", retry="model")
             if not str(reply or "").strip():
                 return ToolResult.failure(
-                    "No language model answered just now, so nothing was written. Try again in a moment."
+                    "No language model answered just now, so nothing was written. Try again in a moment.",
+                    retry="model",
                 )
             if isinstance(reply, CutOff):
                 return ToolResult.failure(
@@ -279,7 +280,8 @@ class WorkspaceTool:
                 return ToolResult.failure(
                     "The model did not return a usable list of files (a name it may not use, "
                     "a file type I don't write, or a file too long), so nothing was written. "
-                    "Try again, or say what the files should be."
+                    "Try again, or say what the files should be.",
+                    retry="model",
                 )
             plan = planned
         self._gate.require(

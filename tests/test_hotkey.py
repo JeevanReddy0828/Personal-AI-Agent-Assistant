@@ -163,7 +163,6 @@ class FallbackAppHotkeyTests(unittest.TestCase):
             patch.object(webui, "_Server", return_value=server),
             patch.object(webui, "_warmup"),
             patch.object(webui, "_keep_warm"),
-            patch.object(webui, "_start_self_watch"),
             patch.object(webui, "_schedule_ticker"),
             patch.object(transcribe, "warm_stt"),
             patch.object(webui, "_launch_webview", return_value=False),

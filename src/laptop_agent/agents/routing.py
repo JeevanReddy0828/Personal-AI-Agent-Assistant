@@ -1135,6 +1135,11 @@ class Routing:
             # _allow_planner=False stops a planned command from re-triggering the planner,
             # which would let an LLM loop or double-call itself.
             result = await self.handle(command, _allow_planner=False, history=history_turns)
+            result = await self._repairs().mend(
+                command.strip().split(" ", 1)[0].lower(),
+                result,
+                lambda: self.handle(command, _allow_planner=False, history=history_turns),
+            )
         except BaseException as exc:
             # handle() turns every Exception into a result; what still escapes - Stop, a session
             # that ended, a refused approval - left this specialist working.

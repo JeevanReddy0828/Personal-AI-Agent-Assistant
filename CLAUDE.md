@@ -196,9 +196,6 @@ Tested, and exercised on the real app. Only these are claimed as working.
 - **Advisor and agent mode:** `solve` for decisions (researched options and a plan), and an
   autonomous plan/act/observe agent whose risky steps still ask, held to the supervisor's
   per-run and daily limits, one run at a time, with `agents off` refusing every run.
-- **Self-check:** every 15 minutes, offline, it looks for a broken model, store or route, a failure
-  that keeps happening and replies slower than its own usual, and tells each trouble once
-  ("stop checking yourself" ends it).
 - **The app:** web page and native desktop window, Overview and Jobs pages, accounts with a
   `dev` and a `personal` role, LAN access from a phone behind a passcode, Setup and health
   panels, the packaged `JARVIS.exe`. The page is an orb-centred deck: the orb docks above the
@@ -207,7 +204,8 @@ Tested, and exercised on the real app. Only these are claimed as working.
 
 Built but **not yet verified on the real app**, so not claimed above until tested: the webcam,
 Google sign-in, the Jobright lead pull and Pipeline tailoring, voice recordings, and the
-self-diagnosis (`diagnose`, Setup's Run diagnosis), and from the page: team runs (`/team`),
+self-diagnosis (`diagnose`, Setup's Run diagnosis), self-repair (`repair.py`: a failed request is
+diagnosed, repaired or written up, and said), and from the page: team runs (`/team`),
 live thinking from a reasoning model, the Route block that shows how a turn was worked out, the
 JavaScript code playground (`/code`), and the typed code course (`/learn`: Python, SQL, Rust and
 JavaScript, every key checked, the answer shown on the third miss). Their notes
