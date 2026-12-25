@@ -474,7 +474,8 @@ Subsystems: decisions.py (the chat tier choice as a fixed pipeline of steps - co
             storage, the routing contract, the last hour's failures and traces, then one
             live call to each model tier (a refusal tried once more) and a web search, ranked
             problem before warning.
-            See "Run diagnosis" in web-server.md),
+            `watch_findings` is the offline part the self-check runs every 15 minutes.
+            See "Run diagnosis" and "The self-check" in web-server.md),
         approvals.py (ApprovalBroker: bridges the blocking approval gate to an HTTP
             answer so a risky action can be approved **in the web app**. The browser could
             not answer the gate, so `_guarded_approval` auto-denied everything above

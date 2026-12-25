@@ -19,6 +19,13 @@ sessions must respect. See `CLAUDE.md` for the operating principles and the core
   builder starts from it, so a new field is added there and nowhere else.
 
 ## Decisions
+- 2026-12-25: **JARVIS checks itself every 15 minutes, offline, and tells each trouble once** (Jeevan:
+  "it should always check if there's any delay in its own response time, or if it's anything broken").
+  `watch self`, a third watch in `tools/watch.py` over `diagnosis.watch_findings`; on from the first
+  start, off for good when he says so. No model is called by a check, healthy or not. "Slower" is
+  against its own history: four bad turns in the last five, numbers frozen on a replay of real turns
+  (`docs/design/web-server.md`). It reports only: repairing its own code and learning from its answers
+  are designs waiting on his choice.
 - 2026-12-04: **The backup tier may be a pool of free providers** (Jeevan: "99.99% i want free
   models"). `LAPTOP_AGENT_BACKUP_POOL` lists them in order (OpenRouter, Groq, Cloudflare, or any
   OpenAI-compatible name); each call goes to the first member that is healthy with requests left

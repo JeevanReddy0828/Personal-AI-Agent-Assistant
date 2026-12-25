@@ -91,7 +91,7 @@ in words, and add a contract row in `selfcheck.py`. Then `tests/test_<tool>.py`.
 | `mcp.py` | `mcp`, `mcp <server> <tool> <json>`: tools from MCP servers in `<data dir>/mcp.json`, over stdio JSON-RPC with no extra package; starting a server and each call ask. |
 | `research.py` | Searches, fetches pages, extracts readable text, writes a sourced report. |
 | `browser.py` | Playwright automation: inspect pages and forms, preview and fill forms (asks first). |
-| `watch.py` | `watch news …`, `watch health`: scheduled checks that raise a reminder when a topic has a new headline or the laptop needs attention. |
+| `watch.py` | `watch news …`, `watch health`, `watch self`: scheduled checks that raise a reminder when a topic has a new headline, the laptop needs attention, or the assistant itself is broken or slower than usual (on by default; told once per trouble). |
 | `news.py` | Real headlines from free feeds (BBC first, Google News for topics), with article text. |
 | `weather.py` | Open-Meteo current weather and 3-day forecast; no key. |
 | `clipboard.py` | `clipboard …`: what is copied, copying a reply, and asking the model about the copied text; Win32 through ctypes, pbpaste/xclip elsewhere. |

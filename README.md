@@ -502,6 +502,7 @@ the night the clocks go back.
 | Every caught-and-swallowed failure, with its reason | `failures` · "what broke" · `GET /api/failures` |
 | The routing contract — phrasings that must reach their tool | `self check` |
 | Everything above in one report, with one call to each model | `diagnose` · Setup → **Run diagnosis** |
+| Told once when it breaks or gets slower than usual | on from the first start, every 15 minutes, with no model call · "stop checking yourself" · "keep an eye on yourself" · `watches` shows what is open |
 | Specialists and parallel tasks | `agents` · `tasks` |
 | Recent audit events | `audit` |
 

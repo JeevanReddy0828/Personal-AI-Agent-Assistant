@@ -196,6 +196,9 @@ Tested, and exercised on the real app. Only these are claimed as working.
 - **Advisor and agent mode:** `solve` for decisions (researched options and a plan), and an
   autonomous plan/act/observe agent whose risky steps still ask, held to the supervisor's
   per-run and daily limits, one run at a time, with `agents off` refusing every run.
+- **Self-check:** every 15 minutes, offline, it looks for a broken model, store or route, a failure
+  that keeps happening and replies slower than its own usual, and tells each trouble once
+  ("stop checking yourself" ends it).
 - **The app:** web page and native desktop window, Overview and Jobs pages, accounts with a
   `dev` and a `personal` role, LAN access from a phone behind a passcode, Setup and health
   panels, the packaged `JARVIS.exe`. The page is an orb-centred deck: the orb docks above the
