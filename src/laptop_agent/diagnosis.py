@@ -236,6 +236,12 @@ def _search(websearch: Any) -> Probe:
     )
 
 
+def _ping_of(orchestrator: Any, attr: str) -> Callable[..., bool] | None:
+    """A tier's live check; None when it is not configured, or is the built-in rules, which have none."""
+    ping = getattr(getattr(getattr(orchestrator, attr, None), "provider", None), "ping", None)
+    return ping if callable(ping) else None
+
+
 def run_probes(orchestrator: Any, *, deadline: float = PROBE_DEADLINE) -> list[Probe]:
     """One 1-token call to each configured tier, at once, and one web search.
 
@@ -247,9 +253,9 @@ def run_probes(orchestrator: Any, *, deadline: float = PROBE_DEADLINE) -> list[P
     lock = threading.Lock()
     threads: list[tuple[str, str, threading.Thread]] = []
     for key, name, attr, model_var, key_var, base_var in _TIERS:
-        ping = getattr(getattr(getattr(orchestrator, attr, None), "provider", None), "ping", None)
-        if not callable(ping):
-            continue  # not configured, or the built-in rules, which have nothing to call
+        ping = _ping_of(orchestrator, attr)
+        if ping is None:
+            continue
         model_var = _model_variable(key, model_var)
 
         def probe(
@@ -368,8 +374,13 @@ def _slowdown_finding(slow: Slowdown) -> Finding:
 
 
 def _slowdowns(orchestrator: Any) -> list[Finding]:
+    """A chat tier counts only while it is set up: with no model at all every turn is logged as asked
+    of the chat tier and answered by none, which reads as five fallbacks in a row."""
     traces = getattr(orchestrator, "traces", None)
-    return [_slowdown_finding(slow) for slow in traces.slowdowns()] if traces is not None else []
+    if traces is None:
+        return []
+    running = {key for key, _, attr, *_ in _TIERS if _ping_of(orchestrator, attr) is not None}
+    return [_slowdown_finding(slow) for slow in traces.slowdowns() if slow.series != "chat" or slow.tier in running]
 
 
 def _latency(traces: Any) -> tuple[list[Finding], bool]:
@@ -442,9 +453,9 @@ def _known_tiers(orchestrator: Any) -> list[Finding]:
     if status is None:
         return findings
     for key, name, attr, model_var, key_var, base_var in _TIERS:
-        ping = getattr(getattr(getattr(orchestrator, attr, None), "provider", None), "ping", None)
+        ping = _ping_of(orchestrator, attr)
         state = status.status(key)
-        if not callable(ping) or not (state == BROKEN or (state == DEGRADED and key == "fast")):
+        if ping is None or not (state == BROKEN or (state == DEGRADED and key == "fast")):
             continue
         detail = status.reason(key)
         settings = _own_settings(ping, detail, (_model_variable(key, model_var), key_var, base_var))
@@ -496,6 +507,16 @@ def _repeated_failures(_orchestrator: Any = None) -> list[Finding]:
     return findings
 
 
+def _checked(name: str, check: Callable[[Any], list[Finding]], orchestrator: Any) -> list[Finding]:
+    try:
+        return check(orchestrator)
+    except Exception as exc:
+        record_failure(f"diagnosis/watch {name}", exc)
+        return [
+            Finding("warning", "Self-check", f"I could not check my {name}.", "Say `failures`.", key=f"check:{name}")
+        ]
+
+
 def watch_findings(orchestrator: Any) -> list[Finding]:
     """What the self-check may interrupt the user for: a misconfigured or silent model, damaged
     storage, a broken route, a failure that keeps happening, a wait far past its usual. Offline: it
@@ -508,18 +529,7 @@ def watch_findings(orchestrator: Any) -> list[Finding]:
         ("failures", _repeated_failures),
         ("response times", _slowdowns),
     )
-    findings: list[Finding] = []
-    for name, check in checks:
-        try:
-            findings += check(orchestrator)
-        except Exception as exc:
-            record_failure(f"diagnosis/watch {name}", exc)
-            findings.append(
-                Finding(
-                    "warning", "Self-check", f"I could not check my {name}.", "Say `failures`.", key=f"check:{name}"
-                )
-            )
-    return findings
+    return [finding for name, check in checks for finding in _checked(name, check, orchestrator)]
 
 
 def offline_checks(
@@ -537,7 +547,7 @@ def offline_checks(
         working.append(f"routing ({checked} checks)")
     findings += _failures()
     slow, fine = _latency(getattr(orchestrator, "traces", None))
-    slower = _slowdowns(orchestrator)
+    slower = _checked("response times", _slowdowns, orchestrator)
     findings += slow + slower
     if fine and not slower:
         working.append("response times")

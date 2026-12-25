@@ -232,6 +232,7 @@ a key that stays the same while its counts change: a problem at once, a warning 
 still finds it, all that opened together in one reminder, and again only if it closed (three checks
 without it) and a day has passed. It is marked told after the reminder is saved, so a locked store is
 tried again. The alert names no model id, path or failure text: a reminder also goes to Telegram.
+An agent run may stop any other watch, never this one (`supervisor.group_of`).
 
 **Slower than usual means bad turns, not a slower median** (`TraceStore.slowdowns`). Replayed over
 two months of real turns, "median twice the usual" fired falsely 4 to 14 times per 200 turns, and a

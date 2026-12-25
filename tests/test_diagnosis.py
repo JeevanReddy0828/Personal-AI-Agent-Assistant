@@ -9,6 +9,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -424,14 +425,27 @@ class WatchFindingTests(Quiet):
         self.assertEqual(watch_findings(agent()), [])
 
     def test_a_check_that_cannot_run_is_told_and_the_others_still_run(self) -> None:
-        orchestrator = agent()
+        orchestrator = agent(fast=Provider())
         orchestrator.traces.slower = [SLOW]
         with patch.object(diagnosis, "run_selfcheck", side_effect=RuntimeError("no router")):
             keys = [finding.key for finding in watch_findings(orchestrator)]
         self.assertEqual(keys, ["check:routing", "slow:chat:fast"])
 
+    def test_a_tier_that_is_not_set_up_is_never_slow(self) -> None:
+        orchestrator = agent(smart=Provider())
+        orchestrator.traces.slower = [SLOW, replace(SLOW, series="voice", tier="")]
+        self.assertEqual([finding.key for finding in watch_findings(orchestrator)], ["slow:voice:"])
+
+    def test_a_timing_log_that_cannot_be_read_does_not_end_the_diagnosis(self) -> None:
+        orchestrator = agent(fast=Provider())
+        with patch.object(orchestrator.traces, "slowdowns", side_effect=PermissionError("in use")):
+            report = diagnose(orchestrator, [])
+        self.assertIn("I could not check my response times.", [finding.detail for finding in report.warnings])
+        self.assertNotIn("response times", report.working)
+
     def test_a_slowdown_reads_as_now_against_usual_and_is_in_the_full_diagnosis_too(self) -> None:
-        orchestrator = agent(traces=Traces(turns=8, chat_turns=8, median_ttft_ms=900, llm_routed_pct=0.0, failed=0))
+        traces = Traces(turns=8, chat_turns=8, median_ttft_ms=900, llm_routed_pct=0.0, failed=0)
+        orchestrator = agent(fast=Provider(), traces=traces)
         self.assertIn("response times", diagnose(orchestrator, []).working)
         orchestrator.traces.slower = [SLOW]
         report = diagnose(orchestrator, [])

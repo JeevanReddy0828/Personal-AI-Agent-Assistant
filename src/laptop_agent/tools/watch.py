@@ -56,6 +56,15 @@ def topic_of(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s&.+#-]", " ", text or "").lower().split())[:80]
 
 
+def _target(text: str) -> str:
+    return topic_of(re.sub(r"^(?:the\s+)?(?:news\s+)?(?:about|on|for)\s+", "", topic_of(text)))
+
+
+def stops_self_check(target: str) -> bool:
+    """Whether `unwatch <target>` turns the assistant's own checks off (supervisor.py asks)."""
+    return _target(target) in _SELF_NAMES
+
+
 def _key(title: str) -> str:
     return " ".join(title.lower().split())[:120]
 
@@ -281,7 +290,7 @@ class Watches:
         return ToolResult.success("Watching:\n" + "\n".join(lines), watches=[job.to_dict() for job in jobs])
 
     def unwatch(self, target: str) -> ToolResult:
-        target = topic_of(re.sub(r"^(?:the\s+)?(?:news\s+)?(?:about|on|for)\s+", "", topic_of(target)))
+        target = _target(target)
         health = target in {"health", "health alerts", "system health", "battery", "laptop health"}
         myself = target in _SELF_NAMES
         spec = f"{_CHECK}{'health' if health else 'self' if myself else f'news {target}'}"
