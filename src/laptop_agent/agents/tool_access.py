@@ -298,11 +298,12 @@ class ToolAccess:
             "Nothing is changed yet. Say `repairs` to see it."
         )
 
-    def _with_update(self, asked: str, result: ToolResult, notes: list[str], on_token=None) -> ToolResult:
+    def _with_update(self, asked: str, result: ToolResult, notes: list[str], on_token=None, history=None) -> ToolResult:
         """The reply with what went wrong and what was done about it at its end."""
         chat = bool((result.data.get("planner") or {}).get("model"))
         if chat:  # a page polling a command must not use up a note nobody reads
             notes = [*notes, self._repairs().missing_ability(asked), self._repairs().notice(turn_findings(self))]
+            notes.append(self._correction_note(asked, history))
         said = "".join(f"\n\n_{note}_" for note in notes if note)
         if said:
             result.message += said

@@ -33,6 +33,9 @@ class CoreDispatch:
         if lowered.startswith("remember "):
             return self._remember(command[len("remember ") :])
 
+        if lowered == "corrections" or lowered.startswith("correction add "):
+            return self._correction_command(command, lowered)
+
         # "forget knowledge" clears the document index and belongs to _dispatch_knowledge,
         # which runs after this one.
         if lowered.startswith("forget ") and lowered != "forget knowledge":

@@ -3143,7 +3143,7 @@ function routeLine(st){
     speechSynthesis.speak(u);
   }catch(e){bargeStop();speaking=false;pumpTTS();}}
 
-  /* ---- reply actions: copy, read aloud, regenerate; edit on your own messages ---- */
+  /* ---- reply actions: copy, read aloud, regenerate, correct; edit on your own messages ---- */
   const ICON={
     copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>',
     speak:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
@@ -3163,7 +3163,15 @@ function routeLine(st){
     const sp=actBtn('speakbtn','Read aloud',ICON.speak,()=>readAloud(m.querySelector('.md').innerText,sp));
     row.appendChild(sp);
     row.appendChild(actBtn('regenbtn','Regenerate',ICON.regen,()=>regenerate(m)));
+    row.appendChild(actBtn('wrongbtn','Correct this answer',ICON.edit,()=>correctReply(m)));
     return row;
+  }
+  // Starts the sentence the server keeps as a correction; the user finishes and sends it. The last
+  // reply only, because that is the one the server takes it to be about.
+  function correctReply(m){
+    const all=chat.querySelectorAll('.msg');
+    if(all[all.length-1]!==m){hint.textContent='Only the latest reply can be corrected.';return;}
+    ta.value="That's wrong, it's ";auto();ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);
   }
   // Regenerate the LAST reply only: the question goes back through send(), so the answer is
   // a real new turn with the same history it had the first time.

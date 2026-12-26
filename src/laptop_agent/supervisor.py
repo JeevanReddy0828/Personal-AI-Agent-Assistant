@@ -102,6 +102,7 @@ GUARDED = (
     "inspect page",
     "save note",
     "remember",
+    "correction add",
     "forget",
     "knowledge prune",
     "index file",
@@ -208,6 +209,7 @@ SAFE = (
     "calendar",
     "convert",
     "memory",
+    "corrections",
     "audit",
 )
 # A command that both reads and is in another group: a page or a server answers with its own text.

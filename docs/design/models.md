@@ -290,6 +290,31 @@ different backend, it can answer when NVIDIA is throttled; its reply is tagged
 `model="openrouter"` / degraded with a "_backup model_" note and tracked as the
 `openrouter` tier in `model_status`/health. Absent the key it's simply skipped.
 
+**What the user corrects is sent with that question again** (`corrections.py`, 2026-12-25; Jeevan: "the output
+it gets should be resent to its own model"). The hosted models cannot be trained from here, so what changes
+is what the app sends them.
+
+- **In:** a whole message such as "that's wrong, it's 7 days" after a chat answer, or `correction add <question>
+  :: <answer>`. The user's words are kept as typed; no model decides what was wrong or right. The page's
+  "Correct this answer" button only starts the sentence. The reply says what was kept and how to undo it.
+- **Not kept, with the reason said:** an answer that came from a tool, a question looked up on the web each time,
+  a follow-up that says nothing alone ("and in Austria?"), a secret, anything too long. A job never keeps one.
+- **Routing:** a correction of a chat answer is never given to the model router, which live made `forget correction 1`
+  of one; and a question a correction answers goes to chat, not to a tool the router would pick.
+- **Out:** `_facts(command)` adds at most one under `FACT`, only for a chat answer. A web-grounded answer never gets
+  one, so an old correction cannot beat a live result. A reply the router wrote is not used when one applies,
+  because the router was not told.
+- **Finding it** takes two steps. A distinctive word in common proposes up to two; an everyday one ("time", "best")
+  is not enough. Then the smart model says in one word whether the correction answers what is asked now
+  (`provider.yes`, about half a second, 4 s at most, and no answer means no). It judges what a correction is about, never
+  whether it is true. The very same question skips it. Without the second step a correction that was not about
+  the question made answers worse (`docs/evals/corrections.md`). A rewording with no word in common is missed.
+- Kept in `memory.json` (so in the backup), 200 at most, the oldest dropped first; correcting a question again
+  replaces it. `correction add` and `forget` are asked about once an agent run has read outside text.
+
+"From now on, keep answers short" is a `remember` note, sent with every chat answer; it used to get a promise
+and keep nothing.
+
 **Why the chat tier is told what it CAN do.** `_NO_TOOL_CLAIMS` said only what the model
 must not claim, so it filled the gap by guessing and guessed low: "can you download
 something for me" was answered "I can't directly download files from the internet or

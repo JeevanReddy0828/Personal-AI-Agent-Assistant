@@ -2431,6 +2431,20 @@ class BrowserRegressions(unittest.TestCase):
         self.assertEqual(page.locator(".msg").count(), 0, "the old question and answer stayed on screen")
         self.assertEqual(page.evaluate("curSession().msgs.length"), 0, "the old turn stayed in the saved chat")
 
+    def test_correct_this_answer_starts_the_sentence_on_the_last_reply_only(self):
+        from laptop_agent.corrections import correction_in
+
+        page = self.page
+        page.evaluate("""() => { newSession(); const s = curSession();
+            for (const n of ['first','second']) s.msgs.push({role:'user', text:n+' question', at:Date.now()}, {role:'bot', text:n+' answer', at:Date.now()});
+            loadSession(s.id); window.__sent = []; send = t => { window.__sent.push(t); }; }""")
+        page.locator(".msg.bot .wrongbtn").first.click()
+        self.assertEqual(page.input_value("#ta"), "", "an older reply was offered a correction that lands on the last")
+        page.locator(".msg.bot .wrongbtn").last.click()
+        page.keyboard.type("Canberra")
+        self.assertEqual(page.evaluate("window.__sent"), [], "it was sent before the user finished it")
+        self.assertEqual(correction_in(page.input_value("#ta")), "it's Canberra", "the server would not keep it")
+
     def test_chat_search_filters_by_what_was_said(self):
         page = self.page
         page.evaluate("""() => { newSession(); const s = curSession(); s.title = 'Weekend plans';

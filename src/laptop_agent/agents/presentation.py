@@ -224,6 +224,7 @@ class Presentation:
                 "Commands:",
                 "  remember <key> = <value>",
                 "  forget <key>",
+                "  corrections  ·  after a wrong answer: that's wrong, it's <the right one>  ·  correction add <question> :: <answer>  ·  forget correction <n>",
                 "  knowledge prune",
                 "  window <name> <position>",
                 "  windows",

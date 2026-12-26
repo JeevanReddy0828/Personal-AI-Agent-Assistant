@@ -8,8 +8,10 @@ from __future__ import annotations
 import re
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
+from laptop_agent import corrections
 from laptop_agent.access import current, is_personal
 from laptop_agent.agents.common import NL
 from laptop_agent.briefing import PROFILE_KEY
@@ -25,6 +27,7 @@ from laptop_agent.failures import record_failure
 from laptop_agent.model_status import BROKEN
 from laptop_agent.progress import report_progress
 from laptop_agent.safety import ApprovalDenied, ApprovalRequest, RiskLevel
+from laptop_agent.supervisor import group_of
 from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.calculator import looks_like_arithmetic
 from laptop_agent.tools.email import EmailDraft
@@ -515,17 +518,96 @@ class KnowledgeActions:
             )
         return "\n\n".join(parts)
 
-    def _facts(self) -> dict[str, object]:
+    def _facts(self, asked: str = "") -> dict[str, object]:
         """The profile as the chat model sees it, with the user's notes folded in.
 
         The model was given the profile alone, so "where did I park" after "remember that I
-        parked on level 3" was answered by a model that had never been told.
+        parked on level 3" was answered by a model that had never been told. With the question `asked`,
+        what the user corrected about one like it goes along too.
         """
         facts: dict[str, object] = dict(self.context.memory.get_profile())
         notes = [str(note) for note in (self.context.memory.dump().get("notes") or []) if str(note).strip()]
         if notes:
             facts["things_the_user_asked_me_to_remember"] = " | ".join(notes[-15:])[-1500:]
+        corrected = self._correction_for(asked) if asked else None
+        if corrected is not None:
+            facts[corrections.FACT] = corrections.as_fact(corrected)
+        if corrections.correction_in(asked):  # it said "Correction saved" above the app's own "I haven't kept that"
+            facts["about_this_message"] = (
+                "The user is correcting your last answer. Give the right answer briefly, and do not say whether it is "
+                "saved or remembered: the app says that itself, below your reply."
+            )
         return facts
+
+    def _correction_for(self, asked: str) -> dict | None:
+        """The correction that answers this question. Routing and answering both ask, so the last is kept."""
+        rows = self.context.memory.corrections()
+        last_asked, last_rows, found = self._correction_found
+        if (last_asked, last_rows) != (asked, rows):
+            found = corrections.applying(asked, rows, self._yes())
+            self._correction_found = (asked, rows, found)
+        return found
+
+    def _yes(self) -> Callable[[str], bool] | None:
+        """A one-word yes or no from a model: the smart tier, which was measured the better judge, else the fast."""
+        for planner, label in ((self.smart_planner, "smart"), (self.planner, "fast")):
+            yes = getattr(getattr(planner, "provider", None), "yes", None)
+            if yes is not None and self.model_status.should_attempt(label):
+                return yes
+        return None
+
+    def _tool_answers(self, question: str) -> bool:
+        return self.router.plan(question, "", {}).is_command or group_of(question)[0] != "unknown"
+
+    def _keep_correction(self, question: str, right: str) -> str:
+        """What to say about a correction: that it is kept, and how to undo it, or why it is not."""
+        if self._tool_answers(question):
+            return "I haven't kept that: one of my tools answers that, not a model, so a correction wouldn't reach it."
+        if not corrections.says_enough(question):
+            return (
+                f"I haven't kept that, because \"{question[:80]}\" doesn't say enough on its own. Tell me the whole "
+                "thing: `correction add <question> :: <right answer>`."
+            )
+        if self._needs_fresh_info(question):
+            return "I haven't kept that: it changes, so I look it up on the web each time."
+        if why := corrections.why_not(question, right):
+            return f"I haven't kept that, because {why}."
+        kept = corrections.keep(self.context.memory, question, right)
+        return (
+            f'Kept for next time you ask "{kept["question"]}": "{kept["right"]}". '
+            f"Say `forget correction {kept['number']}` to undo it."
+        )
+
+    def _correction_note(self, said: str, history: list[dict[str, str]] | None) -> str:
+        right = corrections.correction_in(said)
+        question = corrections.corrected_question(history) if right else ""
+        return self._keep_correction(question, right) if question else ""
+
+    def _correction_command(self, command: str, lowered: str) -> ToolResult | None:
+        """`corrections`, and `correction add <question> :: <right answer>`."""
+        if lowered == "corrections":
+            rows = self.context.memory.corrections()
+            if not rows:
+                return ToolResult.success(
+                    "You haven't corrected me yet. After an answer that's wrong, say \"that's wrong, it's …\".",
+                    corrections=[],
+                )
+            lines = [
+                f'- **#{row["number"]}** "{row["question"]}": {row["right"]} _({row["made"]})_'
+                for row in reversed(rows)
+            ]
+            return ToolResult.success(
+                f"{len(rows)} correction(s) I answer by. `forget correction <number>` drops one.\n\n"
+                + "\n".join(lines),
+                corrections=rows,
+            )
+        if not lowered.startswith("correction add "):
+            return None
+        question, _, right = (part.strip() for part in command[len("correction add ") :].partition("::"))
+        if not question or not right:
+            return ToolResult.failure("Use: correction add <question> :: <right answer>")
+        said = self._keep_correction(question, right)
+        return ToolResult.success(said) if said.startswith("Kept") else ToolResult.failure(said)
 
     @staticmethod
     def _briefing_by_remember(key: str) -> ToolResult | None:
@@ -593,6 +675,12 @@ class KnowledgeActions:
                 key = key[len(prefix) :].strip()
         if not key:
             return ToolResult.failure("Use: forget <key>  (for example: forget favourite editor)")
+        numbered = re.fullmatch(r"correction\s+(?:number\s+)?#?(\d{1,6})", key, re.IGNORECASE)
+        if numbered:
+            gone = self.context.memory.forget_correction(int(numbered.group(1)))
+            if gone is None:
+                return ToolResult.failure(f"There's no correction #{numbered.group(1)}. Say `corrections` to see them.")
+            return ToolResult.success(f'Forgotten: "{gone["question"]}": {gone["right"]}', forgot=[gone["question"]])
         # "forget my last note", "delete the last thing i told you".
         if re.fullmatch(
             r"(?:last|latest|newest|most\s+recent)\s+(?:note|thing(?:\s+i\s+(?:told|said)(?:\s+you)?)?)",

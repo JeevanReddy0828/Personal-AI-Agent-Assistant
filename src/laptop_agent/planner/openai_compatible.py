@@ -24,6 +24,8 @@ _HTTP_ATTEMPTS = 3
 _RETRY_DELAY = 0.8
 # Measured: an 8MB clip answered in 34s, so a video call gets longer than a chat turn.
 _VIDEO_TIMEOUT = 180.0
+# Spent before the answer starts. Measured on the smart model: 0.5 s median, 2.9 s at most.
+_YES_TIMEOUT = 4.0
 
 # A transport takes the chat-completions payload and returns the assistant's
 # message content string. Injectable so plan() can be tested without a network.
@@ -623,6 +625,22 @@ class OpenAICompatiblePlannerProvider:
             record_failure("llm/video", exc, model=self.model)
             return None
         return self._strip_reasoning(content).strip() or None
+
+    def yes(self, question: str) -> bool:
+        """A question answered YES or NO in one word; anything else, or no answer in time, is a no."""
+        payload: dict[str, object] = {
+            "model": self.model,
+            "max_tokens": 5,
+            "temperature": 0,
+            "messages": [{"role": "user", "content": question}],
+        }
+        self._apply_provider_params(payload, think=False)
+        try:
+            said = self._send(payload, timeout=_YES_TIMEOUT)
+        except (urllib.error.URLError, TimeoutError, KeyError, IndexError, json.JSONDecodeError, TypeError) as exc:
+            record_failure("llm/yes", exc, model=self.model)
+            return False
+        return (said or "").strip().upper().startswith("YES")
 
     def ping(self, on_failure: Callable[[str, str], None] | None = None) -> bool:
         """Tiny request to check the endpoint is reachable. Returns True on success."""

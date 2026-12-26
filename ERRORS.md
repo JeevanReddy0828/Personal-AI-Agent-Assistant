@@ -11,6 +11,10 @@ guard, with the date), and a session entry only when the line cannot carry the l
 ## Symptom index
 
 ### Tests and verification
+- **"That's wrong, it's X" was kept in every test and lost in the running app** -> the model router made a
+  command of it (`forget correction 1`), and the fake router in the tests always said "chat" -> a
+  correction of a chat answer skips the router (`test_corrections.py`, whose fake router now returns
+  commands). A fake that always agrees hides the step it stands for. (12-25)
 - **The code playground's "no network" test stayed green with the frame's own CSP removed** →
   it checked a plain `fetch`, which from the sandbox's opaque origin fails on CORS whatever the
   policy says, so it proved nothing about `default-src 'none'` → the test fetches with
