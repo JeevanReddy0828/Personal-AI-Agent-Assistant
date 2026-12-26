@@ -19,6 +19,9 @@ sessions must respect. See `CLAUDE.md` for the operating principles and the core
   builder starts from it, so a new field is added there and nowhere else.
 
 ## Decisions
+- 2026-12-25: **JARVIS does not read the vault's `Claude History` folder** (Jeevan's choice). It holds exported
+  Claude chats and sessions: personal, and big enough to bury the curated notes. `ObsidianVault._notes` drops it
+  for search, reading, listing and links; the audit still counts its names so links into it are not called broken.
 - 2026-12-25: **The page and the backend become two projects in this one repository, not two
   repositories** (Jeevan's choice), with one release and one server address. `contract/api.json` is what
   they share, held to both sides by `test_api_contract.py`. The page's source is in `ui/src/`; its

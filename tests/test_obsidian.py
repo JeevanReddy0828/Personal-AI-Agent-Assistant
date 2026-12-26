@@ -42,6 +42,26 @@ class ObsidianTests(unittest.TestCase):
         self.assertFalse(vault.status().ok)
         self.assertFalse(vault.search("x").ok)
 
+    def test_claude_history_is_hidden(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            vault = ObsidianVault(raw)
+            vault.save_note("Index", "Lease notes. See [[Old chat]].")
+            vault.save_note("Old chat", "Lease address is private.", folder="Claude History/Chats")
+            self.assertEqual(vault.status().data["note_count"], 1)
+            self.assertEqual([n["name"] for n in vault.list_notes().data["notes"]], ["Index"])
+            self.assertEqual([r["name"] for r in vault.search("lease").data["results"]], ["Index"])
+            self.assertFalse(vault.read_note("Old chat").ok)
+            context = vault.context_for("lease")
+            self.assertEqual(context.data["notes"], ["Index"])
+            self.assertNotIn("private", context.data["context"])
+            self.assertEqual(vault.audit().data["broken_links"], [])
+
+    def test_only_the_top_level_claude_history_folder_is_hidden(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            vault = ObsidianVault(raw)
+            vault.save_note("Kept", "Lease.", folder="Work/Claude History")
+            self.assertEqual([r["name"] for r in vault.search("lease").data["results"]], ["Kept"])
+
     def test_backlinks_and_note_detail(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             vault = ObsidianVault(raw)
