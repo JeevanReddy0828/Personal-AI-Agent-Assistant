@@ -192,7 +192,7 @@ own test in `tests/test_agent_limits.py`:
 | A run nobody watches | a scheduled run only reads and computes | rule `unattended` |
 | A day, across every run | 30 runs, 150 steps; kept in `agent_ledger.json`, reset at local midnight; unreadable, it fails closed | `AgentLedger`, `breaker:daily` |
 | One run at a time | a second run, from another tab or a schedule, is refused at once | `orchestrator._agent_running` |
-| Scheduled agents | at most hourly and at most 5; an older, more frequent one is not run | `_agent_schedule_refused`, `run_due_schedules` |
+| Scheduled agents | at most hourly and at most 5; an older, more frequent one is not run. A scheduled command cannot start a run, in a batch, skill or retry either: refused when added if it shows, and always when it runs | `_agent_schedule_refused`, `run_due_schedules`, `_starts_agent`, `_SCHEDULED_COMMAND` |
 | Kill switch | `agents off` refuses every run, team and scheduled agent, survives a restart and a new day; a run going stops at its next step; `agents on` lifts it. Neither is a step of a run (`DIRECT`) | `AgentLedger.set_off` |
 
 A stop from any of these, like every stop, still gives what the steps found.

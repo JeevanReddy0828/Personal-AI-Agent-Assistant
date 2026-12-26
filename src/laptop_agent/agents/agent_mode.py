@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import datetime
 
@@ -36,6 +37,14 @@ from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.codefix import CodeFixTool
 from laptop_agent.workflows import WorkflowStep
 
+# Set while a scheduled command runs. A part of a batch, a saved skill or a retry is known only when it
+# runs, and prose goes through the router, so the check made when the job is added cannot see them all.
+_SCHEDULED_COMMAND: ContextVar[bool] = ContextVar("scheduled_command", default=False)
+_AGENT_NEEDS_ITS_SCHEDULE = (
+    "An agent on a schedule is set with 'schedule agent <when> :: <goal>', which keeps it to "
+    "once an hour and a few schedules in all."
+)
+
 
 class AgentMode:
     def _run_terminal_command(self, expression: str) -> ToolResult:
@@ -50,6 +59,8 @@ class AgentMode:
         return self.context.terminal.run(cleaned)
 
     async def _run_autopilot(self, goal: str, commands: list[str]) -> ToolResult:
+        if _SCHEDULED_COMMAND.get():
+            return ToolResult.failure(_AGENT_NEEDS_ITS_SCHEDULE)
         cleaned_goal = goal.strip() or "autopilot"
         if not commands:
             return ToolResult.failure("Autopilot could not build a plan for that goal.", goal=cleaned_goal)
@@ -463,6 +474,9 @@ class AgentMode:
         goal = goal.strip()
         if not goal:
             return ToolResult.failure("Use: agent run <goal>  (e.g. 'agent run summarize the README and index it')")
+        # A job of kind "agent" is unattended, and held to its own schedule's limits already.
+        if _SCHEDULED_COMMAND.get() and not unattended:
+            return ToolResult.failure(_AGENT_NEEDS_ITS_SCHEDULE)
         # One agent run at a time across the app: two tabs, or a tab and a scheduled job, each started one.
         if not self._agent_running.acquire(blocking=False):
             return ToolResult.failure("Not started: another agent run is going. Wait for it to finish, or stop it.")
@@ -567,6 +581,31 @@ class AgentMode:
             agent=latest,
         )
 
+    def _starts_agent(self, spec: str) -> bool:
+        """Whether a command starts an agent run, itself or in a part of a batch or saved skill. What a
+        retry replays is decided when it runs, so `_SCHEDULED_COMMAND` alone refuses that one."""
+        waiting = [spec]
+        seen: set[str] = set()
+        while waiting:
+            command = " ".join(waiting.pop().lower().split())
+            if command in seen:  # a skill whose steps run itself
+                continue
+            seen.add(command)
+            head, _, rest = command.partition(" ")
+            if head in {"multi", "workflow"}:
+                waiting += rest.split(";;")
+            elif command.startswith("skill run "):
+                skill = self._skill_store().get(command[len("skill run ") :]) or {}
+                waiting += [str(step) for step in skill.get("commands") or []]
+            elif supervision.group_of(command)[1] in {
+                "agent run",
+                "agent team",
+                "autopilot",
+                "schedule agent",
+            }:
+                return True
+        return False
+
     def _schedule_add(self, kind: str, expression: str) -> ToolResult:
         # Expression: "<schedule> :: <command-or-goal>", e.g. "daily at 08:00 :: briefing".
         if "::" not in expression:
@@ -577,16 +616,8 @@ class AgentMode:
         when, spec = (part.strip() for part in expression.split("::", 1))
         # "schedule every minute :: agent run <goal>" ran an agent each minute with none of the
         # agent schedule's limits: no hourly floor, no cap, no unattended rule.
-        if kind == "command" and supervision.group_of(spec)[1] in {
-            "agent run",
-            "agent team",
-            "autopilot",
-            "schedule agent",
-        }:
-            return ToolResult.failure(
-                "An agent on a schedule is set with 'schedule agent <when> :: <goal>', which keeps it to "
-                "once an hour and a few schedules in all."
-            )
+        if (kind == "command" and self._starts_agent(spec)) or (kind == "agent" and _SCHEDULED_COMMAND.get()):
+            return ToolResult.failure(_AGENT_NEEDS_ITS_SCHEDULE)
         try:
             if kind == "agent":
                 refused = _agent_schedule_refused(parse_schedule(when), self.context.scheduler.list_jobs())
@@ -645,7 +676,11 @@ class AgentMode:
                     # Nobody is watching: no approval card would be answered, so it reads and computes only.
                     result = await self._run_agent(job.spec, unattended=True)
                 else:
-                    result = await self.handle(job.spec, _allow_planner=False)
+                    mark = _SCHEDULED_COMMAND.set(True)
+                    try:
+                        result = await self.handle(job.spec, _allow_planner=False)
+                    finally:
+                        _SCHEDULED_COMMAND.reset(mark)
                 status = "ok" if result.ok else "failed"
                 message = result.message
             except OperationCancelled:

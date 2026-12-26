@@ -738,6 +738,13 @@ guard, with the date), and a session entry only when the line cannot carry the l
   allowlist named only the latter → `MEDIA_HOSTS` holds exactly both, https and no port
   (`test_webpicture.py` `test_only_wikimedia_media_hosts_are_ever_fetched`). Found by a live
   call before wiring it in. (12-06)
+- **A scheduled batch could start an agent run every minute** (`schedule every minute :: multi agent run …`,
+  12-25) → `_schedule_add` judged only the job's own first words, so `multi`, `workflow`, `skill run` and
+  the retries carried a run past the hourly floor, the cap of 5 and the unattended rule (the daily caps,
+  one run at a time, the supervisor and the approval cards still held; autopilot, which runs only its
+  read-only list, has none of the run caps) → `_starts_agent` looks inside batches and skills when a job
+  is added, and `_SCHEDULED_COMMAND` refuses the run itself while a scheduled command is running, which
+  also covers prose, retries, a skill saved later and jobs already on disk (`test_agent_limits.py`).
 - **2026-12-06 audit, each held by a test that failed before its fix:** the approval card
   focused Approve, so an Enter meant for the chat approved it (focuses Deny,
   `test_browser_reminders.py`); `schedule every minute :: agent run …` escaped the agent
