@@ -906,6 +906,10 @@ guard, with the date), and a session entry only when the line cannot carry the l
   re-navigate after the first redirect; future + deadline + cancel. (09-28)
 
 ### Page and UI
+- **A risky step in agent or team mode was denied after two minutes with no card on screen** → the
+  server sent `approval` down `/api/agent`, but the page's agent reader handled only `step` and
+  `done` → `runAgent` passes it to `showApproval` (`test_browser_agent_approval.py`, failed before
+  the fix). (12-25)
 - **Replies stayed prose even when they held a ranking or a series, and a sequence diagram
   arrived as raw Mermaid** → the page could draw charts only from tool data, the prompt never
   asked for a table or chart, and `mermaidSvg` had no `sequenceDiagram` or `pie` → ```chart
