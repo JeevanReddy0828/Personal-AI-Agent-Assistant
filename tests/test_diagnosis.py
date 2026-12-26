@@ -432,10 +432,11 @@ class TurnFindingTests(Quiet):
         report = diagnose(orchestrator, [])
         [finding] = report.warnings
         self.assertEqual(finding.area, "Chat model slower than usual")
-        self.assertIn(
-            "4 of the last 5 replies asked of it were slow to start or fell back: 6.2 s to the first word, "
-            "usually 1.3 s (1 fell back or failed), since today at",
+        # An hour ago is yesterday in the first hour of a day, so the day is not written out here.
+        self.assertEqual(
             finding.detail,
+            "4 of the last 5 replies asked of it were slow to start or fell back: 6.2 s to the first word, "
+            f"usually 1.3 s (1 fell back or failed), since {diagnosis._since(SLOW.since)}.",
         )
         self.assertNotIn("response times", report.working)
 
