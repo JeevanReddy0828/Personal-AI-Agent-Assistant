@@ -890,6 +890,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
   `_drain_request_body` (bytes, not a flag). (09-17)
 - **Flaky phone pairing; two apps answering** → a second process bound the port →
   `_refuse_if_running`. (09-12)
+- **Closing the app within seconds of opening it left the process running** (Windows; 12 of 16
+  exits during torch's DLL load hung, one still there after 110 s; 0 of 9 without the warm-up) → Python shut down while the
+  `_warm_wake` or `warm_stt` daemon thread was importing Whisper → `_WHISPER_IMPORT` is held for that
+  import and taken at exit, so an import under way finishes first (about 9 s with the window already
+  gone, up to 13 s under load) and none starts later (`test_transcribe.py` `WhisperImportAtExitTests`). (12-25)
 - **ETag/304 never used; a token cacheable** → duplicate `no-store`; a directive that starts
   working is new behaviour → measure the real client; everything opted out says `private`. (09-19)
 - **A session outlives a reset or disable** → no credential epoch → sessions bind to it. (09-30)
