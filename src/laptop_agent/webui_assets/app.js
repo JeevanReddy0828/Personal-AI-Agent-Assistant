@@ -1575,6 +1575,7 @@ function routeLine(st){
               '<span class="tcmd">'+esc(st.command)+'</span><div class="tobs">'+esc(st.message)+'</div>';
             trace.appendChild(row);chat.scrollTop=chat.scrollHeight;
             trace.querySelector('.thead').innerHTML='<span class="gdot"></span> '+who+' · '+count+' step(s)…';}
+          else if(ev.type==='approval'){showApproval(ev.request);}
           else if(ev.type==='done'){reply=ev.message||'';trace.classList.add(ev.ok?'done':'fail');
             trace.querySelector('.thead').innerHTML='<span class="gdot"></span> '+who+' · '+(ev.ok?'done':'stopped');
             const ans=document.createElement('div');ans.className='md';ans.style.marginTop='8px';setMd(ans,reply);
