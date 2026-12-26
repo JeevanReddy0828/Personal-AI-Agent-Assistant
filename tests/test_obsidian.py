@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -141,7 +142,12 @@ class ObsidianTests(unittest.TestCase):
 
 class MetricsTests(unittest.TestCase):
     def test_metrics_shape(self) -> None:
-        m = system_metrics()
+        before = set(threading.enumerate())
+        # Unforced, Windows samples on a thread whose child process outlives the test and holds
+        # the runner's scratch folder as its working directory, so the folder cannot be deleted.
+        m = system_metrics(force=True)
+        started = set(threading.enumerate()) - before
+        self.assertEqual([thread.name for thread in started if thread.name == "metrics-refresh"], [])
         self.assertIn("cpu_percent", m)
         self.assertIn("ram_total_mb", m)
         self.assertIsInstance(m["gpus"], list)

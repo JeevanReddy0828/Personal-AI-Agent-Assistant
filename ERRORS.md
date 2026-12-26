@@ -80,6 +80,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   open was overwritten** → timestamp-only names collided, and approval resumed with stale
   source → create backups atomically with unique names, preserve the original bytes, and
   refuse if the script changes before or during backup (`test_codefix.py`). (10-18)
+- **A test file prints OK, then the process hangs or fails with WinError 32 deleting
+  `jarvis_tests_*`** (Windows) → a test left background work running at exit: `run_desktop()` with
+  `_warm_wake` live was still loading Whisper's torch DLLs (2 of 3 concurrent runs hung), and an
+  unforced `system_metrics()` left a probe process whose working directory was the scratch folder →
+  patch the warm-up, sample with `force=True`; both tests assert no such thread is left
+  (`test_hotkey.py`, `test_obsidian.py`). (12-25)
 - **A targeted run said OK, CI went red** → `run_tests.py` reads only its FIRST argument, and
   structural guards live elsewhere (`_handle` < 220 lines, `OTHER_BRANCHES`, page scans) →
   one file per invocation; full suite for orchestrator, dispatch, `access.py` or page changes. (10-01)
@@ -796,6 +802,15 @@ guard, with the date), and a session entry only when the line cannot carry the l
   was `DIRECT`; the others were unknown, so allowed in a run that had read nothing → both are
   `DIRECT`, and a test walks every orchestrator branch into a tool no run may use and requires its
   prefix to be `DIRECT` (`test_supervisor_matrix.py`).
+- **An agent run could turn agents off, or remove the user's scheduled jobs, with no card** (review of
+  `claude/self-watch`, 12-25) → `multi`, `workflow`, `skill run`, the retries and `schedule` were in no
+  supervisor group, so a run that had read nothing was allowed them, and `multi agents off ;; help` was
+  judged as one unknown command → they are `DIRECT`, whole: a part of a batch goes through the router,
+  so judging the parts would miss prose that becomes a command. `search web` (another name for
+  `web search`) was unknown too and did not taint the run → an unlisted step now taints it
+  (`test_a_batch_is_never_a_step`, `test_a_run_may_not_change_the_schedule`,
+  `test_an_unlisted_command_taints_the_run`; the branch walk in `test_supervisor_matrix.py` reads
+  `lowered in {…}` too).
 - **An agent run could shed its own taint by starting another run** (design review, 11-20) →
   `agent run`, `schedule agent` and `autopilot` were in no supervisor group, so a step could run
   them, and `agent run` built a fresh `Supervisor()` with no taint, refusals or repeats → they are

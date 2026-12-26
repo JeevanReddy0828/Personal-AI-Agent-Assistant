@@ -101,7 +101,9 @@ Moved unchanged from `CLAUDE.md` on 2026-10-06, when CLAUDE.md was cut to its co
   `delegate` goes strictly below the agent's *assigned* tier, judged so because a busy ultra is
   answered by smart; trust is still judged by the tier that wrote the step, so the backup cannot
   delegate. `agent run`, `agent team`, `schedule agent` and `autopilot` are `DIRECT`: before, a step
-  could start a fresh run with a clean supervisor. Audit: verdicts carry `run`/`parent`/`depth`,
+  could start a fresh run with a clean supervisor. So are batches (`multi`, `workflow`, `skill run`,
+  the retries), whose parts go through the router and so cannot be judged beforehand, and `schedule`,
+  whose jobs run outside any run. A step in no group taints the run, as a read does. Audit: verdicts carry `run`/`parent`/`depth`,
   each hand-off is an `agent_message` (`direction` task or result), and the saved run has
   `agents`. Children run one at a time; their steps go to the same `on_step` callback, marked with
   `agent`, `depth` and `tier` (the planner's steps carry its tier too). The page starts a team
