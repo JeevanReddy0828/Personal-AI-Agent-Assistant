@@ -503,6 +503,7 @@ the night the clocks go back.
 | The routing contract — phrasings that must reach their tool | `self check` |
 | Everything above in one report, with one call to each model | `diagnose` · Setup → **Run diagnosis** |
 | When something you asked for fails | the reply says what went wrong and what was done: tried again, a missing package installed (asks first), or written up · `repairs` lists what is waiting · "fix yourself" writes up the last request |
+| A bug in its own code | `repair fix <number>`: it writes a fix and a test, proves them in a sealed container and shows you the change · `repair apply <number>` puts it on a git branch for you to merge. Needs Docker Desktop running; it tells you the one image to download |
 | Specialists and parallel tasks | `agents` · `tasks` |
 | Recent audit events | `audit` |
 

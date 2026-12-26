@@ -146,12 +146,15 @@ CARDED = (
 # through the router, which can turn prose into a command not seen here, and a card refused inside it is never counted.
 # So is `schedule`: it removes the user's jobs, or adds one that runs later outside any run (`schedules` lists).
 # `knowledge clear` empties the index with no card.
+# `repair fix` and `repair apply` change this app's own code: only the owner starts those, never a run.
 DIRECT = (
     "run command",
     "terminal",
     "shell",
     "code run",
     "code fix",
+    "repair fix",
+    "repair apply",
     "file delete",
     "agent run",
     "agent team",

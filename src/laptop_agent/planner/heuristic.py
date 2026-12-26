@@ -360,6 +360,12 @@ _REPAIR_LIST = re.compile(
     r"|what\s+repairs\s+(?:are\s+(?:there|open|waiting)|do\s+you\s+have))\s*[?.!]*\s*$",
     re.IGNORECASE,
 )
+_REPAIR_NUMBERED = re.compile(
+    _POLITE + r"(?:(?P<fix>(?:fix|patch|(?:write|make)\s+(?:a|the)\s+(?:fix|patch)\s+for))"
+    r"|(?P<show>show(?:\s+me)?\s+the\s+(?:fix|patch)\s+for)|(?P<apply>(?:apply|use)\s+the\s+(?:fix|patch)\s+for))"
+    r"\s+(?:my\s+|your\s+|the\s+)?repair\s+(?:number\s+)?#?(?P<number>\d{1,6})\s*[?.!]*\s*$",
+    re.IGNORECASE,
+)
 _WATCH_LIST = re.compile(
     _POLITE + r"(?:what\s+(?:am\s+i|are\s+you)\s+watching|(?:show|list)(?:\s+me)?\s+(?:my|the)\s+watch(?:es|\s+list)"
     r"|what\s+(?:watches|alerts)\s+(?:do\s+i\s+have|are\s+(?:on|set)))\s*[?.!]*\s*$",
@@ -2937,6 +2943,10 @@ class HeuristicPlannerProvider:
             return self._command("repair last", "User wants what just failed repaired.", 0.88)
         if _REPAIR_LIST.match(text or ""):
             return self._command("repairs", "User asks what needs repairing.", 0.9)
+        numbered = _REPAIR_NUMBERED.match(text or "")
+        if numbered:
+            verb = next(name for name in ("fix", "show", "apply") if numbered.group(name))
+            return self._command(f"repair {verb} {numbered.group('number')}", "User names a repair of mine.", 0.9)
         if _WATCH_HEALTH.match(text or ""):
             return self._command("watch health", "User wants the laptop's health watched.", 0.88)
         if _WATCH_LIST.match(text or ""):

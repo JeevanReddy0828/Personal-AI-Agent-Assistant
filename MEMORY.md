@@ -23,12 +23,17 @@ sessions must respect. See `CLAUDE.md` for the operating principles and the core
   repositories** (Jeevan's choice), with one release and one server address. `contract/api.json` is what
   they share, held to both sides by `test_api_contract.py`. Moving the page to `ui/` and the package to
   `backend/` is planned, not started, and the `backend/` move needs its own yes from him.
+- 2026-12-25: **JARVIS may write a fix for its own code, and only that** (Jeevan: "start on letting it patch
+  its own code"). `repair fix <n>` proves it in a sealed Docker container, `repair apply <n>` puts it on a
+  branch; he reads it, merges it and restarts. No container means no patch, never a run on the laptop. It may
+  not touch `self_patch.PROTECTED`; add a file there when it starts to guard something. Agents, jobs and
+  personal accounts cannot start it.
 - 2026-12-25: **JARVIS repairs at the moment something fails, never on a timer** (Jeevan: "not every 15
   minutes. Whenever there's any action it wants to do ... diagnose and then repair it and then give me
   an update"). `repair.py`: one repair a turn, chosen by a flag the failing tool sets, never by its
   words; a refusal, Stop, a job's step and anything half done are left alone. A bug in its own code, or
-  an action it has no tool for, is **written up for Claude Code, not patched**: there is nowhere sealed
-  to run a patch it wrote itself, and it never merges, pushes or swaps its own code. Learning from its
+  an action it has no tool for, is **written up**, and nothing is patched unless he asks (above). It
+  never merges, pushes or swaps its own code. Learning from its
   answers is still his to choose.
 - 2026-12-04: **The backup tier may be a pool of free providers** (Jeevan: "99.99% i want free
   models"). `LAPTOP_AGENT_BACKUP_POOL` lists them in order (OpenRouter, Groq, Cloudflare, or any
