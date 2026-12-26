@@ -6,6 +6,9 @@ from pathlib import Path
 from laptop_agent.terms import words
 from laptop_agent.tools.base import ToolResult
 
+# Exported Claude chats and sessions: private, and large enough to bury the curated notes.
+HIDDEN_FOLDER = "Claude History"
+
 
 class ObsidianVault:
     """Read, search, and write notes in a local Obsidian vault (a folder of .md files).
@@ -132,7 +135,7 @@ class ObsidianVault:
         if not self.available():
             return self.status()
         notes = self._notes()
-        resolvable = {n.stem.lower() for n in notes}
+        resolvable = {n.stem.lower() for n in self._all_notes()}
         for note in notes:
             for alias in _frontmatter(note.read_text(encoding="utf-8", errors="replace"))["aliases"]:
                 resolvable.add(alias.lower())
@@ -235,10 +238,15 @@ class ObsidianVault:
         target.write_text(updated, encoding="utf-8")
         return ToolResult.success("Saved to vault memory.", rel=str(target.relative_to(self.vault_path)))
 
-    def _notes(self) -> list[Path]:
+    def _all_notes(self) -> list[Path]:
         if not self.vault_path:
             return []
         return sorted(p for p in self.vault_path.rglob("*.md") if ".obsidian" not in p.parts)
+
+    def _notes(self) -> list[Path]:
+        return [
+            p for p in self._all_notes() if p.relative_to(self.vault_path).parts[0].lower() != HIDDEN_FOLDER.lower()
+        ]
 
     def _resolve(self, name: str) -> Path | None:
         stem = name.strip().removesuffix(".md").lower()

@@ -19,6 +19,9 @@ sessions must respect. See `CLAUDE.md` for the operating principles and the core
   builder starts from it, so a new field is added there and nowhere else.
 
 ## Decisions
+- 2026-12-25: **JARVIS does not read the vault's `Claude History` folder** (Jeevan's choice). It holds exported
+  Claude chats and sessions: personal, and big enough to bury the curated notes. `ObsidianVault._notes` drops it
+  for search, reading, listing and links; the audit still counts its names so links into it are not called broken.
 - 2026-12-25: **It learns from what the user corrects, never from its own opinion of its answers** (Jeevan: "start
   on learning from its own answers"). A model asked twice disagrees with itself too often to be the judge
   (`docs/evals/tier_outcome_labels.md`). A typed correction is kept without a card, like `remember`. There is no
