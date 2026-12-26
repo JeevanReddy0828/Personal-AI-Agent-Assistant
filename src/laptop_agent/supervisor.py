@@ -122,6 +122,8 @@ GUARDED = (
 # CARDED: its own tool already asks at HIGH or CRITICAL, so a second card would add nothing.
 CARDED = (
     "download",
+    "file create",
+    "file draft",
     "file move",
     "file copy",
     "file rename",

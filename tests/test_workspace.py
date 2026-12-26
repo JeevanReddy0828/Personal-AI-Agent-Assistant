@@ -302,7 +302,7 @@ class ReviewOf282Tests(unittest.TestCase):
                 return "ok"
 
         holder = AgentOrchestrator.__new__(AgentOrchestrator)
-        holder.smart_planner = None
+        holder.smart_planner = holder.fallback_planner = None
         holder.planner = type("Planner", (), {"provider": Provider()})()
         holder._build_document_writer()("x")
         self.assertEqual(asked, [4096])

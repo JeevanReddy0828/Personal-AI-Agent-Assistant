@@ -44,6 +44,98 @@ def _ms(seconds: float) -> int:
     return int(round(seconds * 1000))
 
 
+# When the assistant counts as slower than its own usual (`slowdowns`). Replayed over two months of
+# real turns: a slower median alone missed the outage of 2026-11-11, where two replies took 23-29 s
+# and the next two fell back, and a plain "twice the usual" fired falsely 4 to 14 times per 200 turns.
+# So a turn is bad when it fell back, failed or was far past the usual, and most of the last few must be.
+RECENT_TURNS = 5
+BAD_TO_OPEN = 4
+BAD_TO_CLOSE = 1
+BASELINE_TURNS = 60
+MIN_BASELINE = 15
+SLOWER_BY_MS = 1000
+# Before there is a baseline, the wait after which chat gives a tier up (chat_tiers.FIRST_WORD_SECONDS;
+# a test holds them together).
+NO_BASELINE_MS = 12_000
+RECENT_SPAN = timedelta(days=7)  # five turns spread over a month say nothing about now
+STILL_CURRENT = timedelta(days=1)
+_SERIES_KEPT = 400
+
+
+@dataclass(frozen=True)
+class Slowdown:
+    """One kind of wait that is worse than its own usual, and the turns that say so."""
+
+    series: str  # "chat" (time to the first word), "routing" or "voice"
+    tier: str  # the tier asked for, for chat
+    since: datetime
+    bad: int
+    fell_back: int
+    turns: int
+    now_ms: int | None
+    usual_ms: int | None
+    baseline: int
+
+
+@dataclass(frozen=True)
+class _Wait:
+    at: datetime
+    ms: int | None
+    failed: bool
+
+
+def _middle(values: list[int]) -> int | None:
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    half = len(ordered) // 2
+    return ordered[half] if len(ordered) % 2 else (ordered[half - 1] + ordered[half]) // 2
+
+
+def _too_long(usual: list[int], series: str) -> float:
+    """The wait past which a turn is bad: twice the usual, a second over it and past nine in ten."""
+    if len(usual) < MIN_BASELINE:
+        return NO_BASELINE_MS if series == "chat" else float("inf")
+    middle = _middle(usual) or 0
+    ninth = sorted(usual)[int(0.9 * len(usual))]
+    return max(2 * middle, middle + SLOWER_BY_MS, ninth)
+
+
+def _slowdown(series: str, tier: str, waits: list[_Wait], now: datetime) -> Slowdown | None:
+    """Walk one series oldest first and return the slowdown still open at its end, if any.
+
+    The usual is taken from before the slowdown began, so a slow week does not become the usual that
+    hides it - until it has lasted BASELINE_TURNS turns, when it is how things are now."""
+    opened: int | None = None
+    found: Slowdown | None = None
+    for end in range(RECENT_TURNS, len(waits) + 1):
+        window = waits[end - RECENT_TURNS : end]
+        if opened is not None and end - opened > BASELINE_TURNS:
+            opened = None
+        start = end - RECENT_TURNS if opened is None else opened
+        usual = [w.ms for w in waits[max(0, start - BASELINE_TURNS) : start] if w.ms is not None and not w.failed]
+        limit = _too_long(usual, series)
+        bad = [w.failed or (w.ms is not None and w.ms > limit) for w in window]
+        if window[-1].at - window[0].at > RECENT_SPAN or sum(bad) <= BAD_TO_CLOSE:
+            opened = None
+        elif opened is None and sum(bad) >= BAD_TO_OPEN:
+            opened = end - RECENT_TURNS + bad.index(True)
+        found = None
+        if opened is not None:
+            found = Slowdown(
+                series=series,
+                tier=tier,
+                since=waits[opened].at,
+                bad=sum(bad),
+                fell_back=sum(w.failed for w in window),
+                turns=RECENT_TURNS,
+                now_ms=_middle([w.ms for w in window if w.ms is not None]),
+                usual_ms=_middle(usual) if len(usual) >= MIN_BASELINE else None,
+                baseline=len(usual),
+            )
+    return found if found is not None and now - waits[-1].at <= STILL_CURRENT else None
+
+
 @dataclass
 class TurnTrace:
     """One turn's timing. Build with ``start()``, mark phases, then ``finish()``."""
@@ -313,6 +405,26 @@ class TraceStore:
                 if timing.get(name) is not None:
                     row[name][bisect_left(LATENCY_BUCKETS, timing[name])] += 1
         return [rows[key] for key in sorted(rows)]
+
+    @synchronized
+    def slowdowns(self, now: datetime | None = None) -> list[Slowdown]:
+        """Each wait that is worse than this assistant's own usual: the first word of a chat reply
+        (per tier asked for), working out what was asked, and a voice turn. Read from the timing log
+        alone, so it costs no model call. Tool time is left out: it includes the time an approval
+        card waits for the user."""
+        waits: dict[tuple[str, str], list[_Wait]] = {}
+        for timing in sorted(self._timings(), key=lambda timing: timing["at"]):
+            at, kind = timing["at"], timing["kind"]
+            failed = bool(timing["degraded"]) or not timing["ok"]
+            if kind == "chat" and timing["tier"] and (timing.get("ttft_ms") is not None or failed):
+                waits.setdefault(("chat", timing["tier"]), []).append(_Wait(at, timing.get("ttft_ms"), failed))
+            if timing.get("route") == "llm" and timing.get("route_ms") is not None:
+                waits.setdefault(("routing", ""), []).append(_Wait(at, timing["route_ms"], False))
+            if kind == "voice" and timing.get("total_ms") is not None:
+                waits.setdefault(("voice", ""), []).append(_Wait(at, timing["total_ms"], False))
+        moment = now or datetime.now(UTC)
+        found = (_slowdown(series, tier, rows[-_SERIES_KEPT:], moment) for (series, tier), rows in waits.items())
+        return [slowdown for slowdown in found if slowdown is not None]
 
     @synchronized
     def recent(self, limit: int = 25) -> list[dict[str, object]]:

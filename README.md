@@ -87,7 +87,7 @@ developers on separate branches, under the rules in [AGENTS.md](AGENTS.md), with
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/self-check.jpg" alt="The routing self-check passing"><br>
-<sub><b>A self-check that can fail.</b> <code>self check</code> runs 291 phrasings through the real router: each must reach its tool, and none may grab ordinary prose.</sub></td>
+<sub><b>A self-check that can fail.</b> <code>self check</code> runs 294 phrasings through the real router: each must reach its tool, and none may grab ordinary prose.</sub></td>
 <td width="50%"><img src="docs/screenshots/latency.jpg" alt="The latency report"><br>
 <sub><b>Measured, in the app.</b> <code>latency</code> reports medians from the turns it traced. Here: commands in 6 ms, and no turn paid an extra model call just to be classified.</sub></td>
 </tr>
@@ -103,7 +103,7 @@ All screenshots come from a throwaway instance with its own port and data folder
 |---|---|
 | It is tested | **2,900 unit tests** on Windows and Linux × Python 3.11 and 3.13, plus **167 Chromium tests** of the real page, on every pull request ([CI](https://github.com/JeevanReddy0828/Personal-AI-Agent-Assistant/actions/workflows/ci.yml); counts from the 2026-12-07 run on `main`). |
 | Everyday requests do not wait on a model | 92% of 300 recorded turns were routed without one; the `latency` screenshot above shows commands at a 6 ms median. |
-| Routing keeps its word | `self check`: 291 phrasings, every one reaching its tool, none taking over ordinary chat. It runs in the app, against the real router. |
+| Routing keeps its word | `self check`: 294 phrasings, every one reaching its tool, none taking over ordinary chat. It runs in the app, against the real router. |
 | A slow model does not hold you up | A tier that has not started answering in **12 s** is left for the next one and skipped for a minute. Live on 2026-11-11, the fast and smart tiers took 23–30 s to start. |
 | Agents cannot run wild | Every agent step goes through a rule-based supervisor. No model judges another model. Each limit below has its own test in `tests/test_agent_limits.py`. |
 | Risky actions ask first | Every tool has a risk level. Changes, downloads, commands and anything leaving the laptop raise an approval card. A timeout denies. |
@@ -502,6 +502,7 @@ the night the clocks go back.
 | Every caught-and-swallowed failure, with its reason | `failures` · "what broke" · `GET /api/failures` |
 | The routing contract — phrasings that must reach their tool | `self check` |
 | Everything above in one report, with one call to each model | `diagnose` · Setup → **Run diagnosis** |
+| When something you asked for fails | the reply says what went wrong and what was done: tried again, a missing package installed (asks first), or written up · `repairs` lists what is waiting · "fix yourself" writes up the last request |
 | Specialists and parallel tasks | `agents` · `tasks` |
 | Recent audit events | `audit` |
 

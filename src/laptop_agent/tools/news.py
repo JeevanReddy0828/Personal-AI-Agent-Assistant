@@ -158,7 +158,8 @@ class NewsTool:
         if not unique:
             return ToolResult.failure(
                 f"I could not reach the news feeds{' for ' + subject if subject else ''} just now. "
-                "Try again in a moment."
+                "Try again in a moment.",
+                retry="network",
             )
 
         # Depth for the first few: a headline says what happened, the article says how.

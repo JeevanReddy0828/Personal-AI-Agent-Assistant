@@ -474,7 +474,10 @@ Subsystems: decisions.py (the chat tier choice as a fixed pipeline of steps - co
             storage, the routing contract, the last hour's failures and traces, then one
             live call to each model tier (a refusal tried once more) and a web search, ranked
             problem before warning.
+            `turn_findings` is the offline part looked at after a chat turn.
             See "Run diagnosis" in web-server.md),
+        repair.py (`Repairs`: what a failed request gets; `repairs`, `repair last`, `repair done <n>`.
+            See "When a request fails" in orchestrator.md),
         approvals.py (ApprovalBroker: bridges the blocking approval gate to an HTTP
             answer so a risky action can be approved **in the web app**. The browser could
             not answer the gate, so `_guarded_approval` auto-denied everything above

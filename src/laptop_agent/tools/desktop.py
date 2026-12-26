@@ -202,7 +202,7 @@ class DesktopTool:
             try:
                 import PIL  # type: ignore  # noqa: F401
             except ImportError:
-                return ToolResult.failure("Screenshot support requires: pip install pillow")
+                return ToolResult.failure("Screenshot support requires: pip install pillow", missing="pillow")
             backend = _capture_what_the_user_sees
 
         target = Path(output_path).expanduser().resolve()

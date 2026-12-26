@@ -231,6 +231,8 @@ ROUTING_CONTRACT: tuple[tuple[str, str, str], ...] = (
     ("take the news out of my briefing", "briefing remove", "same"),
     ("what's in my briefing?", "briefing format", "same"),
     ("jarvis, brief me", "briefing", "'brief me' alone asks for the briefing"),
+    ("fix yourself", "repair last", "write up what just failed"),
+    ("create a file called notes.txt on my desktop", "file create", "a plain file, not a folder or a document"),
     ("move report.pdf to my desktop", "file move", "a file, moved and undoable, not the shell"),
     ("what's wrong with you?", "diagnose", "answered by a chat model that cannot see its own state"),
     ("can you diagnose yourself", "diagnose", "only the bare word `diagnose` ran a check"),
@@ -248,6 +250,7 @@ ROUTING_CONTRACT: tuple[tuple[str, str, str], ...] = (
 # real routing rule was, or nearly was, wrong about — they are regression fuel, not
 # decoration.
 MUST_STAY_CHAT: tuple[tuple[str, str], ...] = (
+    ("create a file upload form in react", "code to write in the chat, not a file on this laptop"),
     ("record a podcast about space", "not a voice capture instruction"),
     ("how much ram do i need for gaming", "advice, not this machine"),
     ("how much memory does a 4k movie take", "knowledge, not this machine"),

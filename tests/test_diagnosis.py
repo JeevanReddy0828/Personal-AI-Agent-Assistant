@@ -9,6 +9,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,12 +18,12 @@ from unittest.mock import MagicMock, patch
 from agent_patches import patch_agents
 
 from laptop_agent import diagnosis
-from laptop_agent.diagnosis import Probe, diagnose, run_probes
+from laptop_agent.diagnosis import Probe, diagnose, model_advice, run_probes, turn_findings
 from laptop_agent.model_status import BROKEN, DEGRADED, ModelStatus
 from laptop_agent.safety import ApprovalDenied
 from laptop_agent.selfcheck import Check
 from laptop_agent.tools.base import ToolResult
-from laptop_agent.tracing import TraceStore, TurnTrace
+from laptop_agent.tracing import Slowdown, TraceStore, TurnTrace
 
 
 class Provider:
@@ -62,11 +63,14 @@ class Search:
 
 class Traces:
     def __init__(self, **stats) -> None:
-        self.stats, self.since = stats, None
+        self.stats, self.since, self.slower = stats, None, []
 
     def summary(self, since=None) -> dict[str, object]:
         self.since = since
         return dict(self.stats)
+
+    def slowdowns(self, now=None) -> list[Slowdown]:
+        return list(self.slower)
 
 
 def tier(provider: Provider | None) -> SimpleNamespace | None:
@@ -349,6 +353,92 @@ class OfflineTests(Quiet):
         self.assertEqual([f.severity for f in report.findings], ["problem", "warning"])
         self.assertEqual((report.status, report.verdict), ("fail", "1 problem and 1 warning."))
         self.assertTrue(report.markdown().startswith("**Self-diagnosis: 1 problem and 1 warning.**"))
+
+
+SLOW = Slowdown(
+    series="chat",
+    tier="fast",
+    since=datetime.now(UTC) - timedelta(hours=1),
+    bad=4,
+    fell_back=1,
+    turns=5,
+    now_ms=6200,
+    usual_ms=1300,
+    baseline=40,
+)
+
+
+class TurnFindingTests(Quiet):
+    """What a turn may say about the assistant itself, under the reply."""
+
+    def test_nothing_is_ever_asked_of_a_model_or_the_web(self) -> None:
+        providers = [Provider((BROKEN, "gone (m) - HTTP 410")), Provider(), Provider(), Provider(), Provider()]
+        search = Search()
+        orchestrator = agent(*providers, search=search)
+        self.assertEqual(turn_findings(orchestrator), [])
+        orchestrator.model_status.record("fast", False, reason=BROKEN, detail="gone (m) - HTTP 410")
+        orchestrator.traces.slower = [SLOW]
+        self.assertEqual(len(turn_findings(orchestrator)), 2)
+        self.assertEqual([provider.calls for provider in providers], [0] * 5)
+        self.assertEqual(search.threads, [])
+
+    def test_a_broken_tier_says_since_when_and_never_its_model_id(self) -> None:
+        orchestrator = agent(ultra=Provider())
+        orchestrator.model_status.record("ultra", False, reason=BROKEN, detail="retired (secret/model-x) - HTTP 410")
+        [finding] = turn_findings(orchestrator)
+        self.assertEqual((finding.severity, finding.area, finding.key), ("problem", "Deep model", "tier:ultra:broken"))
+        self.assertIn("Since today at", finding.detail)
+        self.assertTrue(finding.since)
+        self.assertNotIn("secret", finding.detail + str(finding.fix))
+
+    def test_a_broken_tier_that_is_no_longer_configured_is_not_told(self) -> None:
+        orchestrator = agent(fast=Provider())
+        orchestrator.model_status.record("ultra", False, reason=BROKEN, detail="HTTP 410")
+        self.assertEqual(turn_findings(orchestrator), [])
+
+    def test_a_busy_model_is_left_to_the_reply_that_fell_back(self) -> None:
+        orchestrator = agent(fast=Provider())
+        orchestrator.model_status.record("fast", False, reason=DEGRADED, detail="HTTP 503")
+        self.assertEqual(turn_findings(orchestrator), [])
+        self.assertIn("HTTP 503", model_advice(orchestrator))
+
+    def test_advice_for_models_that_say_nothing_is_to_wait(self) -> None:
+        self.assertIn("try again in a minute", model_advice(agent(fast=Provider())))
+
+    def test_a_check_that_cannot_run_is_told_and_the_others_still_run(self) -> None:
+        orchestrator = agent(fast=Provider())
+        orchestrator.traces.slower = [SLOW]
+        with patch.object(diagnosis, "storage_warnings", side_effect=RuntimeError("no disk")):
+            keys = [finding.key for finding in turn_findings(orchestrator)]
+        self.assertEqual(keys, ["check:storage", "slow:chat:fast"])
+
+    def test_a_tier_that_is_not_set_up_is_never_slow(self) -> None:
+        orchestrator = agent(smart=Provider())
+        orchestrator.traces.slower = [SLOW, replace(SLOW, series="voice", tier="")]
+        self.assertEqual([finding.key for finding in turn_findings(orchestrator)], ["slow:voice:"])
+
+    def test_a_timing_log_that_cannot_be_read_does_not_end_the_diagnosis(self) -> None:
+        orchestrator = agent(fast=Provider())
+        with patch.object(orchestrator.traces, "slowdowns", side_effect=PermissionError("in use")):
+            report = diagnose(orchestrator, [])
+        self.assertIn("I could not check my response times.", [finding.detail for finding in report.warnings])
+        self.assertNotIn("response times", report.working)
+
+    def test_a_slowdown_reads_as_now_against_usual_and_is_in_the_full_diagnosis_too(self) -> None:
+        traces = Traces(turns=8, chat_turns=8, median_ttft_ms=900, llm_routed_pct=0.0, failed=0)
+        orchestrator = agent(fast=Provider(), traces=traces)
+        self.assertIn("response times", diagnose(orchestrator, []).working)
+        orchestrator.traces.slower = [SLOW]
+        report = diagnose(orchestrator, [])
+        [finding] = report.warnings
+        self.assertEqual(finding.area, "Chat model slower than usual")
+        # An hour ago is yesterday in the first hour of a day, so the day is not written out here.
+        self.assertEqual(
+            finding.detail,
+            "4 of the last 5 replies asked of it were slow to start or fell back: 6.2 s to the first word, "
+            f"usually 1.3 s (1 fell back or failed), since {diagnosis._since(SLOW.since)}.",
+        )
+        self.assertNotIn("response times", report.working)
 
 
 class CommandTests(Quiet):

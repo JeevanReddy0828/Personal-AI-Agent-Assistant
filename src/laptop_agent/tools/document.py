@@ -306,11 +306,14 @@ def _write_pptx(md: str, out_path: Path) -> ToolResult:
     except ImportError as exc:
         return ToolResult.failure(
             f"PowerPoint export needs python-pptx and could not import it ({exc}). "
-            "Run: pip install python-pptx. Ask for it as a PDF instead and it works now."
+            "Run: pip install python-pptx. Ask for it as a PDF instead and it works now.",
+            missing="python-pptx",
         )
     title, slides = deck_outline(md)
     if not slides:
-        return ToolResult.failure("The model did not return anything slide-shaped. Try again, or narrow the request.")
+        return ToolResult.failure(
+            "The model did not return anything slide-shaped. Try again, or narrow the request.", retry="model"
+        )
     deck = Presentation()
     cover = deck.slides.add_slide(deck.slide_layouts[0])
     cover.shapes.title.text = title
@@ -448,12 +451,14 @@ class DocumentTool:
             prompt = template.format(spec=request)
             body = (self._writer or (lambda _: ""))(prompt + _length_rule(pages, (pages or 0) * WORDS_PER_PAGE)) or ""
         except Exception as exc:  # a model outage must not raise out of a tool
-            return ToolResult.failure(f"The model could not write that document: {exc}")
+            return ToolResult.failure(f"The model could not write that document: {exc}", retry="model")
         # The model call does not see Stop, so a stopped turn got its document saved anyway.
         check_cancelled()
         body = body.strip()
         if not body:
-            return ToolResult.failure("The model returned an empty document. Try again, or narrow the request.")
+            return ToolResult.failure(
+                "The model returned an empty document. Try again, or narrow the request.", retry="model"
+            )
 
         title = _title_of(body, request[:80])
         out_path = reserve_new_path(self.directory, f"{_slug(title)}-{int(time.time())}", f".{chosen}")

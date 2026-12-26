@@ -220,6 +220,8 @@ class Routing:
         "summarize youtube",
         "organize folder",
         "scan files",
+        "file create",
+        "file draft",
         "file move",
         "file copy",
         "file rename",
@@ -349,6 +351,10 @@ class Routing:
         if prefix is None:
             return planned
         target = command[len(prefix) :].strip()
+        if prefix in {"file create", "file draft"}:
+            # The name alone must be the user's: what goes in the file is new by nature, and nearly every
+            # sentence shares a word with it.
+            target = re.split(r"\s+in\s+|::", target, maxsplit=1)[0]
         tokens = self._target_tokens(target)
         if not tokens:
             return planned
@@ -1135,6 +1141,11 @@ class Routing:
             # _allow_planner=False stops a planned command from re-triggering the planner,
             # which would let an LLM loop or double-call itself.
             result = await self.handle(command, _allow_planner=False, history=history_turns)
+            result = await self._repairs().mend(
+                command.strip().split(" ", 1)[0].lower(),
+                result,
+                lambda: self.handle(command, _allow_planner=False, history=history_turns),
+            )
         except BaseException as exc:
             # handle() turns every Exception into a result; what still escapes - Stop, a session
             # that ended, a refused approval - left this specialist working.

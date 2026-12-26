@@ -44,6 +44,7 @@ from laptop_agent.model_status import ModelStatus
 from laptop_agent.planner import HeuristicPlannerProvider, Planner
 from laptop_agent.planner.core import PlanDecision
 from laptop_agent.planner.heuristic import SMALL_TALK
+from laptop_agent.repair import Repairs, repairable_turn
 from laptop_agent.safety import ApprovalDenied
 from laptop_agent.skills import SkillStore
 from laptop_agent.tools import clipboard as clipboard_tools
@@ -183,6 +184,7 @@ class AgentOrchestrator(
         self._news_tool_cache: NewsTool | None = None
         self._calendar_tool_cache: CalendarTool | None = None
         self._watches_cache: Watches | None = None
+        self._repairs_cache: Repairs | None = None
         self._document_tool_cache: DocumentTool | None = None
         self._workspace_tool_cache: WorkspaceTool | None = None
         self._calculator_cache: CalculatorTool | None = None
@@ -226,23 +228,29 @@ class AgentOrchestrator(
             # A top-level command with no routing: an agent step, an autopilot step, a
             # scheduled job. Untraced, but held to the same promise as a user's turn.
             try:
-                return await self._handle(text, _allow_planner, history, on_token)
+                with repairable_turn(job=True):
+                    return await self._handle(text, _allow_planner, history, on_token)
             except ApprovalDenied:
                 raise
             except Exception as exc:
                 return self._unexpected_failure(exc, text.strip().split(" ", 1)[0].lower())
+        with repairable_turn() as turn:
+            result = await self._traced_turn(text, history, on_token, mine=turn is not None)
+            return result if turn is None else self._with_update(text, result, turn.notes, on_token)
+
+    async def _traced_turn(self, text: str, history: list[dict[str, str]] | None, on_token, mine: bool) -> ToolResult:
+        """One turn, timed. A bug it hits is diagnosed when it is the user's own (`mine`), not a job's step."""
         trace = TurnTrace()
         token = begin_trace(trace)
         try:
-            result = await self._handle(text, _allow_planner, history, self._traced_tokens(on_token, trace))
+            result = await self._handle(text, True, history, self._traced_tokens(on_token, trace))
             trace.finish(result.ok)
-            return result
         except ApprovalDenied:
             trace.finish(False)
             raise
         except Exception as exc:
             trace.finish(False)
-            return self._unexpected_failure(exc, trace.verb or "")
+            result = self._unexpected_failure(exc, trace.verb or "", text if mine else "")
         finally:
             end_trace(token)
             if not trace.verb and trace.route_source in ("", "direct"):
@@ -257,8 +265,9 @@ class AgentOrchestrator(
                 self.traces.add(trace)
             except OSError:
                 pass  # a trace is diagnostics; never fail a turn over one
+        return result
 
-    def _unexpected_failure(self, exc: Exception, verb: str) -> ToolResult:
+    def _unexpected_failure(self, exc: Exception, verb: str, asked: str = "") -> ToolResult:
         """The last line of defence: whatever a tool raised, the user gets an answer.
 
         Fuzzing every command prefix with hostile arguments found 21 ways to raise out of
@@ -275,6 +284,10 @@ class AgentOrchestrator(
         )
         if unusable:
             return ToolResult.failure(_UNUSABLE_PATH, error=type(exc).__name__)
+        # A user's own turn is diagnosed; an agent's step or a job keeps the plain error.
+        found = self._repairs().bug(exc, verb, asked) if asked else ""
+        if found:
+            return ToolResult.failure(f"Sorry, that didn't work. {found}", error=type(exc).__name__)
         detail = " ".join(str(exc).split())[:200] or type(exc).__name__
         return ToolResult.failure(
             f"Sorry — that failed with an unexpected error ({type(exc).__name__}: {detail}). "
@@ -338,6 +351,9 @@ class AgentOrchestrator(
                 handled = await dispatch(self, command, lowered, history_turns)
                 if handled is not None:
                     if _allow_planner:
+                        handled = await self._repairs().mend(
+                            lowered.split(" ", 1)[0], handled, lambda: self._handle(command, False, history_turns)
+                        )
                         emit_step("route", source="direct", ok=handled.ok)
                     return handled
 

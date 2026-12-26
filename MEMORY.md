@@ -19,6 +19,13 @@ sessions must respect. See `CLAUDE.md` for the operating principles and the core
   builder starts from it, so a new field is added there and nowhere else.
 
 ## Decisions
+- 2026-12-25: **JARVIS repairs at the moment something fails, never on a timer** (Jeevan: "not every 15
+  minutes. Whenever there's any action it wants to do ... diagnose and then repair it and then give me
+  an update"). `repair.py`: one repair a turn, chosen by a flag the failing tool sets, never by its
+  words; a refusal, Stop, a job's step and anything half done are left alone. A bug in its own code, or
+  an action it has no tool for, is **written up for Claude Code, not patched**: there is nowhere sealed
+  to run a patch it wrote itself, and it never merges, pushes or swaps its own code. Learning from its
+  answers is still his to choose.
 - 2026-12-04: **The backup tier may be a pool of free providers** (Jeevan: "99.99% i want free
   models"). `LAPTOP_AGENT_BACKUP_POOL` lists them in order (OpenRouter, Groq, Cloudflare, or any
   OpenAI-compatible name); each call goes to the first member that is healthy with requests left

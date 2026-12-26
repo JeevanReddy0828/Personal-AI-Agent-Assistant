@@ -66,6 +66,17 @@ guard, with the date), and a session entry only when the line cannot carry the l
   parent → assert `getBoundingClientRect().height > 0`; compare pixels for clipping. (09-19, 09-17)
 - **A layering bug in a screenshot** → a 250ms fade-in → check computed opacity and
   `elementFromPoint` before touching z-index. (09-26)
+- **Every test file passed alone, and nine tests failed in CI with "While answering I noticed something
+  wrong with me" on their replies** → storage warnings live for the whole process, and CI runs every
+  file in one → `run_tests.py` clears them before each test (`test_run_tests.py`); a change that reads
+  process-wide state needs one run of the suite in a single process. (12-25)
+- **A test passed all day and failed in CI just after midnight UTC** ("since today at" became
+  "since Friday") → its sample was an hour before now, which is yesterday in a day's first hour → build
+  the expected day from the sample; `TZ` set to an offset that puts the local time at 00:05 reproduces
+  it on Windows too (`test_diagnosis.py`). (12-25)
+- **Two equal-looking paths differ only on Windows CI** (`RUNNER~1` against `runneradmin`) → the runner's
+  temp folder has a short name and the app resolves paths → `.resolve()` the expected path; a `TEMP`
+  set to a short-named folder reproduces it (`test_fileops.py`). (12-25)
 - **`FAILED (errors=1)` with no test name** → `| tail` cut it → read `test-failures.log`. (09-22)
 - **"fix my script hello.py" reached the chat model, which guesses at an error it never saw** → no tool
   ran the script → `code run` / `code fix` (`tools/codefix.py`): the script runs (asked) in its own
@@ -114,6 +125,11 @@ guard, with the date), and a session entry only when the line cannot carry the l
 - **Windows CI: same file, different path** (`RUNNER~1`) → compare with `samefile`. (09-28)
 
 ### Routing and the chat model
+- **"Create a file called notes.txt" got a cheerful answer and no file, with nothing in `failures`** →
+  only folders (`workspace`) and documents had a tool, so it was answered as chat, which counts as a
+  success → `file create` / `file draft` (`tools/fileops.py`), and a chat answer to a laptop action no
+  tool took now says nothing was done and writes it up (`repair.py`; `test_repair.py`,
+  `test_fileops.py`). (12-25)
 - **"turn off my alarm for tomorrow" stopped nothing and "cancel tomorrow's alarm" looked for a
   reminder about "tomorrow's"; "pause the timer" reached the chat model** (2026-12-18) → no command
   could leave one day out of an alarm or hold a timer, so the cancel pattern took the day as the

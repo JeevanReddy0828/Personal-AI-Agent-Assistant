@@ -157,7 +157,7 @@ class WeatherTool:
             try:
                 geo = self._get(f"{self.GEOCODE}?name={urllib.parse.quote(candidate)}&count=1&language=en&format=json")
             except Exception as exc:  # pragma: no cover - network failure path.
-                return ToolResult.failure(f"Couldn't reach the weather service: {exc}")
+                return ToolResult.failure(f"Couldn't reach the weather service: {exc}", retry="network")
             matches = geo.get("results") or []
             if matches:
                 break
@@ -174,7 +174,7 @@ class WeatherTool:
         try:
             data = self._get(url)
         except Exception as exc:  # pragma: no cover - network failure path.
-            return ToolResult.failure(f"Couldn't reach the weather service: {exc}")
+            return ToolResult.failure(f"Couldn't reach the weather service: {exc}", retry="network")
 
         current = data.get("current") or {}
         code = _safe_int(current.get("weather_code"))

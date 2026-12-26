@@ -10,6 +10,9 @@ search, and ranks what it found as problems (something is broken) or warnings (s
 is slow, busy or not installed), each with what to do. Like the Setup report it never shows
 a model id, a key or a path: the reason a tier failed names its model id, so the wording
 here is rebuilt from the HTTP status alone.
+
+`turn_findings` is the part looked at after a chat turn (repair.py says it, once a day for each
+trouble): only what is worth a line under a reply, and never a model call or a search.
 """
 
 from __future__ import annotations
@@ -27,10 +30,12 @@ from typing import Any
 from laptop_agent.failures import FAILURES, record_failure
 from laptop_agent.health import misconfigured_advice, setup_report
 from laptop_agent.model_pool import ModelPool, member_named
-from laptop_agent.model_status import BROKEN, TIERS
+from laptop_agent.model_status import BROKEN, DEGRADED, TIERS
 from laptop_agent.safety import ApprovalDenied
 from laptop_agent.selfcheck import run_selfcheck
 from laptop_agent.storage import storage_warnings
+from laptop_agent.timeparse import describe
+from laptop_agent.tracing import Slowdown
 
 # A tier still silent after this is reported slow and left running: the ultra tier's own
 # timeout is 420 s, and one hung call must not hold the whole report for that long.
@@ -74,6 +79,10 @@ class Finding:
     area: str
     detail: str
     fix: str | None = None
+    # Set on what a turn may tell the user about: the same trouble keeps the same key while its
+    # counts change, so it is told once. `since` (ISO) is when it began, where that is known.
+    key: str = ""
+    since: str = ""
 
 
 @dataclass(frozen=True)
@@ -157,6 +166,20 @@ def _tier_failure(
     return Probe(key, name, "busy", seconds, "Could not be reached.", f"Check {base_var} and the network.")
 
 
+def _own_settings(ping: object, detail: str, settings: tuple[str, str, str]) -> tuple[str, str, str]:
+    """A backup pool names the member that failed; its settings are its own, not OpenRouter's."""
+    member = member_named(detail) if isinstance(getattr(ping, "__self__", None), ModelPool) else None
+    if member is None or member == "openrouter":
+        return settings
+    prefix = member.upper()
+    return f"{prefix}_MODEL", f"{prefix}_API_KEY", f"{prefix}_BASE_URL"
+
+
+def _model_variable(key: str, model_var: str) -> str:
+    """The balanced tier runs the chat model when it has none of its own."""
+    return "OPENAI_MODEL" if key == "smart" and not os.environ.get(model_var, "").strip() else model_var
+
+
 def _ping_tier(
     status: Any, key: str, name: str, ping: Callable[..., bool], model_var: str, key_var: str, base_var: str
 ) -> Probe:
@@ -182,12 +205,9 @@ def _ping_tier(
         status.record(key, ok, reason=reason, detail=detail)
     if ok:
         return Probe(key, name, "ok", seconds, "Answered.")
-    # A backup pool names the member that failed; its settings are its own, not OpenRouter's.
-    member = member_named(detail) if isinstance(getattr(ping, "__self__", None), ModelPool) else None
-    if member is not None and member != "openrouter":
-        prefix = member.upper()
-        model_var, key_var, base_var = f"{prefix}_MODEL", f"{prefix}_API_KEY", f"{prefix}_BASE_URL"
-    return _tier_failure(key, name, seconds, reason, detail, model_var, key_var, base_var)
+    return _tier_failure(
+        key, name, seconds, reason, detail, *_own_settings(ping, detail, (model_var, key_var, base_var))
+    )
 
 
 def _search(websearch: Any) -> Probe:
@@ -213,6 +233,12 @@ def _search(websearch: Any) -> Probe:
     )
 
 
+def _ping_of(orchestrator: Any, attr: str) -> Callable[..., bool] | None:
+    """A tier's live check; None when it is not configured, or is the built-in rules, which have none."""
+    ping = getattr(getattr(getattr(orchestrator, attr, None), "provider", None), "ping", None)
+    return ping if callable(ping) else None
+
+
 def run_probes(orchestrator: Any, *, deadline: float = PROBE_DEADLINE) -> list[Probe]:
     """One 1-token call to each configured tier, at once, and one web search.
 
@@ -224,11 +250,10 @@ def run_probes(orchestrator: Any, *, deadline: float = PROBE_DEADLINE) -> list[P
     lock = threading.Lock()
     threads: list[tuple[str, str, threading.Thread]] = []
     for key, name, attr, model_var, key_var, base_var in _TIERS:
-        ping = getattr(getattr(getattr(orchestrator, attr, None), "provider", None), "ping", None)
-        if not callable(ping):
-            continue  # not configured, or the built-in rules, which have nothing to call
-        if key == "smart" and not os.environ.get(model_var, "").strip():
-            model_var = "OPENAI_MODEL"  # the balanced tier runs the chat model when it has none of its own
+        ping = _ping_of(orchestrator, attr)
+        if ping is None:
+            continue
+        model_var = _model_variable(key, model_var)
 
         def probe(
             key: str = key,
@@ -310,6 +335,51 @@ def _failures() -> list[Finding]:
     ]
 
 
+def _since(moment: datetime) -> str:
+    return describe(moment, datetime.now().astimezone(), local=True)
+
+
+_SERIES = {
+    "routing": "Working out what was asked takes {now}, usually {usual}",
+    "voice": "Spoken replies take {now} to start, usually {usual}",
+}
+
+
+def _slowdown_finding(slow: Slowdown) -> Finding:
+    names = {key: name for key, name, *_ in _TIERS}
+    now, usual = (f"{(ms or 0) / 1000:.1f} s" for ms in (slow.now_ms, slow.usual_ms))
+    if slow.series != "chat":
+        area = "Slower than usual"
+        detail = _SERIES[slow.series].format(now=now, usual=usual)
+    else:
+        area = f"{names.get(slow.tier, 'Model')} slower than usual"
+        detail = f"{slow.bad} of the last {slow.turns} replies asked of it were slow to start or fell back"
+        if slow.now_ms is not None:
+            detail += f": {now} to the first word"
+            if slow.usual_ms is not None:
+                detail += f", usually {usual}"
+        if slow.fell_back:
+            detail += f" ({slow.fell_back} fell back or failed)"
+    return Finding(
+        "warning",
+        area,
+        f"{detail}, since {_since(slow.since)}.",
+        "Say `latency` for where the time goes.",
+        key=f"slow:{slow.series}:{slow.tier}",
+        since=slow.since.isoformat(),
+    )
+
+
+def _slowdowns(orchestrator: Any) -> list[Finding]:
+    """A chat tier counts only while it is set up: with no model at all every turn is logged as asked
+    of the chat tier and answered by none, which reads as five fallbacks in a row."""
+    traces = getattr(orchestrator, "traces", None)
+    if traces is None:
+        return []
+    running = {key for key, _, attr, *_ in _TIERS if _ping_of(orchestrator, attr) is not None}
+    return [_slowdown_finding(slow) for slow in traces.slowdowns() if slow.series != "chat" or slow.tier in running]
+
+
 def _latency(traces: Any) -> tuple[list[Finding], bool]:
     since = datetime.now(UTC) - timedelta(seconds=FAILURE_WINDOW)
     stats = traces.summary(since=since) if traces is not None else {}
@@ -354,33 +424,104 @@ def _latency(traces: Any) -> tuple[list[Finding], bool]:
     return findings, not findings
 
 
+def _storage(_orchestrator: Any = None) -> list[Finding]:
+    return [Finding("problem", "Storage", warning, key=f"storage:{warning}") for warning in storage_warnings()]
+
+
+def _routing(orchestrator: Any) -> tuple[list[Finding], int]:
+    checks, _ = run_selfcheck(getattr(orchestrator, "router", None))
+    failed = [check for check in checks if not check.ok]
+    if not failed:
+        return [], len(checks)
+    detail = (
+        f"{len(failed)} of {len(checks)} phrasings no longer reach the right tool, "
+        f"such as {failed[0].name.split(': ', 1)[-1]!r}."
+    )
+    return [Finding("problem", "Routing", detail, "Say `selfcheck` for the list.", key="routing")], len(checks)
+
+
+def _known_tiers(orchestrator: Any) -> list[Finding]:
+    """Model tiers already known not to answer, from real turns and the keep-warm ping: no call.
+
+    A misconfigured tier is told whichever it is. A busy one only when it is the chat model: the ping
+    keeps that state fresh, while a deeper tier that was busy once says so until it is next used."""
+    status = getattr(orchestrator, "model_status", None)
+    findings: list[Finding] = []
+    if status is None:
+        return findings
+    for key, name, attr, model_var, key_var, base_var in _TIERS:
+        ping = _ping_of(orchestrator, attr)
+        state = status.status(key)
+        if ping is None or not (state == BROKEN or (state == DEGRADED and key == "fast")):
+            continue
+        detail = status.reason(key)
+        settings = _own_settings(ping, detail, (_model_variable(key, model_var), key_var, base_var))
+        probe = _tier_failure(key, name, 0.0, state, detail, *settings)
+        began = status.broken_since(key)
+        since = datetime.fromtimestamp(began, UTC) if began is not None else None
+        findings.append(
+            Finding(
+                "problem" if state == BROKEN else "warning",
+                name,
+                probe.detail + (f" Since {_since(since)}." if since else ""),
+                probe.fix,
+                key=f"tier:{key}:{state}",
+                since=since.isoformat() if since else "",
+            )
+        )
+    return findings
+
+
+def _checked(name: str, check: Callable[[Any], list[Finding]], orchestrator: Any) -> list[Finding]:
+    try:
+        return check(orchestrator)
+    except Exception as exc:
+        record_failure(f"diagnosis/turn {name}", exc)
+        return [
+            Finding("warning", "Self-check", f"I could not check my {name}.", "Say `failures`.", key=f"check:{name}")
+        ]
+
+
+def turn_findings(orchestrator: Any) -> list[Finding]:
+    """What a turn may tell the user about the assistant itself: a misconfigured model (a busy one is
+    already said in the reply that fell back), damaged
+    storage, a wait far past its usual. Offline and cheap: it runs on the reply path. A tool that fails is
+    dealt with in its own turn (repair.py). Routing is left to `diagnose`, since it cannot change while the app runs. A check that
+    cannot run is itself a finding, or it would die as quietly as what it watches."""
+    checks: tuple[tuple[str, Callable[[Any], list[Finding]]], ...] = (
+        ("models", lambda orch: [f for f in _known_tiers(orch) if f.severity == "problem"]),
+        ("storage", _storage),
+        ("response times", _slowdowns),
+    )
+    return [finding for name, check in checks for finding in _checked(name, check, orchestrator)]
+
+
+def model_advice(orchestrator: Any) -> str:
+    """Why the models are not answering and what to set, as far as is already known; else to wait."""
+    known = _checked("models", _known_tiers, orchestrator)
+    return " ".join(f"{f.area}: {f.detail} {f.fix or ''}".strip() for f in known) or (
+        "The model is busy or gave nothing usable; try again in a minute."
+    )
+
+
 def offline_checks(
     orchestrator: Any, setup_rows: list[dict[str, object]], probed: set[str]
 ) -> tuple[list[Finding], list[str], list[str]]:
     """Setup, storage, routing, caught failures and response times. No network."""
     findings, working, optional = _setup(setup_rows, probed)
-    stored = storage_warnings()
-    findings += [Finding("problem", "Storage", warning) for warning in stored]
+    stored = _storage()
+    findings += stored
     if not stored:
         working.append("storage")
-    checks, _ = run_selfcheck(getattr(orchestrator, "router", None))
-    failed = [check for check in checks if not check.ok]
-    if failed:
-        findings.append(
-            Finding(
-                "problem",
-                "Routing",
-                f"{len(failed)} of {len(checks)} phrasings no longer reach the right tool, "
-                f"such as {failed[0].name.split(': ', 1)[-1]!r}.",
-                "Say `selfcheck` for the list.",
-            )
-        )
-    else:
-        working.append(f"routing ({len(checks)} checks)")
+    routes, checked = _routing(orchestrator)
+    findings += routes
+    if not routes:
+        working.append(f"routing ({checked} checks)")
     findings += _failures()
     slow, fine = _latency(getattr(orchestrator, "traces", None))
-    findings += slow
-    if fine:
+    slower = _checked("response times", _slowdowns, orchestrator)
+    findings += slow + slower
+    if fine and not slower:
         working.append("response times")
     return findings, working, optional
 

@@ -120,3 +120,24 @@ Moved unchanged from `CLAUDE.md` on 2026-10-06, when CLAUDE.md was cut to its co
   command still holding a placeholder from the list (`weather <location>`) is not run, and a run the
   supervisor stops is asked once, with no step left to take, what its steps found. Known limit: a
   well-formed FINAL can still be wrong, which parsing cannot see.
+
+**When a request fails** (`repair.py`, 2026-12-25; Jeevan: "it should diagnose and then repair it and
+then give me an update about it"). `handle()` opens one `Turn` for each request of the user's; the
+command that ran goes through `Repairs.mend`, which acts only on a flag the tool set on its failure:
+
+| Flag or fault | What happens |
+|---|---|
+| `retry="network"`, `retry="model"` | run once more after 1.5 s; `second_try()` sends a writer to the next tier |
+| `missing="<package>"` | HIGH card, `pip install` from the fixed `PACKAGES`, then run again; never packaged or personal |
+| an exception that is not an OSError | written up in `<data>/repairs/`, deduplicated by place and kind; called "a bug in my own code" only when this app's own line raised it |
+| a chat answer to a whole-sentence laptop action | "nothing was changed on your laptop", and written up; it may be a routing miss, so it never claims no tool exists |
+
+**A tool may set `retry` only where nothing was done yet**: the call runs again as it stands. The flag is
+data and never the message, because "Try again" also ends refusals. One repair a turn; a step of a
+`multi` or `workflow` shares its turn, and a scheduled job's turn is opened already spent, so a job never
+raises an install card. What to say travels in `Turn.notes`, so it survives a split request, and is
+added once at the end (and streamed). A refused card, Stop and an ended session pass through untouched.
+
+A write-up quotes the request as data, passes through `audit.redact`, and tells whoever picks it up to
+write a failing test first and not to loosen the gate. JARVIS does not patch itself: a patch it wrote
+would have to run somewhere sealed first, and nothing on this laptop is set up for that.

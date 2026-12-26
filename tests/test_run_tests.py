@@ -9,6 +9,8 @@ from pathlib import Path
 
 import run_tests
 
+import laptop_agent.storage as storage
+
 
 class _FakeTest:
     def __init__(self, name: str) -> None:
@@ -150,6 +152,14 @@ class FailureReportTests(unittest.TestCase):
 
 
 class IsolationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        # What an earlier test that damaged a file on purpose leaves behind.
+        storage._warnings["earlier.json"] = "Recovered earlier.json."
+
+    def test_a_test_does_not_see_the_storage_trouble_of_the_one_before(self) -> None:
+        self.assertEqual(storage.storage_warnings(), [])
+
     def test_nothing_a_test_opens_reaches_the_desktop(self) -> None:
         """A URL handed to the OS is fetched by the browser, not the test process, so the
         socket guard never saw it: the routing contract played a real YouTube video in

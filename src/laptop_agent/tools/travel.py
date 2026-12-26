@@ -369,7 +369,7 @@ class TravelTool:
         try:
             data = self._get(f"{self.OVERPASS}?data={urllib.parse.quote(query)}")
         except Exception as exc:  # pragma: no cover - network failure path.
-            return ToolResult.failure(f"Couldn't reach the map service: {exc}")
+            return ToolResult.failure(f"Couldn't reach the map service: {exc}", retry="network")
         found = []
         for el in data.get("elements", []):
             tags = el.get("tags") or {}

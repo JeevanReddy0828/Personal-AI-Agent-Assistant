@@ -211,6 +211,12 @@ class CoreDispatch:
             if verb == "rename":
                 return self._file_ops().rename(source, target)
             return self._file_ops().move(source, target, copy=verb == "copy")
+        if lowered == "file create" or lowered.startswith(("file create ", "file draft ")):
+            words, _, rest = command[len("file create") :].partition("::")
+            if lowered.startswith("file draft "):
+                words, _, rest = command[len("file draft ") :].partition("::")
+                return self._file_ops().create(words, request=rest.strip() or words.strip())
+            return self._file_ops().create(words, text=rest.strip())
         if lowered.startswith("file delete "):
             return self._file_ops().delete(command[len("file delete ") :])
         if lowered.startswith("scan files "):
@@ -607,6 +613,9 @@ class CoreDispatch:
 
         if lowered in {"failures", "errors", "what broke", "recent errors"}:
             return self._failure_report()
+
+        if lowered in {"repairs", "repair last"} or lowered.startswith("repair done "):
+            return self._repair_command(lowered, history_turns)
 
         if lowered in {"selfcheck", "self check", "self-check", "does everything work", "check yourself"}:
             return self._selfcheck()

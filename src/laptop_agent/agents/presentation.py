@@ -294,6 +294,7 @@ class Presentation:
                 "  remember note <text>",
                 "  learn from chat  (the lasting facts you said here, saved after you approve them)",
                 "  search files <query> <path>",
+                "  file create <name> [in <folder>] :: <the words it holds> | file draft <name> [in <folder>] :: <what to write in it>  (a new text or code file; asks first)",
                 "  file move|copy <file> to <folder> | file rename <file> to <name> | file delete <file> | undo file  (each asks; delete goes to the Recycle Bin)",
                 "  web search <query>",
                 "  clipboard | clipboard copy <text|that> | clipboard ask <request>  (what you copied; 'copy that' copies my last reply)",

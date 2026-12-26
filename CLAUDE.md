@@ -204,7 +204,8 @@ Tested, and exercised on the real app. Only these are claimed as working.
 
 Built but **not yet verified on the real app**, so not claimed above until tested: the webcam,
 Google sign-in, the Jobright lead pull and Pipeline tailoring, voice recordings, and the
-self-diagnosis (`diagnose`, Setup's Run diagnosis), and from the page: team runs (`/team`),
+self-diagnosis (`diagnose`, Setup's Run diagnosis), self-repair (`repair.py`: a failed request is
+diagnosed, repaired or written up, and said), and from the page: team runs (`/team`),
 live thinking from a reasoning model, the Route block that shows how a turn was worked out, the
 JavaScript code playground (`/code`), and the typed code course (`/learn`: Python, SQL, Rust and
 JavaScript, every key checked, the answer shown on the third miss). Their notes

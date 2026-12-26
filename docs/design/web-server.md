@@ -216,3 +216,21 @@ than not at all. A POST, because it spends a call per tier;
 developer-only by the route allow-list, and its chat forms are in `access._DEV_EXACT`. `selfcheck`
 is still the routing contract alone. Tests: `tests/test_diagnosis.py`, and the button in
 `tests/test_browser_accounts.py`.
+
+**A chat reply ends with what is wrong with the assistant itself, once a day for each trouble**
+(`diagnosis.turn_findings`, said by `repair.py`; there is no timer, see "When a request fails" in
+orchestrator.md). A misconfigured tier, damaged storage, a wait far past its usual, or a check that
+could not run; never a model call or a search. Reading 5,000 logged turns takes about 100 ms, 500 about
+20 ms. A busy tier is left out, since the reply that fell back already says so.
+
+**Slower than usual means bad turns, not a slower median** (`TraceStore.slowdowns`). Replayed over
+two months of real turns, "median twice the usual" fired falsely 4 to 14 times per 200 turns, and a
+stricter median missed the outage of 2026-11-11 altogether: two replies took 23-29 s and the next two
+fell back, so neither time nor fallbacks alone showed it. A turn is bad when it fell back, failed, or
+took over twice the usual, a second more, and longer than nine in ten; four of the last five open a
+slowdown and one or none closes it. That finds both outages in the history, with about one false
+alarm in 2,400 resampled calm turns; within 20 turns it catches a threefold slowdown 76% of the time
+and a fivefold one always, typically at the fifth turn. The usual is that tier's own last 60 turns
+from *before* the slowdown began. Limits: it needs turns, so an idle assistant learns nothing; a
+doubling is caught only a third of the time; and tool time is left out, because it includes the wait
+for an approval card. Tests: `SlowdownTests`, `TurnFindingTests`.

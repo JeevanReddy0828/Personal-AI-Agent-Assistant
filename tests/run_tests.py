@@ -52,6 +52,17 @@ def write_failure_report(result, path: Path, argv: list[str] | None = None) -> i
     return len(entries)
 
 
+class IsolatedResult(unittest.TextTestResult):
+    """Storage trouble is remembered for the whole process and said in chat replies, so a test that
+    damages a file on purpose would otherwise change what every later test's reply says."""
+
+    def startTest(self, test: unittest.TestCase) -> None:
+        import laptop_agent.storage as storage
+
+        storage._warnings.clear()
+        super().startTest(test)
+
+
 def main() -> int:
     import laptop_agent.config as config
 
@@ -113,7 +124,7 @@ def main() -> int:
             webui.UPLOAD_DIR = access.UPLOAD_DIR = Path(scratch) / "uploads"
             pattern = sys.argv[1] if len(sys.argv) > 1 else "test_*.py"
             suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"), pattern=pattern)
-            result = unittest.TextTestRunner(verbosity=1).run(suite)
+            result = unittest.TextTestRunner(verbosity=1, resultclass=IsolatedResult).run(suite)
             # The report is a convenience and must never outrank the result it describes.
             # Unguarded, an unwritable path (read-only checkout, full disk) raised out of
             # here and the pathlib traceback pushed the summary and the test names off the

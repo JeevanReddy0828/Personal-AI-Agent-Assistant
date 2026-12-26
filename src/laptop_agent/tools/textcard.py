@@ -72,7 +72,8 @@ def render_card(lines: list[str], destination: Path, footer: str = "") -> ToolRe
         return ToolResult.failure(
             "Drawing exact text into an image needs Pillow: pip install pillow "
             "(or install this app's 'ocr' extra). Ask me for the text itself and I can "
-            "give you that now."
+            "give you that now.",
+            missing="pillow",
         )
     if not lines:
         return ToolResult.failure("There is nothing to put on the card.")

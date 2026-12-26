@@ -38,4 +38,6 @@ class ToolResult:
 
     @classmethod
     def failure(cls, message: str, **data: Any) -> ToolResult:
+        """`retry="network"|"model"` says nothing was done and the same call may work now; `missing`
+        names the optional package it needs. repair.py acts on both, once."""
         return cls(ok=False, message=message, data=data)
