@@ -59,7 +59,7 @@ the file for the area you are about to edit (map below) before you change it. Ke
   minutes). It reads **only its first argument**, so run one file per call:
   `python -B tests/run_tests.py test_planner.py`.
 - Run the **full suite** before pushing a change to `agents/orchestrator.py`, a dispatcher,
-  `access.py` or `webui_assets/`: their structural guards live in other test files.
+  `access.py` or `ui/src/`: their structural guards live in other test files.
 - Browser checks are opt-in: set `JARVIS_BROWSER_TESTS=1`.
 - A fix comes with a test that **failed before** it. Undo each guard in turn and watch a test
   fail; a guard nothing catches is not tested.
@@ -83,7 +83,8 @@ the file for the area you are about to edit (map below) before you change it. Ke
 | `reasoning.py` (agent mode) | `orchestrator.md`: "Two autonomy layers"; "The agent trusts a reply only up to its first runnable ACTION" |
 | `webui.py`: server, caching, LAN, accounts, sessions | `web-server.md`, `running.md`, `accounts.md` |
 | `access.py`, personal accounts | `accounts.md`: "A `personal` account is the assistant, not the machine" |
-| `webui_assets/` (page, voice, orb, meter) | `voice.md` ("Voice…", "Barge-in…", "The dock…"); `web-ui.md` ("Orb focus…", "Nothing in the page may assume a secure context") |
+| a route, stream event, `X-Jarvis-*` header or page placeholder | change `contract/api.json` in the same commit; `web-server.md` |
+| `ui/src/` (page, voice, orb, meter); then run `python ui/build.py` | `voice.md` ("Voice…", "Barge-in…", "The dock…"); `web-ui.md` ("Orb focus…", "Nothing in the page may assume a secure context") |
 | `analytics/` | `analytics.md`; `docs/analytics.md`, `docs/forecasting.md` |
 | Riva speech, voice, translation (`tools/transcribe.py`, `voice.py`, `tools/translate.py`) | `voice.md`; NVIDIA's `nemotron-speech` skill in `.agents/skills/` (`.agents/skills/README.md` first) |
 | the test runner itself | `testing.md`: "The runner makes `os.startfile`"; "A failing run writes `test-failures.log`" |

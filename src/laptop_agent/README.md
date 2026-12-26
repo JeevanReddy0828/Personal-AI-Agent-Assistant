@@ -52,7 +52,7 @@ data.
 |---|---|
 | `cli.py` | Terminal REPL; also prints reminders as they fall due. |
 | `webui.py` | The stdlib HTTP server behind the web and desktop app: chat streaming, approvals, sign-in, LAN mode, every `/api/...` route. |
-| `webui_page.py` | Stitches `webui_assets/` into the single page the server sends. |
+| `webui_page.py` | Reads the built pages in `webui_assets/` that the server sends (source: `ui/src/`). |
 | `dashboard.py` | Tkinter "HUD" desktop dashboard (`laptop-agent-dashboard`). |
 | `gui.py` | An older, simpler Tkinter window; run directly with `python -m laptop_agent.gui`. |
 | `window_fx.py` | Transparency and always-on-top for the desktop window (Windows only, no-op elsewhere). |

@@ -150,7 +150,7 @@ class RecordingTests(unittest.TestCase):
 
 
 class RecordingCardAssetTests(unittest.TestCase):
-    assets = Path(webui.__file__).parent / "webui_assets"
+    assets = Path(__file__).resolve().parents[1] / "ui" / "src"
 
     def test_card_controls_are_styled_not_left_to_the_browser(self):
         css = (self.assets / "app.css").read_text(encoding="utf-8")
