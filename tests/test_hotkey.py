@@ -158,6 +158,7 @@ class FallbackAppHotkeyTests(unittest.TestCase):
                 self.stopped = True
 
         before = webui._wait_hotkey(None)
+        threads = set(threading.enumerate())
         with (
             patch.object(webui, "_refuse_if_running"),
             patch.object(webui, "_Server", return_value=server),
@@ -169,9 +170,18 @@ class FallbackAppHotkeyTests(unittest.TestCase):
             patch.object(webui, "_launch_app_window", return_value=process) as launch,
             patch.object(webui, "GlobalHotkey", FakeHotkey),
             patch.object(webui, "_DESKTOP_MODE", False),
+            patch.object(webui, "_warm_wake") as warm_wake,
+            patch.object(webui.telegram_bridge, "start") as telegram,
         ):
             webui.run_desktop()
 
+        warm_wake.assert_called_once_with()
+        telegram.assert_called_once_with(webui._orchestrator)
+        # A thread still loading Whisper's DLLs when the process exits can hang it for minutes.
+        started = set(threading.enumerate()) - threads
+        for thread in started:
+            thread.join(1)
+        self.assertEqual([thread.name for thread in started if thread.is_alive()], [])
         self.assertEqual(len(created), 1)
         self.assertTrue(created[0].stopped)
         self.assertEqual(webui._wait_hotkey(None), before + 1)

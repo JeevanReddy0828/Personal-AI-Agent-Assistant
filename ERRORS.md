@@ -76,6 +76,12 @@ guard, with the date), and a session entry only when the line cannot carry the l
   open was overwritten** → timestamp-only names collided, and approval resumed with stale
   source → create backups atomically with unique names, preserve the original bytes, and
   refuse if the script changes before or during backup (`test_codefix.py`). (10-18)
+- **A test file prints OK, then the process hangs or fails with WinError 32 deleting
+  `jarvis_tests_*`** (Windows) → a test left background work running at exit: `run_desktop()` with
+  `_warm_wake` live was still loading Whisper's torch DLLs (2 of 3 concurrent runs hung), and an
+  unforced `system_metrics()` left a probe process whose working directory was the scratch folder →
+  patch the warm-up, sample with `force=True`; both tests assert no such thread is left
+  (`test_hotkey.py`, `test_obsidian.py`). (12-25)
 - **A targeted run said OK, CI went red** → `run_tests.py` reads only its FIRST argument, and
   structural guards live elsewhere (`_handle` < 220 lines, `OTHER_BRANCHES`, page scans) →
   one file per invocation; full suite for orchestrator, dispatch, `access.py` or page changes. (10-01)
