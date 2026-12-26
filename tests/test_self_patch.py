@@ -197,7 +197,7 @@ class SelfPatchTests(unittest.TestCase):
         result = self.apply()
         self.assertTrue(result.ok, result.message)
         branch = result.data["branch"]
-        self.assertEqual([card.risk for card in self.cards], [RiskLevel.HIGH, RiskLevel.HIGH])
+        self.assertEqual([card.risk for card in self.cards], [RiskLevel.HIGH, RiskLevel.CRITICAL])
         self.assertIn("+class ShareTests", self.cards[1].preview)
         self.assertIn("+    return total // people if people else 0", self.cards[1].preview)
         changed = self.git("diff", "--name-status", "main", branch).splitlines()
@@ -466,6 +466,13 @@ class CheckTests(unittest.TestCase):
         """tests/README.md must name every test file; without its pattern no patch could ever pass the suite."""
         self.assertRegex("tests/test_own_repair_001_0123abcd.py", self_patch._TEST_PATH)
         self.assertIn("`test_own_repair_*.py`", (Path(__file__).parent / "README.md").read_text(encoding="utf-8"))
+
+    def test_a_tool_that_asks_through_a_helper_is_an_asking_one(self) -> None:
+        tools = Path(self_patch.__file__).parent / "tools"
+        for file, function in (("keys.py", "shortcut"), ("system.py", "end_process"), ("travel.py", "distance")):
+            source = (tools / file).read_text(encoding="utf-8")
+            self.assertIn(function, {found.name for found in self_patch._asking(source)}, file)
+        self.assertNotIn("share", {found.name for found in self_patch._asking(BROKEN)})
 
     def test_an_edit_that_fits_two_places_is_not_guessed_at(self) -> None:
         with self.assertRaisesRegex(self_patch.Unusable, "occurs 2 times"):

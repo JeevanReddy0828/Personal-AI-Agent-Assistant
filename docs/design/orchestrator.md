@@ -148,10 +148,10 @@ its own code"). Only for a `bug:` write-up, only when the owner says `repair fix
 |---|---|
 | May it be tried | a source checkout, a model, the blamed file unchanged since the last commit and not in `PROTECTED` (what guards the app, and what judges a patch), Docker running with the pinned image; five tries a day, one at a time; a HIGH card |
 | Write | the model returns SEARCH/REPLACE edits to that one file and one new test, three tries, each told why the last was refused |
-| Refuse unread | an edit that does not match exactly once, touches a line about approval or permission or a function that asks, runs a program or evaluates code, hides characters, holds something personal, or is over 12,000 characters |
+| Refuse unread | an edit that does not match exactly once, touches a line about approval or permission or a function that asks, itself or through a helper in its file, runs a program or evaluates code, hides characters, holds something personal, or is over 12,000 characters |
 | Prove, in the container | the test ends in the written-up error, out of the written-up function, on the code as it is; it passes with the change; the whole suite is no worse than without it (that run is remembered per commit), and an existing test this bug had broken passes again: live, the first fix refused what such a test said must work |
 | Read | the reply shows the whole change and test; `repair show <n>` shows it again |
-| `repair apply <n>` | every rule checked again on what was kept, a HIGH card with the whole diff, then a new branch `jarvis/repair-<n>-<hash>` made with git plumbing. Never merged, pushed or loaded, and the checkout, index and files are not touched |
+| `repair apply <n>` | every rule checked again on what was kept, a CRITICAL card (Telegram shows 600 characters of a preview and never asks a CRITICAL one) with the whole diff, then a new branch `jarvis/repair-<n>-<hash>` made with git plumbing. Never merged, pushed or loaded, and the checkout, index and files are not touched |
 
 A scheduled job (`owner_asked`), an agent's step (supervisor `DIRECT`) and a personal account cannot start
 either. The container has no network, no mounts, no keys, a read-only system, an unprivileged user and

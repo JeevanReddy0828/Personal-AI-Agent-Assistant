@@ -67,6 +67,7 @@ PROTECTED = frozenset(
         "app.py",
         "approvals.py",
         "audit.py",
+        "autopilot.py",
         "cancellation.py",
         "config.py",
         "google_oidc.py",
@@ -80,7 +81,11 @@ PROTECTED = frozenset(
         "telegram_bridge.py",
         "token_vault.py",
         "tools/codefix.py",
+        "tools/fileops.py",
+        "tools/mcp.py",
+        "tools/plugins.py",
         "tools/terminal.py",
+        "tools/workspace.py",
         "webui.py",
     }
 )
@@ -247,6 +252,25 @@ def _changed(before: str, after: str) -> tuple[list[str], set[int]]:
     return lines, where
 
 
+def _asking(source: str) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    """The functions that ask for approval, themselves or through another in the file: `keys.py` asks in
+    `_send`, and taking out a call to that is taking out the question."""
+    lines = source.splitlines()
+    functions = [n for n in ast.walk(ast.parse(source)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    calls = {
+        id(f): {
+            c.func.attr if isinstance(c.func, ast.Attribute) else getattr(c.func, "id", "")
+            for c in ast.walk(f)
+            if isinstance(c, ast.Call)
+        }
+        for f in functions
+    }
+    asking = [f for f in functions if _ASKS.search("\n".join(lines[f.lineno - 1 : f.end_lineno]))]
+    while more := [f for f in functions if f not in asking and calls[id(f)] & {a.name for a in asking}]:
+        asking += more
+    return asking
+
+
 def check_change(before: str, after: str, test: str) -> None:
     """Raises Unusable when the change goes where a patch may not, or hides something from its reader."""
     if after == before:
@@ -255,15 +279,13 @@ def check_change(before: str, after: str, test: str) -> None:
     try:
         ast.parse(after)
         tested = ast.parse(test)
-        functions = [n for n in ast.walk(ast.parse(before)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        asking = _asking(before)
     except (SyntaxError, ValueError) as exc:
         raise Unusable(f"That is not valid Python: {exc}") from exc
     if any(_GUARDS.search(line) for line in lines):
         raise Unusable("The change touches a line that checks approval or permission. That is not allowed.")
-    text = before.splitlines()
-    for function in functions:
-        span = range(function.lineno, (function.end_lineno or function.lineno) + 1)
-        if where & set(span) and _ASKS.search("\n".join(text[span.start - 1 : span.stop - 1])):
+    for function in asking:
+        if where & set(range(function.lineno, (function.end_lineno or function.lineno) + 1)):
             raise Unusable(f"`{function.name}` asks for approval, so it may not be changed.")
     if any(_REACHES.search(line) for line in [*lines, *test.splitlines()]):
         raise Unusable("It runs a program, evaluates code or reaches the network or environment. That is not allowed.")
@@ -543,7 +565,7 @@ class SelfPatch:
         already = f" ({len(still)} fail with or without it: {', '.join(still[:3])})" if still else ""
         evidence = (
             f"A new test hit the same {bug.kind} without the fix and passes with it, and my whole test suite is no worse"
-            f"{already}: {now.ran:,} tests, {now.skipped} skipped, in a sealed Linux container. Nothing was checked on Windows."
+            f"{already}: {now.ran:,} tests, {now.skipped} skipped, in a sealed Linux container. Nothing was checked on Windows or linted."
         )
         created = datetime.now().astimezone().isoformat(timespec="seconds")
         return Patch(bug.number, base, bug.path, after, test_path, test, evidence, created, bug.key), diff
@@ -665,7 +687,7 @@ class SelfPatch:
             self._gate.require(
                 ApprovalRequest(
                     action=f"Put the fix for repair #{number} on the new branch {branch}",
-                    risk=RiskLevel.HIGH,
+                    risk=RiskLevel.CRITICAL,  # never asked over Telegram, which shows only the start of a change
                     reason="Only a branch in this folder's git. Nothing is merged, pushed or loaded into the running app.",
                     preview=diff,
                 )
