@@ -450,6 +450,7 @@ EVERYDAY_EXACT = frozenset(
         "/help",
         "memory",
         "show memory",
+        "corrections",
         "learn from chat",
         "reminders",
         "reminders list",
@@ -510,6 +511,7 @@ EVERYDAY_EXACT = frozenset(
 )
 EVERYDAY_PREFIX = (
     "remember ",
+    "correction add ",
     "forget ",
     "reminder add ",
     "remind me ",

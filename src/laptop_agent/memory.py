@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ def _normalized(key: str) -> str:
 
 # Everything the store keeps, with the empty value each starts from. A file written before
 # a section existed simply loads it empty.
-_SECTIONS: dict[str, Any] = {"profile": {}, "preferences": {}, "notes": [], "lists": {}}
+_SECTIONS: dict[str, Any] = {"profile": {}, "preferences": {}, "notes": [], "lists": {}, "corrections": []}
 
 # One list, however it is called: "grocery list" and "shopping list" are the same list.
 _LIST_ALIASES = {
@@ -104,6 +105,30 @@ class MemoryStore:
         if removed:
             self.save()
         return removed
+
+    @synchronized
+    def corrections(self) -> list[dict[str, Any]]:
+        rows = self._data.setdefault("corrections", [])
+        return [
+            dict(row) for row in rows if isinstance(row, dict) and {"number", "question", "right", "made"} <= row.keys()
+        ]
+
+    @synchronized
+    def keep_correction(self, row: dict[str, Any], same: Callable[[dict[str, Any]], bool], kept: int) -> dict[str, Any]:
+        rows = self.corrections()
+        numbered = {**row, "number": max((int(old["number"]) for old in rows), default=0) + 1}
+        self._data["corrections"] = [*(old for old in rows if not same(old)), numbered][-kept:]
+        self.save()
+        return numbered
+
+    @synchronized
+    def forget_correction(self, number: int) -> dict[str, Any] | None:
+        rows = self.corrections()
+        gone = next((row for row in rows if row["number"] == number), None)
+        if gone is not None:
+            self._data["corrections"] = [row for row in rows if row is not gone]
+            self.save()
+        return gone
 
     @synchronized
     def save(self) -> None:

@@ -49,6 +49,7 @@ from laptop_agent.agents.common import (
 )
 from laptop_agent.briefing import parse_format
 from laptop_agent.context import normalize_history, refers_back, topic_of
+from laptop_agent.corrections import corrected_question, correction_in
 from laptop_agent.planner.core import PlanDecision
 from laptop_agent.planner.heuristic import (
     SMALL_TALK,
@@ -64,6 +65,7 @@ from laptop_agent.planner.heuristic import (
 )
 from laptop_agent.safety import ApprovalDenied
 from laptop_agent.supervisor import Verdict, routed
+from laptop_agent.terms import words
 from laptop_agent.timeparse import TimeParseError, _find_day, parse_when, spoken_to_digits
 from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.breakdown import breakdown_request
@@ -113,6 +115,9 @@ class Routing:
                 decision = PlanDecision(
                     action="chat", confidence=0.55, explanation="'Don't forget' asks for a reminder, not this."
                 )
+            elif decision.is_command and correction_in(command) and "correction" in (decision.command or "").lower():
+                # The app keeps what "that's wrong, it's …" says; a command made of it could drop another one.
+                decision = PlanDecision(action="chat", confidence=0.55, explanation="A correction, not a command.")
             elif decision.is_command and asks_to_be_told(command) and _REMINDER_CREATION.match(decision.command or ""):
                 decision = PlanDecision(
                     action="chat", confidence=0.55, explanation="'Remind me how/what' asks to be told now."
@@ -125,6 +130,10 @@ class Routing:
         if fast.is_command or self.planner is None:
             return decided("heuristic", fast)
         if type(self.planner.provider).__name__ == "HeuristicPlannerProvider":
+            return decided("heuristic", fast)
+        # "that's wrong, it's PineLoft-5G" is about the last answer. Live, the model made a command of
+        # it, `forget correction 1`, and the correction was lost.
+        if correction_in(command) and (question := corrected_question(history)) and not self._tool_answers(question):
             return decided("heuristic", fast)
         # A recent provider failure is already known. Keep the deterministic
         # router's answer and let the chat ladder try a healthy tier instead of
@@ -153,6 +162,10 @@ class Routing:
                     explanation="A plain question with nothing to act on; answered without a routing call.",
                 ),
             )
+        # A question a correction answers is for the chat model, which is told it: live, "who should I email
+        # about Halden" went to a file search and the correction was never read.
+        if self._correction_for(command) is not None:
+            return decided("heuristic", PlanDecision(action="chat", confidence=0.55, explanation="Corrected before."))
         planned = self._repair_shell_command(command, self.planner.plan(command, help_text, profile, history))
         # The model knows `undo file` but not what was just done: after "Reminder set", "undo that"
         # moved an unrelated file back (review of #287). Only straight after a file change of ours.
@@ -1117,6 +1130,8 @@ class Routing:
         # Formatted locally - instant, with no second network round-trip, so natural-language
         # requests stay fast.
         result.message = self._humanize(result)
+        if result.ok:
+            self._answered_by_tool.append(words(command))
         result.data.setdefault("planner", {})
         result.data["planner"].update(
             {

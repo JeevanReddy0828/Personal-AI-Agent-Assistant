@@ -231,6 +231,8 @@ ROUTING_CONTRACT: tuple[tuple[str, str, str], ...] = (
     ("take the news out of my briefing", "briefing remove", "same"),
     ("what's in my briefing?", "briefing format", "same"),
     ("jarvis, brief me", "briefing", "'brief me' alone asks for the briefing"),
+    ("show my corrections", "corrections", "what was said to be wrong, and is answered by now"),
+    ("from now on keep your answers short", "remember", "promised by a chat model that kept nothing"),
     ("fix yourself", "repair last", "write up what just failed"),
     ("write a fix for repair 3", "repair fix", "a patch for my own code, tested sealed and shown, never applied"),
     ("create a file called notes.txt on my desktop", "file create", "a plain file, not a folder or a document"),
