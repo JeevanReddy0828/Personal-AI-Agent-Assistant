@@ -6,7 +6,6 @@ from pathlib import Path
 from laptop_agent.terms import words
 from laptop_agent.tools.base import ToolResult
 
-
 # Exported Claude chats and sessions: private, and large enough to bury the curated notes.
 HIDDEN_FOLDER = "Claude History"
 
@@ -246,9 +245,7 @@ class ObsidianVault:
 
     def _notes(self) -> list[Path]:
         return [
-            p
-            for p in self._all_notes()
-            if p.relative_to(self.vault_path).parts[0].lower() != HIDDEN_FOLDER.lower()
+            p for p in self._all_notes() if p.relative_to(self.vault_path).parts[0].lower() != HIDDEN_FOLDER.lower()
         ]
 
     def _resolve(self, name: str) -> Path | None:
