@@ -334,6 +334,7 @@ class Presentation:
                 "  run command <command>",
                 "  run command in <cwd> :: <command>",
                 "  code run <script.py> | code fix <script.py>  (run it; fix it from its own error, shown as a diff first)",
+                "  repairs | repair fix|show|apply|done <n>  (a bug of my own: I write a fix, test it sealed off, you read it, then it goes on a branch)",
                 "  play music <file-folder-or-url>",
                 "  media playpause|next|previous|stop|volumeup|volumedown|mute",
                 "  lock screen | power sleep|shutdown|restart|cancel | brightness [0-100|up|down]  (the laptop itself; sleep and power ask)",

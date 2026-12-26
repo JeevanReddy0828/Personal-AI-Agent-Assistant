@@ -21,7 +21,9 @@ from laptop_agent.failures import record_failure
 from laptop_agent.metrics import battery_status, system_metrics
 from laptop_agent.planner.core import CutOff
 from laptop_agent.progress import report_progress
-from laptop_agent.repair import Repairs, second_try
+from laptop_agent.repair import Repairs, owner_asked, second_try
+from laptop_agent.sandbox import DockerSandbox
+from laptop_agent.self_patch import SelfPatch
 from laptop_agent.tools import clipboard as clipboard_tools
 from laptop_agent.tools import fileops
 from laptop_agent.tools import system as system_tools
@@ -250,17 +252,39 @@ class ToolAccess:
     def _repairs(self) -> Repairs:
         if self._repairs_cache is None:
             self._repairs_cache = Repairs(
-                self.data_dir / "repairs", self.context.web.approval_gate, advice=lambda: model_advice(self)
+                self.data_dir / "repairs",
+                self.context.web.approval_gate,
+                advice=lambda: model_advice(self),
+                can_patch=lambda file: self._self_patch().available() and self._self_patch().may_patch(file),
             )
         return self._repairs_cache
 
+    def _self_patch(self) -> SelfPatch:
+        if self._self_patch_cache is None:
+            self._self_patch_cache = SelfPatch(
+                self.data_dir / "repairs",
+                self.context.web.approval_gate,
+                self._build_document_writer(8000),
+                DockerSandbox(),
+            )
+        return self._self_patch_cache
+
     def _repair_command(self, lowered: str, history_turns: list[dict[str, str]]) -> ToolResult | None:
-        """`repairs`, `repair done <n>` and `repair last` (write up what I just asked for)."""
+        """`repairs`, `repair fix|show|apply|done <n>` and `repair last` (write up what I just asked for)."""
         if lowered == "repairs":
             return self._repairs().listing()
         done = re.fullmatch(r"repair done #?(\d{1,6})", lowered)
         if done:
             return self._repairs().done(int(done.group(1)))
+        patch = re.fullmatch(r"repair (fix|show|apply) #?(\d{1,6})", lowered)
+        if patch:
+            verb, number = patch.group(1), int(patch.group(2))
+            if verb != "show" and not owner_asked():
+                return ToolResult.failure("I only write or apply a fix to my own code when you ask me to yourself.")
+            row, brief = self._repairs().find(number)
+            if verb == "fix":
+                return self._self_patch().fix(number, row, brief)
+            return self._self_patch().show(number, row) if verb == "show" else self._self_patch().apply(number, row)
         if lowered != "repair last":
             return None
         asked = next((str(t.get("text") or "") for t in reversed(history_turns) if t.get("role") == "user"), "")
