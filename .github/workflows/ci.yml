@@ -22,8 +22,8 @@ jobs:
           python-version: '3.13'
       # Pinned: a new release of either can report new findings on unchanged code.
       - run: pip install ruff==0.17.4 mypy==2.4.1
-      - run: ruff check src tests
-      - run: ruff format --check src tests
+      - run: ruff check src tests ui
+      - run: ruff format --check src tests ui
       - run: mypy
   secrets:
     # The repository is public: an NVIDIA (nvapi-) or OpenAI (sk-) key in any tracked file fails the
@@ -50,12 +50,12 @@ jobs:
       - run: pip install build==1.6.1 twine==7.0.0
       - run: python -m build
       - run: twine check --strict dist/*
-      - name: The installed wheel assembles the page outside the checkout
+      - name: The installed wheel has the page outside the checkout
         run: |
           python -m venv /tmp/wheel-env
           /tmp/wheel-env/bin/pip install dist/*.whl
           cd /tmp
-          /tmp/wheel-env/bin/python -c "from laptop_agent.webui_page import build_page; page = build_page(); assert '{{SCRIPT}}' not in page and len(page) > 10000, len(page); print('page', len(page), 'chars')"
+          /tmp/wheel-env/bin/python -c "from laptop_agent.webui_page import PAGE as page; assert '{{SCRIPT}}' not in page and len(page) > 10000, len(page); print('page', len(page), 'chars')"
   unit:
     strategy:
       matrix:

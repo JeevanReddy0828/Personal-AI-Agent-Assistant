@@ -10,8 +10,8 @@
 | `README.md` | This guide. |
 
 Both scripts bundle `src/laptop_agent` around `jarvis_app.py` and copy
-`src/laptop_agent/webui_assets/` with `--add-data`, because the web page is read from
-those files at import. A one-file build unpacks bundled files into a temporary
+`src/laptop_agent/webui_assets/` with `--add-data`, because the built web page is read from
+that folder at import (it is committed; its source is `ui/src/`). A one-file build unpacks bundled files into a temporary
 `sys._MEIPASS` folder, so the app looks there for the page and for the Vosk model (a model
 placed beside the `.exe` still wins). `tests/test_packaging.py` checks that every build
 keeps the time-zone data, that the package still declares no dependencies, and how the
@@ -117,8 +117,8 @@ intervals and the enough_data flag when a later UI integrates its result.
 
 ### Google identity in a packaged app
 
-AUTH-01 phase 2a adds `webui_assets/google_auth.js`; keep packaging the whole asset directory
-(the existing wildcard already includes it). The helper is inlined into the sign-in and
+AUTH-01 phase 2a added `google_auth.js` (now in `ui/src/`); keep packaging the whole
+`webui_assets/` directory. The helper is inlined into the sign-in and
 main documents with the existing CSP nonce. No extra Python runtime dependency is added.
 
 Configure the owner's Google OAuth Desktop client with GOOGLE_CLIENT_ID and

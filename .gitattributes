@@ -5,3 +5,6 @@ fly.toml text eol=lf
 
 Caddyfile text eol=lf
 compose.yaml text eol=lf
+
+# Built from ui/src by ui/build.py. On a conflict, resolve ui/src and rebuild: never merge these.
+src/laptop_agent/webui_assets/*.html text eol=lf -merge linguist-generated

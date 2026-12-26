@@ -12,7 +12,7 @@ one file means a rule cannot be fixed on one side and forgotten on the other.
 - `tests/test_voice.py` checks the Python side, `voice.clean_for_speech()`, which the server
   uses before text-to-speech.
 - `tests/test_browser_regressions.py` checks the JavaScript side, `speakable()` in
-  `src/laptop_agent/webui_assets/app.js`, which the page uses before speaking in the browser.
+  `ui/src/app.js`, which the page uses before speaking in the browser.
 
 They are two implementations of the same rules and had already drifted once (a leading
 "- " bullet was spoken by one and dropped by the other), so both assert against this file.

@@ -47,7 +47,7 @@ with a length-scaled fake, and blocks external page requests. It makes no model 
 call; `LAPTOP_AGENT_PORT` and `LAPTOP_AGENT_DATA_DIR` are set for its temporary instance.
 
 Run the **full** suite before pushing changes to the orchestrator, a dispatcher,
-`access.py` or `webui_assets/`: their structural guards live in other files. When fixing a
+`access.py` or `ui/src/`: their structural guards live in other files. When fixing a
 bug, write the test first and watch it fail, then undo the fix again and confirm the test
 catches it. CI (`.github/workflows/ci.yml`) runs the same commands on Ubuntu and Windows.
 

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in</title><style>
+:root{color-scheme:dark}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e1116;color:#e6edf3;
+     font:16px/1.5 -apple-system,'Segoe UI Variable','Segoe UI',system-ui,sans-serif}
+form{box-sizing:border-box;width:min(22rem,calc(100vw - 32px));padding:1.6rem;background:#161b22;border:1px solid #263040;border-radius:14px}
+h1{margin:0 0 1.1rem;font-size:1.05rem}
+label{display:block;font-size:.8rem;color:#8b98a9;margin:0 0 .3rem}
+input,button{width:100%;box-sizing:border-box;font:inherit;border-radius:9px}
+input{padding:.7rem .8rem;background:#0e1116;border:1px solid #2d3748;color:inherit;margin-bottom:.8rem}
+input:focus-visible,button:focus-visible{outline:2px solid #2dd4bf;outline-offset:2px}
+button{padding:.7rem;border:0;background:#2dd4bf;color:#06232b;font-weight:600;cursor:pointer}
+button[disabled]{opacity:.6;cursor:default}
+.err{color:#f87171;font-size:.82rem;min-height:1.2em;margin:.6rem 0 0}
+</style></head><body>
+<form id="f" novalidate><h1>Sign in</h1>
+<label for="u">Username</label>
+<input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required>
+<label for="p">Password</label>
+<input id="p" name="password" type="password" autocomplete="current-password" required>
+<button id="b" type="submit">Sign in</button><div class="err" id="e" role="alert"></div>
+<button id="google" type="button" style="margin-top:.8rem" disabled>Sign in with Google</button>
+<button id="googleCancel" type="button" style="margin-top:.5rem" hidden>Cancel Google sign-in</button>
+<p id="googleNote" style="font-size:.8rem" role="status">Checking Google sign-in…</p></form>
+<script nonce="{{NONCE}}">
+{{GOOGLE_SCRIPT}}
+const googleButton=document.getElementById('google'),googleNote=document.getElementById('googleNote');
+fetch('/auth/google/status').then(async r=>{
+  const d=await r.json();googleButton.disabled=!r.ok||!d.configured||!d.accounts;
+  googleNote.textContent=!r.ok?d.message:(!d.configured?'Google sign-in is not configured. Use your password or ask the owner to set up a Google Desktop client.':'Link your Google identity from your account settings first.');
+}).catch(()=>{googleNote.textContent='Could not check Google sign-in. Use your password or try again.';});
+googleButton.onclick=async()=>{
+  googleButton.disabled=true;
+  await window.jarvisGoogle({message:googleNote,cancelButton:document.getElementById('googleCancel')});
+  googleButton.disabled=false;
+};
+document.getElementById('f').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const err = document.getElementById('e'), button = document.getElementById('b');
+  err.textContent = ''; button.disabled = true;
+  try{
+    const r = await fetch('/auth/login', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({username: document.getElementById('u').value, password: document.getElementById('p').value})});
+    // The same address again, query included: the desktop window is /?app=1.
+    if (r.ok) { location.replace(location.pathname + location.search); return; }
+    // Say what the server said, never a guessed cause: a 429 is not a wrong password.
+    const d = await r.json().catch(() => ({}));
+    err.textContent = d.message || ('Could not sign in (HTTP ' + r.status + ').');
+  }catch(e){ err.textContent = 'Could not reach the app.'; }
+  button.disabled = false;
+});
+</script></body></html>

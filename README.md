@@ -940,9 +940,10 @@ src/laptop_agent/
   selfcheck.py               The routing contract: phrasings that must reach their tools
   diagnosis.py               `diagnose`: Setup, storage, routing, failures and latency, then one call per model
   cli.py  gui.py  dashboard.py  webui.py  Front ends: CLI, Tkinter, web and native
-  webui_page.py  webui_assets/  Page loader · app.html, app.css, app.js, signin.html, google_auth.js
+  webui_page.py  webui_assets/  Page loader · the built pages it reads
   window_fx.py  cancellation.py  app.py  Native window effects · Stop · the one place everything is wired
   progress.py                What a slow tool is doing, for the page's live status line
+ui/                          The page's source (app.html, app.css, app.js …) and build.py, which builds it
 contract/                    api.json: the routes, events and headers the page and the server share
 packaging/                   PyInstaller builds of JARVIS.exe (full, and small with Vosk)
 docs/screenshots/            The images in this README

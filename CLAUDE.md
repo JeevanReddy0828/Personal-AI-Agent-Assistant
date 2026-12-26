@@ -243,7 +243,7 @@ python -B tests/run_tests.py test_planner.py   # one file (only the first argume
 - A **throwaway instance** needs both `LAPTOP_AGENT_PORT` and `LAPTOP_AGENT_DATA_DIR`; the port
   alone writes into the real data. Two instances must never share a port.
 - Run the **full suite** before pushing a change to the orchestrator, a dispatcher, `access.py`
-  or `webui_assets/`. A fix comes with a test that fails without it; undo each guard once and
+  or `ui/src/` (rebuild with `python ui/build.py`). A fix comes with a test that fails without it; undo each guard once and
   watch a test fail.
 - Browser tests are opt-in: `JARVIS_BROWSER_TESTS=1`.
 

@@ -24,4 +24,4 @@ python -B tests/run_tests.py test_api_contract.py
 **Not covered yet.** The JSON bodies of ordinary requests and replies, the fields inside an
 event's `step`, `request` or `data`, and the `?app=1` flag the desktop window adds.
 
-**Connections.** Server: `src/laptop_agent/webui.py`. Page: `src/laptop_agent/webui_assets/`.
+**Connections.** Server: `src/laptop_agent/webui.py`. Page: `ui/src/`.

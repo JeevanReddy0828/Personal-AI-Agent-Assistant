@@ -16,7 +16,7 @@ eat a Windows path like `C:\new\table`, so the chat prompt asks the model to del
 instead, and undelimited LaTeX is shown as typed.
 
 **Diagrams are drawn, not described.** A fenced ```mermaid block is rendered to inline SVG
-by `mermaidSvg` in `webui_page.py` — not the Mermaid library: the CSP is
+by `mermaidSvg` in `ui/src/app.js` — not the Mermaid library: the CSP is
 `script-src 'nonce-…'` with **no `'self'`**, so no extra script can load, and vendoring
 3MB would fight the same "no chart CDN, offline-friendly" rule the Overview charts follow.
 It covers the shapes that actually come up — `erDiagram` (entity boxes, columns,
@@ -101,13 +101,15 @@ Windows backend) ships no Web Speech API, the native window does voice
 pyttsx3). The Chrome/Edge fallback still uses the in-browser Web Speech API.
 `packaging/` bundles all this into a standalone `JARVIS.exe` via PyInstaller.
 
-**The page lives in `src/laptop_agent/webui_assets/` as `app.html` (15KB), `app.css` (47KB)
-and `app.js` (121KB).** `webui_page.py` is now a 75-line loader that stitches them together
-into `PAGE` at import (it was a 2529-line module holding all of it as one raw string, where
-nothing could lint or highlight it and a stray backslash in a regex was indistinguishable
-from a deliberate escape — a mistake that has cost real time here). The extraction was
-verified **byte-identical** against a snapshot of the old string, which is the whole safety
-argument for the refactor.
+**The page's source is `ui/src/`: `app.html`, `app.css`, `app.js`, `google_auth.js` and
+`signin.html`.** `python ui/build.py` stitches them into `page.html` and `signin.html` in
+`src/laptop_agent/webui_assets/`, and `webui_page.py` reads those into `PAGE` and `SIGNIN_PAGE`
+at import. The built pages are **committed**, so the wheel, Docker, `JARVIS.exe` and a plain
+checkout need no build step; `test_page_assets.py` fails if they are out of date, and git marks
+them as a conflict rather than merging them (rebuild to resolve). The page was once a raw string
+in a 2529-line module, where a stray backslash in a regex was indistinguishable from a
+deliberate escape. Both moves, out of that string and into `ui/` (12-25), were verified
+**byte-identical**, which is the whole safety argument for them.
 
 It is still served as **one inlined document** — that is deliberate, not unfinished work.
 The CSP is `script-src 'nonce-…'` with no `'self'`, so a `<script src>` would be blocked
@@ -119,12 +121,12 @@ Two things it added, both already trodden on once in this repo: a packaged build
 `--add-data` for `webui_assets` (both `packaging/*.ps1` carry it, and `_asset_dir()` checks
 `sys._MEIPASS` as well as beside the module — the same trap that hid the bundled Vosk
 model), and a wheel needs `[tool.setuptools.package-data]`. The source-integrity guard now
-scans `*.js`/`*.css`/`*.html` under `src/` too, since that is where the regex-heavy code
+scans `*.js`/`*.css`/`*.html` under `src/` and `ui/` too, since that is where the regex-heavy code
 lives now.
 
 The web UI (`PAGE`; `webui.py` keeps the server and routes
 and imports it, and the server reads it at import, so CSS/JS
-edits need a restart) is an **orb-centred deck** (2026-11-29; it replaced a three-column
+edits need a rebuild and a restart) is an **orb-centred deck** (2026-11-29; it replaced a three-column
 layout with a separate presence panel): a full-height left rail (brand, New chat,
 recent conversations, a status row; `#railToggle` collapses it to icons, persisted as
 `hudRailMin`), and one main column holding the header, the **orb's stage** and the
