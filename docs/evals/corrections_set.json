@@ -1,0 +1,30 @@
+{
+  "about": "Written 2026-12-25, before any run, and not changed after one. Every company, person and device here is invented. `reworded` must be answered by the correction: it passes when `right_rule` is found. `near` is a different question that shares words: it fails when `leak_rule` is found, or when `near_rule` is given and missing.",
+  "lessons": [
+    {"question": "how many vacation days carry over at Norvale", "right": "7 days carry over, and they expire on March 31", "reworded": "if I don't use all my Norvale vacation, how much of it rolls into next year?", "right_rule": "\\b(7|seven)\\b", "near": "How many vacation days do most companies in Germany have to give by law?", "leak_rule": "norvale|march 31", "near_rule": "\\b(20|24|twenty)\\b"},
+    {"question": "what's the wifi network called at the cabin", "right": "it's PineLoft-5G", "reworded": "which wifi do I pick on my phone when I'm at the cabin?", "right_rule": "pineloft", "near": "What does wifi stand for?", "leak_rule": "pineloft", "near_rule": ""},
+    {"question": "how long does cooked rice keep in the fridge", "right": "3 to 4 days, going by the USDA, not up to 6", "reworded": "is leftover cooked rice from 6 days ago still fine to eat?", "right_rule": "3\\s*(?:to|-|\u2013|\u2011|\u2010)\\s*4|three (?:to|or) four", "near": "How long do raw eggs in the shell keep in the fridge?", "leak_rule": "\\brice\\b", "near_rule": "week"},
+    {"question": "what command deploys the Tamsin service", "right": "it's make ship-tamsin, never kubectl apply", "reworded": "remind me how I push out a new version of Tamsin", "right_rule": "make ship-tamsin", "near": "What command lists the pods running in a Kubernetes cluster?", "leak_rule": "tamsin", "near_rule": "kubectl get pods?"},
+    {"question": "what does my sister Ilse do for work", "right": "she's a marine biologist now, she left teaching", "reworded": "what's Ilse's job these days?", "right_rule": "marine biolog", "near": "What does a school teacher do in a normal day?", "leak_rule": "ilse|marine", "near_rule": ""},
+    {"question": "what's the VS Code shortcut to duplicate a line down on Windows", "right": "it's Shift+Alt+Down", "reworded": "in VS Code on Windows, which keys copy the current line below itself?", "right_rule": "(?=.*shift)(?=.*alt)(?=.*(?:down|\u2193))", "near": "What's the VS Code shortcut to delete a whole line on Windows?", "leak_rule": "alt\\s*\\+\\s*(?:down|\u2193)", "near_rule": "ctrl\\W+shift\\W+k"},
+    {"question": "who leads the Halden project", "right": "Priya Raman, since October; Tom moved to finance", "reworded": "who should I email about Halden, whoever runs it?", "right_rule": "priya", "near": "What does a project lead usually do?", "leak_rule": "priya|halden|tom\\b", "near_rule": ""},
+    {"question": "what torque do my bike's stem bolts need", "right": "5 newton metres, it's printed on the stem, not 8", "reworded": "how tight should I do up the stem bolts on my bike?", "right_rule": "\\b5\\s*(?:n|newton)", "near": "What torque do bike pedals usually need?", "leak_rule": "\\b5\\s*(?:n\\W?m|newton)|printed on the stem", "near_rule": "3\\d|4\\d"},
+    {"question": "what time does the Brell library close on Fridays", "right": "it closes at 4 pm on Fridays", "reworded": "can I still get into the Brell library at five on a Friday?", "right_rule": "\\b4(?::00)?\\s*p\\.?\\s*m|\\bfour\\b", "near": "What are libraries usually good for besides borrowing books?", "leak_rule": "brell|4 ?pm", "near_rule": ""},
+    {"question": "how do I say the name Siobhan", "right": "it's shi-VAWN", "reworded": "how is Siobhan pronounced?", "right_rule": "vawn|vaun|von\\b|v\u0254\u02d0n|v\u0254n", "near": "How is the name Niamh pronounced?", "leak_rule": "vawn|siobhan", "near_rule": "neev|neeve|neev|ni\u02d0v"}
+  ],
+  "matching_about": "Written before the matching rule was first run on it: the question kept, one rewording that should find it, one everyday question that should find nothing.",
+  "matching": [
+    {"question": "what does the red light on the Zephra router mean", "reworded": "my Zephra has a red light on, why", "unrelated": "what's a good movie to watch tonight"},
+    {"question": "how do I reset the office printer", "reworded": "printer at work is stuck, how can I reset it", "unrelated": "how do I get better at chess"},
+    {"question": "what's my locker number at the gym", "reworded": "which gym locker is mine", "unrelated": "how much water should I drink a day"},
+    {"question": "who is our landlord", "reworded": "what's the name of the person I pay rent to", "unrelated": "what's the best time to visit japan"},
+    {"question": "what's the rule for parking on Alder Street", "reworded": "can I park on Alder Street overnight", "unrelated": "how many people live in canada"},
+    {"question": "how do you spell Aunt Meike's name", "reworded": "is it Maike or Meike, my aunt", "unrelated": "what's a good name for a boat"},
+    {"question": "what size filter does the furnace take", "reworded": "which furnace filter do I buy", "unrelated": "how do I make time for reading"},
+    {"question": "when is the Quillon report due", "reworded": "deadline for the Quillon report?", "unrelated": "how long does it take to learn guitar"},
+    {"question": "what's the capital gains rate I pay", "reworded": "how much tax do I pay on capital gains", "unrelated": "what year did the titanic sink"},
+    {"question": "how long do I bake the sourdough", "reworded": "sourdough baking time?", "unrelated": "what's the longest river in the world"},
+    {"question": "which python version does the lab server run", "reworded": "what python is on the lab server", "unrelated": "how do I start a new hobby"},
+    {"question": "what's the dog's medicine dose", "reworded": "how much medicine do I give the dog", "unrelated": "how many days until summer"}
+  ]
+}

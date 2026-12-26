@@ -19,6 +19,11 @@ sessions must respect. See `CLAUDE.md` for the operating principles and the core
   builder starts from it, so a new field is added there and nowhere else.
 
 ## Decisions
+- 2026-12-25: **It learns from what the user corrects, never from its own opinion of its answers** (Jeevan: "start
+  on learning from its own answers"). A model asked twice disagrees with itself too often to be the judge
+  (`docs/evals/tier_outcome_labels.md`). A typed correction is kept without a card, like `remember`. There is no
+  thumbs up or down: a rating that changes no answer is not kept. A change to the matching or the wording
+  sent is measured again with `docs/evals/corrections_eval.py`.
 - 2026-12-25: **The page and the backend become two projects in this one repository, not two
   repositories** (Jeevan's choice), with one release and one server address. `contract/api.json` is what
   they share, held to both sides by `test_api_contract.py`. The page's source is in `ui/src/`; its

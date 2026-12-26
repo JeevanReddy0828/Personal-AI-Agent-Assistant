@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import re
 import threading
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from laptop_agent.cancellation import check_cancelled
 from laptop_agent.config import load_config
 from laptop_agent.context import register_summarizer
 from laptop_agent.copilot import JobCopilot
+from laptop_agent.corrections import FACT
 from laptop_agent.decisions import TierDecider
 from laptop_agent.failures import FAILURES, record_failure
 from laptop_agent.model_status import ModelStatus
@@ -191,6 +193,8 @@ class AgentOrchestrator(
         self._workspace_tool_cache: WorkspaceTool | None = None
         self._calculator_cache: CalculatorTool | None = None
         self._learn_cache: LearnTool | None = None
+        self._answered_by_tool: deque[list[str]] = deque(maxlen=200)
+        self._correction_found: tuple[str, list[dict], dict | None] = ("", [], None)
         self._clock_cache: ClockTool | None = None
         self._keys_cache: keys_tools.KeysTool | None = None
         self._command_verbs_cache: frozenset[str] | None = None
@@ -238,7 +242,7 @@ class AgentOrchestrator(
                 return self._unexpected_failure(exc, text.strip().split(" ", 1)[0].lower())
         with repairable_turn() as turn:
             result = await self._traced_turn(text, history, on_token, mine=turn is not None)
-            return result if turn is None else self._with_update(text, result, turn.notes, on_token)
+            return result if turn is None else self._with_update(text, result, turn.notes, on_token, history)
 
     async def _traced_turn(self, text: str, history: list[dict[str, str]] | None, on_token, mine: bool) -> ToolResult:
         """One turn, timed. A bug it hits is diagnosed when it is the user's own (`mine`), not a job's step."""
@@ -387,7 +391,7 @@ class AgentOrchestrator(
                     if grounded is not None:
                         return grounded
                 response = planned.response or ""
-                profile = self._facts()
+                profile = self._facts(command)
                 level, tier_source = self._chat_level(command, history_turns)
                 _, requested_label = self._pick_chat_model(level)
                 model_used = "fast"
@@ -424,7 +428,9 @@ class AgentOrchestrator(
                     # spanish" was answered "I am here and ready..." on every client that
                     # does not stream.
                     canned = planned.explanation == SMALL_TALK
-                    deferred = real_fast and (not planned.response or canned) and planned.confidence > 0
+                    deferred = (
+                        real_fast and (not planned.response or canned or FACT in profile) and planned.confidence > 0
+                    )
                     if fast_provider is not None and fast_available and (on_token is not None or deferred):
                         why = []
                         reply = self._tier_reply(fast_provider, command, profile, history_turns, on_token, failures=why)

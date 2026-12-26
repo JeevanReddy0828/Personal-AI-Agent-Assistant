@@ -478,6 +478,8 @@ Subsystems: decisions.py (the chat tier choice as a fixed pipeline of steps - co
             See "Run diagnosis" in web-server.md),
         repair.py (`Repairs`: what a failed request gets; `repairs`, `repair last`, `repair done <n>`.
             See "When a request fails" in orchestrator.md),
+        corrections.py ("that's wrong, it's X": kept, matched to a similar question and sent with it; `corrections`,
+            `correction add <question> :: <answer>`, `forget correction <n>`. See models.md),
         self_patch.py (`SelfPatch`: `repair fix|show|apply <n>`, a fix for a bug of its own, proved and shown, then
             put on a branch), sandbox.py (`DockerSandbox`: the sealed container it is proved in).
             See "Patching its own code" in orchestrator.md),

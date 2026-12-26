@@ -348,6 +348,20 @@ _WATCH_HEALTH = re.compile(
     r"\s*[?.!]*\s*$",
     re.IGNORECASE,
 )
+_CORRECTIONS_ASK = re.compile(
+    _POLITE
+    + r"(?:(?:show|list)(?:\s+me)?\s+(?:my|the|your)\s+corrections|what\s+(?:have|did)\s+i\s+correct(?:ed)?(?:\s+you\s+(?:on|about))?)"
+    r"\s*[?.!]*\s*$",
+    re.IGNORECASE,
+)
+# How to answer, said for good. It got a promise from the chat model and nothing was kept.
+_STANDING = re.compile(
+    r"^\s*from\s+now\s+on\b[\s,:]*(?:please\s+)?(?:always|never|don'?t|do\s+not|keep|use|give\s+me|answer|reply|respond"
+    r"|write|explain|speak|talk|avoid|stop|skip|be)\s+"
+    # A time in it makes it something to schedule: "from now on give me the news at 8 every morning".
+    r"(?!.*\b(?:remind|play|open|email|call|every|each|daily|weekly|morning|evening|night|noon|\d\s*(?:am|pm)|at\s+\d)\b)\S",
+    re.IGNORECASE,
+)
 _REPAIR_LAST = re.compile(
     _POLITE
     + r"(?:(?:repair|fix|heal)\s+yourself(?:\s+(?:so\s+(?:that\s+)?you\s+can\s+(?:do\s+(?:that|it|this))|then|now))?"
@@ -1981,6 +1995,10 @@ class HeuristicPlannerProvider:
         if reminder:
             return reminder
 
+        if _CORRECTIONS_ASK.match(raw):
+            return self._command("corrections", "User asks what they have corrected.", 0.9)
+        if _STANDING.match(raw):
+            return self._command(f"remember {raw.strip()}", "User says how to answer from now on.", 0.88)
         if _LEARN_ASK.match(raw):
             return self._command("learn from chat", "User wants this chat's facts remembered.", 0.9)
 
