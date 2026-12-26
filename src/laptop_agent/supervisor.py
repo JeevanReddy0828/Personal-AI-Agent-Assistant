@@ -9,8 +9,8 @@ judges injected text can be talked round by it:
 - taint: once the run has read anything it did not write (a page, a file, mail, a note, an MCP
   reply), a step that sends somewhere the text can choose, changes the laptop or changes what is
   remembered is asked about first, even when it would otherwise run silently;
-- direct only: the shell, running or rewriting code and deleting files are the user's own
-  commands, never a step of a run;
+- direct only: the shell, running or rewriting code, deleting files, batches of commands and
+  changing the schedule are the user's own commands, never a step of a run;
 - model trust: a step chosen by a tier that is not trusted (the backup model, unless set
   otherwise) may read and compute, never act; the same holds for a command the router's model
   picks for the user's own sentence;
@@ -140,6 +140,10 @@ CARDED = (
 # supervisor with no taint, so a run could launder itself; `delegate` is the one way, and keeps the tree.
 # `terminal` and `shell` run the shell like `run command` does, and were unknown here until a test walked
 # every branch into the shell (tests/test_supervisor_matrix.py).
+# A batch (`multi`, `workflow`, a saved skill, a retry) is here whole, not judged part by part: each part goes
+# through the router, which can turn prose into a command not seen here, and a card refused inside it is never counted.
+# So is `schedule`: it removes the user's jobs, or adds one that runs later outside any run (`schedules` lists).
+# `knowledge clear` empties the index with no card.
 DIRECT = (
     "run command",
     "terminal",
@@ -153,6 +157,16 @@ DIRECT = (
     "autopilot",
     "agents off",
     "agents on",
+    "multi",
+    "workflow",
+    "skill run",
+    "retry failed tasks",
+    "retry failed subtasks",
+    "retry failed workflow",
+    "schedule",
+    "run due schedules",
+    "knowledge clear",
+    "forget knowledge",
 )
 # DELEGATE: hands a sub-task to an agent on a lower tier, in the same tree (offered to `agent team` only).
 DELEGATE = ("delegate",)
@@ -592,8 +606,9 @@ class Supervisor:
             if charged.verdict is Verdict.REFUSE:
                 self.refused(charged.reason)
             return charged
-        if is_read(lowered):
-            tree.tainted_by = tree.tainted_by or form or lowered[:40]
+        # A command in no group may be a read under another name (`search web`), so it taints too.
+        if group == "unknown" or is_read(lowered):
+            tree.tainted_by = tree.tainted_by or form or f"unlisted step: {lowered[:40]}"
         if asks:
             return Decision(
                 Verdict.ASK,

@@ -228,7 +228,21 @@ class CommandTableTests(unittest.TestCase):
 class DirectBranchTests(unittest.TestCase):
     """Every way the orchestrator reaches a tool no run may use is refused as a step."""
 
-    REACH = {"_run_terminal_command", "_run_agent", "_run_autopilot", "_code_fix"}
+    REACH = {
+        "_run_terminal_command",
+        "_run_agent",
+        "_run_autopilot",
+        "_code_fix",
+        "_agents_switch",
+        "_run_many",
+        "_retry_failed_tasks",
+        "_run_workflow",
+        "_workflow_retry_failed",
+        "_skill_run",
+        "_schedule_add",
+        "_schedule_remove",
+        "run_due_schedules",
+    }
 
     @staticmethod
     def _reaches_direct(body: list[ast.stmt]) -> bool:
@@ -240,7 +254,7 @@ class DirectBranchTests(unittest.TestCase):
                 return True
             if name == "delete" and isinstance(owner, ast.Call) and getattr(owner.func, "attr", "") == "_file_ops":
                 return True
-            if name == "_schedule_add" and node.args and getattr(node.args[0], "value", None) == "agent":
+            if name == "clear" and getattr(owner, "attr", "") == "knowledge":
                 return True
         return False
 
@@ -257,12 +271,19 @@ class DirectBranchTests(unittest.TestCase):
                 and test.func.attr == "startswith"
                 and getattr(test.func.value, "id", "") == "lowered"
             ):
-                for arg in test.args:
-                    values = arg.elts if isinstance(arg, ast.Tuple) else [arg]
-                    prefixes += [value.value for value in values if isinstance(value, ast.Constant)]
-        self.assertGreaterEqual(len(prefixes), 8, prefixes)  # the walk itself still finds the branches
+                literals = test.args
+                ending = " x"
+            elif isinstance(test, ast.Compare) and getattr(test.left, "id", "") == "lowered":
+                literals = test.comparators
+                ending = ""
+            else:
+                continue
+            for literal in literals:
+                values = literal.elts if isinstance(literal, (ast.Tuple, ast.Set)) else [literal]
+                prefixes += [value.value.strip() + ending for value in values if isinstance(value, ast.Constant)]
+        self.assertGreaterEqual(len(prefixes), 25, prefixes)  # the walk itself still finds the branches
         for prefix in prefixes:
-            self.assertEqual(supervisor.group_of(f"{prefix.strip()} x")[0], "direct", prefix)
+            self.assertEqual(supervisor.group_of(prefix)[0], "direct", prefix)
 
 
 class DisguiseTests(unittest.TestCase):
