@@ -273,7 +273,9 @@ class SourceIntegrityTests(unittest.TestCase):
         files = []
         for pattern in ("*.py", "*.js", "*.css", "*.html"):
             files.extend((root / "src").rglob(pattern))
-            files.extend((root / "ui").rglob(pattern))
+            files.extend((root / "ui").glob(pattern))  # not node_modules, which npm puts here
+            files.extend((root / "ui" / "src").rglob(pattern))
+            files.extend((root / "ui" / "tests").rglob(pattern))
         return sorted(files)
 
     def test_no_control_characters_in_any_source_file(self) -> None:

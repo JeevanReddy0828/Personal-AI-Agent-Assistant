@@ -25,6 +25,22 @@ jobs:
       - run: ruff check src tests ui
       - run: ruff format --check src tests ui
       - run: mypy
+  ui:
+    # The page's own checks. Its tools are for development only: nothing here ships.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
+      - run: python3 build.py --check
   secrets:
     # The repository is public: an NVIDIA (nvapi-) or OpenAI (sk-) key in any tracked file fails the
     # run, whoever committed it. GitHub's own secret scanning catches more, after the push.

@@ -1,0 +1,20 @@
+{
+  "name": "jarvis-ui",
+  "private": true,
+  "description": "Checks for the J.A.R.V.I.S web page. Development only: the page itself uses no packages.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test",
+    "check": "npm run lint && npm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "acorn": "8.19.2",
+    "eslint": "10.17.0",
+    "globals": "17.15.1"
+  }
+}

@@ -35,6 +35,8 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(ui_build.stale(output), [])
             (output / "page.html").write_text("edited by hand", encoding="utf-8")
             self.assertEqual(ui_build.stale(output), ["page.html"])
+            self.assertEqual(ui_build.update(output), ["page.html"], "only what is out of date is written")
+            self.assertEqual(ui_build.stale(output), [])
 
     def test_the_server_serves_the_built_pages(self) -> None:
         built = ui_build.build()
@@ -136,17 +138,17 @@ class AssetResolutionTests(unittest.TestCase):
     def test_a_bundle_finds_them_under_the_package(self) -> None:
         self.frozen("laptop_agent/webui_assets")
         self.assertTrue(webui_page._asset_dir().is_dir())
-        self.assertEqual(len(webui_page._read("page.html")), len(webui_page.PAGE))
+        self.assertEqual(len(webui_page.read_page("page.html")), len(webui_page.PAGE))
 
     def test_a_bundle_finds_them_at_its_root(self) -> None:
         self.frozen("webui_assets")
         self.assertTrue(webui_page._asset_dir().is_dir())
-        self.assertEqual(len(webui_page._read("page.html")), len(webui_page.PAGE))
+        self.assertEqual(len(webui_page.read_page("page.html")), len(webui_page.PAGE))
 
     def test_missing_assets_say_what_is_missing_and_where(self) -> None:
         self.frozen(None)
         with self.assertRaises(RuntimeError) as caught:
-            webui_page._read("page.html")
+            webui_page.read_page("page.html")
         message = str(caught.exception)
         self.assertIn("page.html", message)
         self.assertIn("--add-data", message, "the fix belongs in the error")

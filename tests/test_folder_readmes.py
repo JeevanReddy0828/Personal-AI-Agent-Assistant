@@ -25,6 +25,7 @@ FOLDERS = (
     "contract",
     "ui",
     "ui/src",
+    "ui/tests",
     ".github/workflows",
 )
 CODE = {".py", ".js", ".css", ".html", ".ps1"}

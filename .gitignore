@@ -26,3 +26,6 @@ Thumbs.db
 
 # Probe modules tests/test_run_tests.py plants and removes; a killed run leaves them behind
 tests/test_probe_*.py
+
+# Development tools for ui/
+node_modules/

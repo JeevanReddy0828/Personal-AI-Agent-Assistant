@@ -60,7 +60,8 @@ the file for the area you are about to edit (map below) before you change it. Ke
   `python -B tests/run_tests.py test_planner.py`.
 - Run the **full suite** before pushing a change to `agents/orchestrator.py`, a dispatcher,
   `access.py` or `ui/src/`: their structural guards live in other test files.
-- Browser checks are opt-in: set `JARVIS_BROWSER_TESTS=1`.
+- Browser checks are opt-in: set `JARVIS_BROWSER_TESTS=1`. The page's lint and Node tests:
+  `npm run check --prefix ui`.
 - A fix comes with a test that **failed before** it. Undo each guard in turn and watch a test
   fail; a guard nothing catches is not tested.
 - Live checks run on a throwaway instance with **both** `LAPTOP_AGENT_PORT` and
