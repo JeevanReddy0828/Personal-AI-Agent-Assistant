@@ -60,7 +60,7 @@ laptop-agent-telegram = "laptop_agent.telegram_bridge:main"
 package-dir = {"" = "src"}
 
 [tool.setuptools.package-data]
-# The page is assembled from these at import; a wheel without them cannot start.
+# The built pages (ui/build.py) are read from here at import; a wheel without them cannot start.
 "laptop_agent" = ["webui_assets/*"]
 
 [tool.setuptools.packages.find]

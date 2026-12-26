@@ -21,8 +21,9 @@ sessions must respect. See `CLAUDE.md` for the operating principles and the core
 ## Decisions
 - 2026-12-25: **The page and the backend become two projects in this one repository, not two
   repositories** (Jeevan's choice), with one release and one server address. `contract/api.json` is what
-  they share, held to both sides by `test_api_contract.py`. Moving the page to `ui/` and the package to
-  `backend/` is planned, not started, and the `backend/` move needs its own yes from him.
+  they share, held to both sides by `test_api_contract.py`. The page's source is in `ui/src/`; its
+  built copy is committed in `webui_assets/`, so nothing needs a build step to run. Moving the package to
+  `backend/` is planned, not started, and needs its own yes from him.
 - 2026-12-25: **JARVIS may write a fix for its own code, and only that** (Jeevan: "start on letting it patch
   its own code"). `repair fix <n>` proves it in a sealed Docker container, `repair apply <n>` puts it on a
   branch; he reads it, merges it and restarts. No container means no patch, never a run on the laptop. It may

@@ -21,7 +21,7 @@ Windows has no time-zone database.
         ├─ lint       ruff check, ruff format --check, mypy
         ├─ secrets    no nvapi- or sk- key in any tracked file (the repository is public)
         ├─ package    build the wheel and sdist, twine check, install the wheel elsewhere
-        │             and assemble the page from it (a wheel without webui_assets cannot start)
+        │             and read the page from it (a wheel without webui_assets cannot start)
         ├─ unit     × {ubuntu, windows} × {Python 3.11, 3.13}   python -B tests/run_tests.py
         └─ browser    ubuntu, Python 3.13, Playwright Chromium   tests/run_tests.py "test_browser_*.py"
 ```

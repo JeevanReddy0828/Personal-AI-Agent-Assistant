@@ -1,21 +1,15 @@
-"""The J.A.R.V.I.S web interface, assembled from its asset files.
+"""The J.A.R.V.I.S web pages, read from ``webui_assets/``.
 
-This was one 2529-line module holding a 183KB raw string: the HTML, 47KB of CSS and 121KB
-of JavaScript, all as source inside triple quotes. Nothing could lint, format or
-syntax-highlight any of it, and a stray backslash in a regex was indistinguishable from a
-deliberate escape - a mistake that has cost real time in this repo more than once.
+They are built there by ``ui/build.py`` from the source in ``ui/src/`` and committed, so the
+app runs without a build step. Never edit the built pages: change ``ui/src/`` and rebuild.
 
-The three parts now live in ``webui_assets/`` as ``app.html``, ``app.css`` and ``app.js``
-and are stitched back together here. The page is still served as **one inlined document**
-on purpose: the CSP is ``script-src 'nonce-...'`` with no ``'self'``, so a ``<script src>``
-would be blocked outright, and a second request would buy nothing. This is a source-level
-split, not a served-level one - the bytes on the wire are unchanged, and the extraction
-was verified byte-identical against a snapshot of the old string.
+Each page is served as **one inlined document** on purpose: the CSP is
+``script-src 'nonce-...'`` with no ``'self'``, so a ``<script src>`` would be blocked
+outright, and a second request would buy nothing.
 
 ``{{PLANNER}}``, ``{{SMART}}``, ``{{ULTRA}}``, ``{{VISION}}``, ``{{NONCE}}`` and
-``{{API_TOKEN}}`` are still substituted by ``webui._rendered_page()`` on the assembled
-page, so it does not matter which file they sit in. Edits to any asset need a restart,
-since the page is read once at import.
+``{{API_TOKEN}}`` are substituted by ``webui._rendered_page()``. A rebuilt page needs a
+restart, since it is read once at import.
 """
 
 from __future__ import annotations
@@ -47,10 +41,10 @@ def _asset_dir() -> Path:
 
 
 def _read(name: str) -> str:
-    """One asset as text.
+    """One built page as text.
 
     Universal newlines on purpose: git may check these out with CRLF, and the page has to
-    assemble identically either way.
+    read identically either way.
     """
     path = _asset_dir() / name
     try:
@@ -58,20 +52,12 @@ def _read(name: str) -> str:
     except OSError as exc:
         raise RuntimeError(
             f"The web app cannot start: {name} is missing from {path.parent}. "
+            f"In a checkout, run python ui/build.py. "
             f"A packaged build needs --add-data for {_ASSET_DIR_NAME} (see packaging/)."
         ) from exc
 
 
-def build_page() -> str:
-    """The complete document, assets inlined."""
-    return (
-        _read("app.html")
-        .replace("{{STYLE}}", _read("app.css"))
-        .replace("{{SCRIPT}}", _read("google_auth.js") + "\n" + _read("app.js"))
-    )
-
-
-PAGE = build_page()
+PAGE = _read("page.html")
 # Served instead of the page once accounts exist and a request is not signed in. A separate
 # document, so the API token inside PAGE never reaches anyone who has not signed in.
-SIGNIN_PAGE = _read("signin.html").replace("{{GOOGLE_SCRIPT}}", _read("google_auth.js"))
+SIGNIN_PAGE = _read("signin.html")
