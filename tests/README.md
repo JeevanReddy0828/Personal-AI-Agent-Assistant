@@ -19,6 +19,8 @@ that drive the real page in Chromium. The tests use only the standard library
   (`test_orchestrator.py`, and so `test_everyday_requests.py`) does the same through
   `desktop_guard.py`, so a probe script outside the runner cannot reach the desktop either.
 - The data directory and uploads go to a temporary folder deleted afterwards.
+- Each test starts with no storage warnings: they are kept for the whole process and said in chat
+  replies, so a file one test damages on purpose changed the replies of later ones.
 
 Tests import the package from `src/` and build the app the same way it runs: most go
 through `app.build_context()` with an isolated config and replace only the tools they need

@@ -66,6 +66,10 @@ guard, with the date), and a session entry only when the line cannot carry the l
   parent → assert `getBoundingClientRect().height > 0`; compare pixels for clipping. (09-19, 09-17)
 - **A layering bug in a screenshot** → a 250ms fade-in → check computed opacity and
   `elementFromPoint` before touching z-index. (09-26)
+- **Every test file passed alone, and nine tests failed in CI with "While answering I noticed something
+  wrong with me" on their replies** → storage warnings live for the whole process, and CI runs every
+  file in one → `run_tests.py` clears them before each test (`test_run_tests.py`); a change that reads
+  process-wide state needs one run of the suite in a single process. (12-25)
 - **`FAILED (errors=1)` with no test name** → `| tail` cut it → read `test-failures.log`. (09-22)
 - **"fix my script hello.py" reached the chat model, which guesses at an error it never saw** → no tool
   ran the script → `code run` / `code fix` (`tools/codefix.py`): the script runs (asked) in its own
