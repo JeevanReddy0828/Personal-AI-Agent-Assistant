@@ -478,6 +478,9 @@ Subsystems: decisions.py (the chat tier choice as a fixed pipeline of steps - co
             See "Run diagnosis" in web-server.md),
         repair.py (`Repairs`: what a failed request gets; `repairs`, `repair last`, `repair done <n>`.
             See "When a request fails" in orchestrator.md),
+        self_patch.py (`SelfPatch`: `repair fix|show|apply <n>`, a fix for a bug of its own, proved and shown, then
+            put on a branch), sandbox.py (`DockerSandbox`: the sealed container it is proved in).
+            See "Patching its own code" in orchestrator.md),
         approvals.py (ApprovalBroker: bridges the blocking approval gate to an HTTP
             answer so a risky action can be approved **in the web app**. The browser could
             not answer the gate, so `_guarded_approval` auto-denied everything above

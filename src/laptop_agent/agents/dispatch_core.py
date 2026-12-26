@@ -614,7 +614,9 @@ class CoreDispatch:
         if lowered in {"failures", "errors", "what broke", "recent errors"}:
             return self._failure_report()
 
-        if lowered in {"repairs", "repair last"} or lowered.startswith("repair done "):
+        if lowered in {"repairs", "repair last"} or lowered.startswith(
+            ("repair done ", "repair fix ", "repair show ", "repair apply ")
+        ):
             return self._repair_command(lowered, history_turns)
 
         if lowered in {"selfcheck", "self check", "self-check", "does everything work", "check yourself"}:

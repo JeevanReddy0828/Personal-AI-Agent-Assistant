@@ -46,6 +46,7 @@ from laptop_agent.planner.core import PlanDecision
 from laptop_agent.planner.heuristic import SMALL_TALK
 from laptop_agent.repair import Repairs, repairable_turn
 from laptop_agent.safety import ApprovalDenied
+from laptop_agent.self_patch import SelfPatch
 from laptop_agent.skills import SkillStore
 from laptop_agent.tools import clipboard as clipboard_tools
 from laptop_agent.tools import fileops
@@ -185,6 +186,7 @@ class AgentOrchestrator(
         self._calendar_tool_cache: CalendarTool | None = None
         self._watches_cache: Watches | None = None
         self._repairs_cache: Repairs | None = None
+        self._self_patch_cache: SelfPatch | None = None
         self._document_tool_cache: DocumentTool | None = None
         self._workspace_tool_cache: WorkspaceTool | None = None
         self._calculator_cache: CalculatorTool | None = None

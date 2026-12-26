@@ -73,6 +73,7 @@ class Turn:
     """One request: whether its one repair is spent, and what the reply should say about it."""
 
     spent: bool = False
+    job: bool = False
     notes: list[str] = field(default_factory=list)
 
 
@@ -97,6 +98,12 @@ _CODE_TALK = re.compile(
 )
 
 
+def owner_asked() -> bool:
+    """Whether this runs inside a request the user just made, and not in a scheduled job."""
+    turn = _turn.get()
+    return turn is not None and not turn.job
+
+
 @contextmanager
 def repairable_turn(job: bool = False) -> Iterator[Turn | None]:
     """One request of the user's, or a `job`, which nobody is there to be asked or told about and is never
@@ -104,7 +111,7 @@ def repairable_turn(job: bool = False) -> Iterator[Turn | None]:
     if _turn.get() is not None:
         yield None
         return
-    turn = Turn(spent=job)
+    turn = Turn(spent=job, job=job)
     token = _turn.set(turn)
     try:
         yield turn
@@ -172,8 +179,10 @@ class Repairs:
         installer: Installer = pip_install,
         wait: float = RETRY_WAIT,
         frozen: bool | None = None,
+        can_patch: Callable[[str], bool] = lambda file: False,
     ) -> None:
         self._folder = folder
+        self._can_patch = can_patch
         self._gate = gate
         self._advice = advice
         self._install = installer
@@ -273,7 +282,7 @@ class Repairs:
             if outside
             else f"this unexpected error is a bug in my own code ({kind} in {place}), not something you did."
         )
-        return f"I looked into it: {cause} `failures` has the error." + self._handed_over(number)
+        return f"I looked into it: {cause} `failures` has the error." + self._handed_over(number, file)
 
     def missing_ability(self, asked: str) -> str:
         """The line to add to a chat answer when the user asked for something to be done and no tool took it."""
@@ -321,10 +330,14 @@ class Repairs:
             ),
         )
 
-    @staticmethod
-    def _handed_over(number: int) -> str:
+    def _handed_over(self, number: int, file: str = "") -> str:
         if not number:
             return " I couldn't save a write-up of it; `failures` says why."
+        if file and self._can_patch(file):
+            return (
+                f" It isn't fixed yet: I've written it up as repair #{number}. Say `repair fix {number}` and I'll try to "
+                "write a fix and test it in a sealed container, for you to read before it goes anywhere."
+            )
         return (
             f" It isn't fixed yet: I've written it up as repair #{number}, ready to give to Claude Code. "
             "Say `repairs` to see it."
@@ -361,7 +374,7 @@ class Repairs:
                 )
                 atomic_write_text(self._folder / str(row["file"]), text, backup=False)
                 for old in rows[:-KEPT]:
-                    (self._folder / Path(str(old["file"])).name).unlink(missing_ok=True)
+                    self._forget(old)
                 atomic_write_text(index, json.dumps(rows[-KEPT:], indent=2))
             return int(row["number"])
         except Exception as exc:  # a write-up that cannot be saved must not cost the user the answer
@@ -372,6 +385,17 @@ class Repairs:
         rows = read_json(self._folder / "repairs.json", [])
         return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
+    def _forget(self, row: dict) -> None:
+        # The patch goes too: a number can be given out again, and an old fix must not answer to it.
+        for name in (Path(str(row["file"])).name, f"patch-{int(row['number']):03d}.json"):
+            (self._folder / name).unlink(missing_ok=True)
+
+    def find(self, number: int) -> tuple[dict | None, str]:
+        """The repair with that number and its write-up."""
+        row = next((row for row in self._rows() if row.get("number") == number), None)
+        path = self._folder / Path(str(row["file"])).name if row else None
+        return row, path.read_text(encoding="utf-8", errors="replace") if path and path.is_file() else ""
+
     def listing(self) -> ToolResult:
         rows = self._rows()
         if not rows:
@@ -380,6 +404,9 @@ class Repairs:
         for row in reversed(rows):
             seen = f" ({row['times']} times)" if int(row["times"]) > 1 else ""
             lines.append(f"- **#{row['number']}** {row['title']}{seen}: `{self._folder / str(row['file'])}`")
+            parts = str(row.get("key")).split(":")
+            if parts[0] == "bug" and len(parts) == 4 and self._can_patch(parts[1]):
+                lines[-1] += f" (or say `repair fix {row['number']}`)"
         return ToolResult.success(
             f"{len(rows)} repair(s) written up. Give one to Claude Code, or say `repair done <number>` once it's fixed.\n\n"
             + "\n".join(lines),
@@ -396,5 +423,5 @@ class Repairs:
                 return ToolResult.failure(f"There's no repair #{number}. Say `repairs` to see them.")
             rows.remove(row)
             atomic_write_text(index, json.dumps(rows, indent=2))
-            (self._folder / Path(str(row["file"])).name).unlink(missing_ok=True)
+            self._forget(row)
         return ToolResult.success(f"Repair #{number} is off the list.")

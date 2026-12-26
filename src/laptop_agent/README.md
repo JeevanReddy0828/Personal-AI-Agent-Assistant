@@ -126,6 +126,8 @@ data.
 | File | What it does |
 |---|---|
 | `repair.py` | What a failed request gets: one retry on the next model, a missing package installed after a card, or a write-up of the bug or missing ability; `repairs` lists them. |
+| `self_patch.py` | `repair fix <n>`: a model writes a fix for a bug of this app's own, it is proved in the sealed container, and the owner reads it; `repair apply <n>` puts it on a branch. Never merged, pushed or loaded. |
+| `sandbox.py` | The sealed container that generated code runs in: Docker, no network, none of the laptop's files, no keys. No container, no run. |
 | `reminders.py` | Reminders and timers; the interfaces deliver them when due. |
 | `briefing.py` | The daily briefing's format ("set my briefing to weather, AI news and reminders") and how its sections read. |
 | `scheduler.py` | Recurring jobs ("every weekday at 8"), run by the web server's ticker. |
