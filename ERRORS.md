@@ -906,6 +906,9 @@ guard, with the date), and a session entry only when the line cannot carry the l
   re-navigate after the first redirect; future + deadline + cancel. (09-28)
 
 ### Page and UI
+- **In voice mode an agent run's answer was never spoken and JARVIS stopped listening** → `runAgent`
+  ended by calling `speak()`, which does not exist, so it threw → it ends the turn as chat does, with
+  `voiceTurnDone` (`test_browser_agent_approval.py`; found by ESLint's `no-undef`, now in CI). (12-25)
 - **A risky step in agent or team mode was denied after two minutes with no card on screen** → the
   server sent `approval` down `/api/agent`, but the page's agent reader handled only `step` and
   `done` → `runAgent` passes it to `showApproval` (`test_browser_agent_approval.py`, failed before
