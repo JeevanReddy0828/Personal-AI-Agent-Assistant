@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
 import sys
 import tempfile
 import types
@@ -193,6 +194,52 @@ class SttEngineSelectionTests(unittest.TestCase):
     def test_warm_stt_is_safe(self) -> None:
         os.environ["LAPTOP_AGENT_STT"] = "vosk"  # avoids touching/downloading Whisper
         self.assertFalse(warm_stt())
+
+
+class WhisperImportAtExitTests(unittest.TestCase):
+    """Windows hung at exit when Python shut down while a daemon thread was loading torch's DLLs.
+    A stand-in whisper package, slow to import, shows what exit does without needing torch."""
+
+    def _run(self, script: str) -> list[str]:
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "whisper.py").write_text(
+                "import time\nprint('import started', flush=True)\ntime.sleep(1)\n"
+                "print('import finished', flush=True)\nload_model = str\n",
+                encoding="utf-8",
+            )
+            source = Path(transcribe_module.__file__).resolve().parents[2]
+            env = {**os.environ, "PYTHONPATH": os.pathsep.join([folder, str(source)])}
+            done = subprocess.run(
+                [sys.executable, "-B", "-c", script], env=env, capture_output=True, text=True, timeout=60
+            )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.splitlines()
+
+    def test_exit_waits_for_a_whisper_import_under_way(self) -> None:
+        lines = self._run(
+            "import sys, threading, time\n"
+            "from laptop_agent.tools.transcribe import warm_whisper\n"
+            "threading.Thread(target=warm_whisper, daemon=True).start()\n"
+            "while 'whisper' not in sys.modules: time.sleep(0.01)\n"
+        )
+        self.assertEqual(lines, ["import started", "import finished"])
+
+    def test_no_whisper_import_starts_once_the_process_is_exiting(self) -> None:
+        lines = self._run(
+            "import atexit, threading, time\n"
+            "exiting = threading.Event()\n"
+            "def last():\n"
+            "    exiting.set()\n"
+            "    time.sleep(0.5)\n"
+            "atexit.register(last)\n"  # registered first, so it runs after transcribe's handler
+            "from laptop_agent.tools.transcribe import warm_whisper\n"
+            "def load():\n"
+            "    exiting.wait()\n"
+            "    print('loading', flush=True)\n"
+            "    warm_whisper()\n"
+            "threading.Thread(target=load, daemon=True).start()\n"
+        )
+        self.assertEqual(lines, ["loading"])
 
 
 class WhisperCacheTests(unittest.TestCase):

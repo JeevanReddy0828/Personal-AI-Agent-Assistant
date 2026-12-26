@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import atexit
 import importlib.util
 import math
 import os
 import re
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -413,12 +415,17 @@ def _builtin_ocr_backend(target: Path) -> str:
 # Whisper models are expensive to load (hundreds of MB from disk). Cache by name so
 # the voice loop loads once and stays warm — otherwise every utterance reloads it.
 _WHISPER_MODELS: dict[str, object] = {}
+# Python hung at exit on Windows (past 110 s) when it shut down while a daemon thread was still
+# loading torch's DLLs. Taking this at exit waits for an import under way and lets no new one start.
+_WHISPER_IMPORT = threading.Lock()
+atexit.register(_WHISPER_IMPORT.acquire)
 
 
 def _load_whisper_model(model_name: str):
     model = _WHISPER_MODELS.get(model_name)
     if model is None:
-        import whisper  # type: ignore
+        with _WHISPER_IMPORT:
+            import whisper  # type: ignore
 
         model = whisper.load_model(model_name)
         _WHISPER_MODELS[model_name] = model
