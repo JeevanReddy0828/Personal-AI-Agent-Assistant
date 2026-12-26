@@ -74,6 +74,9 @@ guard, with the date), and a session entry only when the line cannot carry the l
   "since Friday") → its sample was an hour before now, which is yesterday in a day's first hour → build
   the expected day from the sample; `TZ` set to an offset that puts the local time at 00:05 reproduces
   it on Windows too (`test_diagnosis.py`). (12-25)
+- **Two equal-looking paths differ only on Windows CI** (`RUNNER~1` against `runneradmin`) → the runner's
+  temp folder has a short name and the app resolves paths → `.resolve()` the expected path; a `TEMP`
+  set to a short-named folder reproduces it (`test_fileops.py`). (12-25)
 - **`FAILED (errors=1)` with no test name** → `| tail` cut it → read `test-failures.log`. (09-22)
 - **"fix my script hello.py" reached the chat model, which guesses at an error it never saw** → no tool
   ran the script → `code run` / `code fix` (`tools/codefix.py`): the script runs (asked) in its own

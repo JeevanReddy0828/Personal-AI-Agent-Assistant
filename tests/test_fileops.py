@@ -232,7 +232,7 @@ class CreateTests(FileOpsTests):
         self.assertTrue(made.exists())
         self.ops.create("more.txt in desktop", text="x")
         self.assertTrue(self.ops.undo().ok)
-        self.assertEqual(self.recycled, [self.home / "Desktop" / "more.txt"])
+        self.assertEqual(self.recycled, [(self.home / "Desktop" / "more.txt").resolve()])
 
 
 class FileOpsCommandTests(unittest.TestCase):
@@ -284,7 +284,7 @@ class FileOpsCommandTests(unittest.TestCase):
         self.orch._file_ops_cache._recycle = recycled.append
         undone = self.say("undo that", [{"role": "assistant", "text": made.message}])
         self.assertTrue(undone.ok, undone.message)
-        self.assertEqual(recycled, [self.home / "Desktop" / "notes.txt"])
+        self.assertEqual(recycled, [(self.home / "Desktop" / "notes.txt").resolve()])
 
     def test_the_model_cannot_make_a_file_nobody_named(self) -> None:
         router = test_orchestrator._StubRouter
