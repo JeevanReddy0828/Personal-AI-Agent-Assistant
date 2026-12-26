@@ -942,6 +942,7 @@ src/laptop_agent/
   webui_page.py  webui_assets/  Page loader · app.html, app.css, app.js, signin.html, google_auth.js
   window_fx.py  cancellation.py  app.py  Native window effects · Stop · the one place everything is wired
   progress.py                What a slow tool is doing, for the page's live status line
+contract/                    api.json: the routes, events and headers the page and the server share
 packaging/                   PyInstaller builds of JARVIS.exe (full, and small with Vosk)
 docs/screenshots/            The images in this README
 tests/                       Dependency-free unittest suite + opt-in Chromium suites

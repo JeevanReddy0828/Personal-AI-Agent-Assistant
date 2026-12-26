@@ -19,6 +19,10 @@ sessions must respect. See `CLAUDE.md` for the operating principles and the core
   builder starts from it, so a new field is added there and nowhere else.
 
 ## Decisions
+- 2026-12-25: **The page and the backend become two projects in this one repository, not two
+  repositories** (Jeevan's choice), with one release and one server address. `contract/api.json` is what
+  they share, held to both sides by `test_api_contract.py`. Moving the page to `ui/` and the package to
+  `backend/` is planned, not started, and the `backend/` move needs its own yes from him.
 - 2026-12-25: **JARVIS repairs at the moment something fails, never on a timer** (Jeevan: "not every 15
   minutes. Whenever there's any action it wants to do ... diagnose and then repair it and then give me
   an update"). `repair.py`: one repair a turn, chosen by a flag the failing tool sets, never by its

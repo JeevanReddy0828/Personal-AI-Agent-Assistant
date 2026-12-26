@@ -83,6 +83,7 @@ the file for the area you are about to edit (map below) before you change it. Ke
 | `reasoning.py` (agent mode) | `orchestrator.md`: "Two autonomy layers"; "The agent trusts a reply only up to its first runnable ACTION" |
 | `webui.py`: server, caching, LAN, accounts, sessions | `web-server.md`, `running.md`, `accounts.md` |
 | `access.py`, personal accounts | `accounts.md`: "A `personal` account is the assistant, not the machine" |
+| a route, stream event, `X-Jarvis-*` header or page placeholder | change `contract/api.json` in the same commit; `web-server.md` |
 | `webui_assets/` (page, voice, orb, meter) | `voice.md` ("Voice…", "Barge-in…", "The dock…"); `web-ui.md` ("Orb focus…", "Nothing in the page may assume a secure context") |
 | `analytics/` | `analytics.md`; `docs/analytics.md`, `docs/forecasting.md` |
 | Riva speech, voice, translation (`tools/transcribe.py`, `voice.py`, `tools/translate.py`) | `voice.md`; NVIDIA's `nemotron-speech` skill in `.agents/skills/` (`.agents/skills/README.md` first) |

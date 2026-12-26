@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FOLDERS = ("src", "src/laptop_agent", "tests", "tests/data", "docs", "packaging", ".github/workflows")
+FOLDERS = ("src", "src/laptop_agent", "tests", "tests/data", "docs", "packaging", "contract", ".github/workflows")
 CODE = {".py", ".js", ".css", ".html", ".ps1"}
 
 
