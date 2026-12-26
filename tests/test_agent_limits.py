@@ -15,8 +15,10 @@ import test_orchestrator as base
 from test_supervisor import Clock, Script, step
 
 from laptop_agent import supervisor
-from laptop_agent.planner import Planner
+from laptop_agent.planner import PlanDecision, Planner
 from laptop_agent.supervisor import AgentLedger, RunTree, Supervisor, Verdict
+from laptop_agent.tasks import TaskRecord
+from laptop_agent.workflows import WorkflowStep
 
 
 class RunLimitTests(unittest.TestCase):
@@ -240,6 +242,130 @@ class AppLimitTests(unittest.TestCase):
                 self.assertIn("schedule agent", refused.message)
         self.assertEqual(self.orchestrator.context.scheduler.list_jobs(), [])
         self.assertTrue(asyncio.run(self.orchestrator.handle("schedule every 30 minutes :: briefing")).ok)
+
+    def test_an_agent_run_inside_a_scheduled_batch_is_refused(self) -> None:
+        """Only the job's own first words were judged, so `multi agent run x` was scheduled every minute."""
+        self.orchestrator._skill_store().save("tidy", ["memory", "agent run tidy"], "test")
+        self.orchestrator._skill_store().save("loop", ["skill run loop", "memory"], "test")
+        for spec in (
+            "multi agent run tidy",
+            "multi help ;; Agent  Team tidy",
+            "multi multi agent run tidy ;; help",
+            "workflow help ;; agent run tidy",
+            "workflow multi autopilot tidy",
+            "multi schedule agent every 2 hours :: tidy",
+            "skill run tidy",
+            "multi help ;; skill run Tidy",
+        ):
+            with self.subTest(spec):
+                refused = asyncio.run(self.orchestrator.handle(f"schedule every minute :: {spec}"))
+                self.assertFalse(refused.ok)
+                self.assertIn("schedule agent", refused.message)
+        self.assertEqual(self.orchestrator.context.scheduler.list_jobs(), [])
+        for spec in (
+            "multi agent runs ;; tasks",
+            "skill run loop",
+            "skill run not saved yet",
+            "remember plan = a ;; agent run b",
+        ):
+            with self.subTest(spec):
+                added = asyncio.run(self.orchestrator.handle(f"schedule every day at 8am :: {spec}"))
+                self.assertTrue(added.ok, added.message)
+
+    def run_job(self, spec: str) -> dict:
+        """Run ``spec`` as a job already on disk, so the check made when a job is added has no part in it."""
+        scheduler = self.orchestrator.context.scheduler
+        now = datetime.now().astimezone()
+        job = scheduler.add("command", spec, "every minute", now)
+        ran = asyncio.run(self.orchestrator.run_due_schedules(now + timedelta(seconds=1)))
+        scheduler.remove(job.id)
+        (outcome,) = [item for item in ran.data["ran"] if item["id"] == job.id]
+        return outcome
+
+    def assert_no_agent_started(self) -> None:
+        self.assertEqual(self.orchestrator.agent_ledger.state()["runs"], 0)
+        self.assertEqual(self.orchestrator.context.agent_runs.all_runs(), [])
+        self.assertIsNone(self.orchestrator.context.autopilot.latest())
+        jobs = self.orchestrator.context.scheduler.list_jobs()
+        self.assertEqual([job for job in jobs if job.kind == "agent"], [])
+
+    def test_a_scheduled_command_cannot_start_an_agent_when_it_runs(self) -> None:
+        self.orchestrator._skill_store().save("tidy", ["agent run tidy"], "test")
+        self.brain(*["FINAL: done"] * 20)
+        for spec in (
+            "agent run tidy",
+            "agent team tidy",
+            "autopilot tidy",
+            "multi agent run tidy",
+            "multi multi agent run tidy",
+            "multi autopilot tidy",
+            "multi schedule agent every 2 hours :: tidy",
+            "workflow agent run tidy",
+            "skill run tidy",
+        ):
+            with self.subTest(spec):
+                outcome = self.run_job(spec)
+                self.assertEqual(outcome["status"], "failed")
+                if not spec.startswith("multi multi"):  # which reports only its inner batch's first line
+                    self.assertIn("An agent on a schedule", outcome["message"])
+                self.assert_no_agent_started()
+
+    def test_a_scheduled_retry_cannot_start_an_agent(self) -> None:
+        self.brain(*["FINAL: done"] * 20)
+        failed = [TaskRecord(index=0, command="agent run tidy", status="failed", message="busy")]
+        self.orchestrator.context.tasks.record_run(failed)
+        stopped = [WorkflowStep(index=0, command="agent run tidy", status="failed", message="busy")]
+        self.orchestrator.context.workflows.record_run(stopped, stopped_at=0)
+        for spec in ("multi retry failed", "retry failed tasks", "workflow retry failed", "retry failed workflow"):
+            with self.subTest(spec):
+                self.assertIn("An agent on a schedule", self.run_job(spec)["message"])
+                self.assert_no_agent_started()
+
+    def test_prose_in_a_scheduled_batch_that_routes_to_an_agent_is_refused(self) -> None:
+        self.brain(*["FINAL: done"] * 5)
+        routed = PlanDecision(action="command", command="agent run tidy my notes", confidence=0.9, explanation="")
+        with patch.object(self.orchestrator, "_route", return_value=routed) as route:
+            outcome = self.run_job("multi get someone to tidy up my notes")
+        route.assert_called_once()
+        self.assertIn("An agent on a schedule", outcome["message"])
+        self.assert_no_agent_started()
+
+    def test_a_scheduled_batch_with_no_agent_still_runs(self) -> None:
+        self.orchestrator._skill_store().save("backup", ["memory", "agent runs"], "test")
+        for spec in ("skill run backup", "multi memory ;; agent runs"):
+            with self.subTest(spec):
+                self.assertEqual(self.run_job(spec)["status"], "ok")
+
+    def test_a_scheduled_agent_still_runs_from_a_scheduled_run_due(self) -> None:
+        self.brain("FINAL: done")
+        scheduler = self.orchestrator.context.scheduler
+        now = datetime.now().astimezone()
+        scheduler.add("command", "schedule run due", "every 2 hours", now)
+        # The outer tick claims only the first job; the agent job is added after it, inside that tick.
+        claim = scheduler.claim_due_jobs
+
+        def claim_then_add(*args, **kwargs):
+            due = claim(*args, **kwargs)
+            if not any(job.kind == "agent" for job in scheduler.list_jobs()):
+                scheduler.add("agent", "check the news", "every 2 hours", now)
+            return due
+
+        with patch.object(scheduler, "claim_due_jobs", claim_then_add):
+            asyncio.run(self.orchestrator.run_due_schedules(now + timedelta(seconds=1)))
+        self.assertEqual(self.orchestrator.agent_ledger.state()["runs"], 1)
+
+    def test_the_users_own_agent_runs_after_a_scheduled_command(self) -> None:
+        """In one coroutine: a separate asyncio.run has its own context and would hide a mark left on."""
+        self.brain("FINAL: done")
+        now = datetime.now().astimezone()
+        self.orchestrator.context.scheduler.add("command", "multi memory", "every 2 hours", now)
+
+        async def both():
+            await self.orchestrator.run_due_schedules(now + timedelta(seconds=1))
+            return await self.orchestrator.handle("multi agent run look into cats")
+
+        result = asyncio.run(both())
+        self.assertTrue(result.ok, result.message)
 
     def test_a_scheduled_job_that_crashes_is_recorded(self) -> None:
         from unittest import mock
