@@ -111,13 +111,16 @@ Does the note give what is needed to answer the new question? A note about a dif
 detail of the same subject, does not. Reply with one word, YES or NO."""
 
 
-def applying(question: str, rows: list[dict], yes: Callable[[str], bool] | None) -> dict | None:
+def applying(question: str, rows: list[dict], yes: Callable[[str], bool | None] | None) -> dict | None:
     """The one correction that answers this question. Shared words only propose it; `yes` asks a model whether
     it is about the same thing, because with one that is not in view a model answers worse than with none."""
     for row in matching(question, rows):
         if words(str(row["question"])) == words(question):
             return row
-        if yes is not None and yes(_APPLIES.format(question=row["question"], right=row["right"], asked=question)):
+        said = yes(_APPLIES.format(question=row["question"], right=row["right"], asked=question)) if yes else None
+        if said is None:  # no judge, or it did not answer: the next question to it would only cost the same wait
+            return None
+        if said:
             return row
     return None
 

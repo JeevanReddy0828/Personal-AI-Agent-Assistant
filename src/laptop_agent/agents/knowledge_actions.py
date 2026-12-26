@@ -26,8 +26,10 @@ from laptop_agent.context import (
 from laptop_agent.failures import record_failure
 from laptop_agent.model_status import BROKEN
 from laptop_agent.progress import report_progress
+from laptop_agent.repair import owner_asked
 from laptop_agent.safety import ApprovalDenied, ApprovalRequest, RiskLevel
 from laptop_agent.supervisor import group_of
+from laptop_agent.terms import words
 from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.calculator import looks_like_arithmetic
 from laptop_agent.tools.email import EmailDraft
@@ -548,7 +550,7 @@ class KnowledgeActions:
             self._correction_found = (asked, rows, found)
         return found
 
-    def _yes(self) -> Callable[[str], bool] | None:
+    def _yes(self) -> Callable[[str], bool | None] | None:
         """A one-word yes or no from a model: the smart tier, which was measured the better judge, else the fast."""
         for planner, label in ((self.smart_planner, "smart"), (self.planner, "fast")):
             yes = getattr(getattr(planner, "provider", None), "yes", None)
@@ -557,6 +559,10 @@ class KnowledgeActions:
         return None
 
     def _tool_answers(self, question: str) -> bool:
+        """Whether a tool answers this. Which one the model router picks shows only once it has: kept as a
+        correction, such a question would go to chat from then on and its tool never run again."""
+        if words(question) in self._answered_by_tool:
+            return True
         return self.router.plan(question, "", {}).is_command or group_of(question)[0] != "unknown"
 
     def _keep_correction(self, question: str, right: str) -> str:
@@ -603,6 +609,8 @@ class KnowledgeActions:
             )
         if not lowered.startswith("correction add "):
             return None
+        if not owner_asked():
+            return ToolResult.failure("I only keep a correction when you make it yourself.")
         question, _, right = (part.strip() for part in command[len("correction add ") :].partition("::"))
         if not question or not right:
             return ToolResult.failure("Use: correction add <question> :: <right answer>")

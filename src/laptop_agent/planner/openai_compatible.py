@@ -626,8 +626,8 @@ class OpenAICompatiblePlannerProvider:
             return None
         return self._strip_reasoning(content).strip() or None
 
-    def yes(self, question: str) -> bool:
-        """A question answered YES or NO in one word; anything else, or no answer in time, is a no."""
+    def yes(self, question: str) -> bool | None:
+        """A question answered YES or NO in one word; anything else is a no, and None is no answer in time."""
         payload: dict[str, object] = {
             "model": self.model,
             "max_tokens": 5,
@@ -639,7 +639,7 @@ class OpenAICompatiblePlannerProvider:
             said = self._send(payload, timeout=_YES_TIMEOUT)
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, json.JSONDecodeError, TypeError) as exc:
             record_failure("llm/yes", exc, model=self.model)
-            return False
+            return None
         return (said or "").strip().upper().startswith("YES")
 
     def ping(self, on_failure: Callable[[str, str], None] | None = None) -> bool:

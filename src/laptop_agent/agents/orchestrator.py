@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import re
 import threading
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
@@ -192,6 +193,7 @@ class AgentOrchestrator(
         self._workspace_tool_cache: WorkspaceTool | None = None
         self._calculator_cache: CalculatorTool | None = None
         self._learn_cache: LearnTool | None = None
+        self._answered_by_tool: deque[list[str]] = deque(maxlen=200)
         self._correction_found: tuple[str, list[dict], dict | None] = ("", [], None)
         self._clock_cache: ClockTool | None = None
         self._keys_cache: keys_tools.KeysTool | None = None

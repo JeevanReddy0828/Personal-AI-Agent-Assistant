@@ -357,7 +357,9 @@ _CORRECTIONS_ASK = re.compile(
 # How to answer, said for good. It got a promise from the chat model and nothing was kept.
 _STANDING = re.compile(
     r"^\s*from\s+now\s+on\b[\s,:]*(?:please\s+)?(?:always|never|don'?t|do\s+not|keep|use|give\s+me|answer|reply|respond"
-    r"|write|explain|speak|talk|avoid|stop|skip|be)\s+(?!(?:an?\s+)?(?:remind|play|open|email|text|call|every)\b)\S",
+    r"|write|explain|speak|talk|avoid|stop|skip|be)\s+"
+    # A time in it makes it something to schedule: "from now on give me the news at 8 every morning".
+    r"(?!.*\b(?:remind|play|open|email|call|every|each|daily|weekly|morning|evening|night|noon|\d\s*(?:am|pm)|at\s+\d)\b)\S",
     re.IGNORECASE,
 )
 _REPAIR_LAST = re.compile(

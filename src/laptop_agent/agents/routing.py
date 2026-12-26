@@ -65,6 +65,7 @@ from laptop_agent.planner.heuristic import (
 )
 from laptop_agent.safety import ApprovalDenied
 from laptop_agent.supervisor import Verdict, routed
+from laptop_agent.terms import words
 from laptop_agent.timeparse import TimeParseError, _find_day, parse_when, spoken_to_digits
 from laptop_agent.tools.base import ToolResult
 from laptop_agent.tools.breakdown import breakdown_request
@@ -1129,6 +1130,8 @@ class Routing:
         # Formatted locally - instant, with no second network round-trip, so natural-language
         # requests stay fast.
         result.message = self._humanize(result)
+        if result.ok:
+            self._answered_by_tool.append(words(command))
         result.data.setdefault("planner", {})
         result.data["planner"].update(
             {

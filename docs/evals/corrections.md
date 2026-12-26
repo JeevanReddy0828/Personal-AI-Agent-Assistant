@@ -14,13 +14,14 @@ given a correction, and passed 57 times of 60 against 58.
 
 ## Results
 
-| Passed, of 60 | Without corrections | Shared words only | Shared words, then the check |
+| Passed, of 60 | Without corrections | No check | With the check |
 |---|---:|---:|---:|
 | Reworded | 15 and 17 (two runs) | 56 | 49 (fast 22, smart 27 of 30) |
 | Near miss | 58 and 58 | **44** | 57 |
 
-- **Shared words only failed the bar.** The model was given a near miss's correction and told to ignore it if it was
-  about something else. It often mentioned it anyway, and the fast model got a VS Code shortcut wrong that it otherwise
+- **Without a check it failed the bar.** In that run every near miss was given its correction, whether or not the word
+  rule would pick it, and the model was told to ignore it if it was about something else. Counting only the seven the
+  rule does pick, it fell from 42 to 29 of 42; with the check, 41 and 41. It often mentioned it anyway, and the fast model got a VS Code shortcut wrong that it otherwise
   gets right. Being told to ignore a note is not the same as not being given it.
 - **The check** asks the smart model, in one word, whether the correction answers the new question. On the set it was
   chosen on (57 pairs, not this one) it kept 27 of 29 rewordings and let through none of 28 others, at a median of
@@ -29,8 +30,10 @@ given a correction, and passed 57 times of 60 against 58.
 
 ## What it still misses
 
-- A question that needs a step of reasoning from the correction: "can I still get in at five?" when the correction
-  gives the closing time. The check said no all six times.
+- The check left out the right correction in 12 of the 60 reworded answers. Six were "can I still get in at five?" when
+  the correction gives the closing time: it takes a step of reasoning, and the check said no every time. Five were the
+  rice question, four of them answered right anyway. One was the deploy command; the run does not record whether the
+  check said no or was too slow.
 - A correction the fast model is given and does not use: 3 times of 30, all "who should I email about Halden".
 - A rewording with no word in common ("the person I pay rent to" for "landlord").
 

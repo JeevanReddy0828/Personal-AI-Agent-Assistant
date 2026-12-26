@@ -89,6 +89,7 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(planner.plan("what have I corrected?", "", {}).command, "corrections")
         for text in (
             "from now on remind me to drink water",
+            "from now on give me the news at 8 every morning",
             "is he fired from now on",
             "correct my grammar",
             "never give up",
@@ -121,6 +122,13 @@ class ApplyingTests(unittest.TestCase):
         self.assertEqual(len(self.asked), 2)
         self.assertIn("Shift+Alt+Down", self.asked[0])
         self.assertIn(delete, self.asked[0])
+
+    def test_a_judge_that_does_not_answer_is_asked_once(self) -> None:
+        def silent(prompt: str) -> None:
+            self.asked.append(prompt)
+
+        self.assertIsNone(corrections.applying("copy a line down in vs code", self.rows, silent))
+        self.assertEqual(len(self.asked), 1, "a second wait of the same length")
 
     def test_the_first_yes_is_used_alone(self) -> None:
         self.assertEqual(corrections.applying("copy a line down in vs code", self.rows, self.judge(1, 2)), self.rows[0])
@@ -155,7 +163,7 @@ class YesTests(unittest.TestCase):
             ("NO", False),
             ("", False),
             ("Well, yes", False),
-            (TimeoutError(), False),
+            (TimeoutError(), None),
         ):
             self.assertIs(self.said(reply), expected, reply)
         self.assertEqual(self.sent["max_tokens"], 5)
@@ -261,6 +269,30 @@ class ChatTests(unittest.TestCase):
         self.say("that's wrong, it's 7 days", ASKED)
         self.assertNotIn("From the router", self.say(ask).message)
         self.assertIn("7 days", str(self.model.told[-1].get(FACT)))
+
+    def after_a_tool(self, tool: str) -> tuple[str, str, str]:
+        """(the question, what the tool the model router chose said, the reply to correcting it)."""
+        ask = "Norvale vacation days, the ones that carry over, I keep forgetting that number"
+        self.model.routes_to = tool
+        first = self.say(ask).message
+        self.model.routes_to = ""
+        asked = [{"role": "user", "text": ask}, {"role": "assistant", "text": first}]
+        return ask, first, self.say("that's wrong, it's 7 days", asked).message
+
+    def test_a_question_a_tool_answered_keeps_its_tool(self) -> None:
+        ask, first, said = self.after_a_tool("reminders")
+        self.assertIn("one of my tools", said)
+        self.assertEqual(self.memory.corrections(), [])
+        self.model.routes_to = "reminders"
+        self.assertEqual(self.say(ask).message, first, "its tool no longer ran")
+
+    def test_a_question_sent_to_the_wrong_tool_can_be_corrected(self) -> None:
+        _, _, said = self.after_a_tool("reminder done 99")
+        self.assertIn("Kept for next time", said)
+
+    def test_a_job_adds_none(self) -> None:
+        self.assertFalse(self.say(f"correction add {QUESTION} :: 7 days", _allow_planner=False).ok)
+        self.assertEqual(self.memory.corrections(), [])
 
     def test_a_question_it_answers_is_not_sent_to_a_tool(self) -> None:
         ask = "Norvale vacation days, the ones that carry over, I keep forgetting that number"

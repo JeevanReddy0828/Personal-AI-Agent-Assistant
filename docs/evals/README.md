@@ -66,7 +66,7 @@ the results and a short write-up whose first paragraph is the decision.
 | `tier_outcome_labels.py` | Makes those labels: three fast answers and one smart answer per request, judged by the ultra model. Needs the API key in `.env` and calls models, 12 s apart. |
 | `tier_outcome_labels.json` | The recorded labels: each request's label, sufficient fast answers out of three and the smart verdict. No answer text. |
 | `tier_outcome_score.py` | Scores the recorded Laya and `_complexity` choices against those labels, from committed files only. |
-| `corrections.md` | Write-up (2026-12-25): kept corrections lift reworded questions from 17 to 49 of 60 right and leave near misses alone, but only with a yes-or-no check; without it near misses fell from 58 to 44. |
+| `corrections.md` | Write-up (2026-12-25): kept corrections lift reworded questions from 17 to 49 of 60 right and leave near misses alone, but only with a yes-or-no check; given a correction for another question, the models answered worse (58 to 44). |
 | `corrections_set.json` | The fixed questions and their string pass rules, and a list for the word matching. Everything in them is invented. |
 | `corrections_eval.py` | Runs them on the app's chat prompt with real models. Needs the API key in `.env`. |
 | `corrections_results.json` | Every pass and fail of both runs. No answer text. |
