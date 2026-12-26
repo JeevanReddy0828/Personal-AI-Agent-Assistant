@@ -71,7 +71,7 @@ from laptop_agent.tools.webpicture import WebPictureTool
 from laptop_agent.tracing import step_listener
 from laptop_agent.voice import SpeechChunker, clean_for_speech, synthesize_wav, tts_engine_name
 from laptop_agent.wake import SAMPLE_RATE, WakeDetector, whisper_recognizer
-from laptop_agent.webui_page import PAGE, SIGNIN_PAGE
+from laptop_agent.webui_page import PAGE, SIGNIN_PAGE, read_page
 from laptop_agent.window_fx import apply_window_effects
 
 # Local single-user interface: origin checks and a per-process token protect mutations.
@@ -413,6 +413,12 @@ _PAGE_RENDERED: tuple[bytes, str] | None = None
 _PAGE_LOCK = threading.Lock()
 
 
+def _ui_dev() -> bool:
+    """`LAPTOP_AGENT_UI_DEV=1`: read the built page again on every load, so an edit shows on refresh.
+    For the laptop it is edited on only, never a server anyone else can reach."""
+    return os.environ.get("LAPTOP_AGENT_UI_DEV", "").strip() == "1" and not LAN_MODE and not hosted()
+
+
 def _rendered_page() -> tuple[bytes, str]:
     """The page bytes and their ETag, built once.
 
@@ -422,9 +428,11 @@ def _rendered_page() -> tuple[bytes, str]:
     """
     global _PAGE_RENDERED
     with _PAGE_LOCK:
-        if _PAGE_RENDERED is None:
+        fresh = _ui_dev()
+        if _PAGE_RENDERED is None or fresh:
             body = (
-                PAGE.replace("{{PLANNER}}", _planner_label())
+                (read_page("page.html") if fresh else PAGE)
+                .replace("{{PLANNER}}", _planner_label())
                 .replace("{{SMART}}", _smart_label())
                 .replace("{{ULTRA}}", _ultra_label())
                 .replace("{{VISION}}", _vision_label())
@@ -1004,7 +1012,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _signin_page(self) -> None:
         # The default `no-store`, like the unlock page: it carries this process's nonce.
-        self._send(401, SIGNIN_PAGE.replace("{{NONCE}}", _SCRIPT_NONCE).encode("utf-8"), "text/html; charset=utf-8")
+        page = read_page("signin.html") if _ui_dev() else SIGNIN_PAGE
+        self._send(401, page.replace("{{NONCE}}", _SCRIPT_NONCE).encode("utf-8"), "text/html; charset=utf-8")
 
     def _unlock_page(self) -> None:
         # Takes the default `no-store`, and must: this page carries a per-process script
@@ -2840,6 +2849,10 @@ def main() -> None:
                 "No account exists, so nothing is served yet. Create the owner on this server: "
                 "python -m laptop_agent.accounts create <name> --role dev"
             )
+    if _ui_dev():
+        print("LAPTOP_AGENT_UI_DEV: the page is read again on every load.")
+    elif os.environ.get("LAPTOP_AGENT_UI_DEV", "").strip():
+        print("LAPTOP_AGENT_UI_DEV is ignored: it needs the value 1 and a server only this laptop can reach.")
     print("Guarded mode: high-risk actions ask for approval; read/search/research run freely. Ctrl+C to stop.")
     try:
         server.serve_forever()

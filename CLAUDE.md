@@ -245,7 +245,8 @@ python -B tests/run_tests.py test_planner.py   # one file (only the first argume
 - Run the **full suite** before pushing a change to the orchestrator, a dispatcher, `access.py`
   or `ui/src/` (rebuild with `python ui/build.py`). A fix comes with a test that fails without it; undo each guard once and
   watch a test fail.
-- Browser tests are opt-in: `JARVIS_BROWSER_TESTS=1`.
+- Browser tests are opt-in: `JARVIS_BROWSER_TESTS=1`. The page's lint and Node tests:
+  `npm run check --prefix ui`.
 
 ## Working with Codex
 

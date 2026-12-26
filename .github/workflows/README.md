@@ -19,6 +19,7 @@ Windows has no time-zone database.
 ```
  pull request, or a push to main
         ├─ lint       ruff check, ruff format --check, mypy
+        ├─ ui         ESLint and Node tests of ui/src, and the built page is up to date
         ├─ secrets    no nvapi- or sk- key in any tracked file (the repository is public)
         ├─ package    build the wheel and sdist, twine check, install the wheel elsewhere
         │             and read the page from it (a wheel without webui_assets cannot start)

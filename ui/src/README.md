@@ -30,7 +30,8 @@ review only; the browser still receives a single document.
 ## Usage
 
 - Edit the files here, run `python ui/build.py`, then **restart the server**
-  (`python -m laptop_agent.webui`): the page is read once at import.
+  (`python -m laptop_agent.webui`): the page is read once at import. `ui/README.md` has the
+  way to see edits on refresh.
 - Do not link these files from the HTML; a test fails if you do (see above).
 - Do not assume a secure context: on `http://<laptop-ip>` the browser removes
   `crypto.randomUUID`, `navigator.clipboard` and the microphone. Use the page's own

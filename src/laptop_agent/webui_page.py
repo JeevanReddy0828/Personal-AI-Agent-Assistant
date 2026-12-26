@@ -9,7 +9,7 @@ outright, and a second request would buy nothing.
 
 ``{{PLANNER}}``, ``{{SMART}}``, ``{{ULTRA}}``, ``{{VISION}}``, ``{{NONCE}}`` and
 ``{{API_TOKEN}}`` are substituted by ``webui._rendered_page()``. A rebuilt page needs a
-restart, since it is read once at import.
+restart, since it is read once at import, unless ``LAPTOP_AGENT_UI_DEV=1`` (see ``ui/README.md``).
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def _asset_dir() -> Path:
     return beside  # so the error below names the location that was expected
 
 
-def _read(name: str) -> str:
+def read_page(name: str) -> str:
     """One built page as text.
 
     Universal newlines on purpose: git may check these out with CRLF, and the page has to
@@ -57,7 +57,7 @@ def _read(name: str) -> str:
         ) from exc
 
 
-PAGE = _read("page.html")
+PAGE = read_page("page.html")
 # Served instead of the page once accounts exist and a request is not signed in. A separate
 # document, so the API token inside PAGE never reaches anyone who has not signed in.
-SIGNIN_PAGE = _read("signin.html")
+SIGNIN_PAGE = read_page("signin.html")

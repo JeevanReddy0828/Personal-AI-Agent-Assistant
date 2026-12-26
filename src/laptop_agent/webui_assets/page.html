@@ -3066,6 +3066,8 @@ function routeLine(st){
     trace.innerHTML='<div class="thead"><span class="gdot"></span> '+who+' · planning…</div>';
     md.innerHTML='';md.appendChild(trace);
     let reply='', count=0;
+    if(voiceActive)voiceTurnReset();
+    const myEpoch=ttsEpoch;                              // this turn's speech; a stop invalidates it
     currentAbort=new AbortController();currentRequest=uuid();
     try{
       const r=await fetch('/api/agent',{method:'POST',headers:{'Content-Type':'application/json','X-Jarvis-Request':currentRequest},signal:currentAbort.signal,body:JSON.stringify({goal,history,team})});
@@ -3096,7 +3098,7 @@ function routeLine(st){
       if(err&&err.name==='AbortError'){trace.classList.add('fail');trace.querySelector('.thead').innerHTML='<span class="gdot"></span> '+who+' · stopped';}
       else{node.classList.add('err');const e=document.createElement('div');e.className='md';e.textContent='Agent error: '+err;node.querySelector('.content').appendChild(e);}
     }
-    finally{currentAbort=null;currentRequest=null;setBusy(false);ta.focus();loadAgents();if(voiceActive&&reply)speak(reply);}
+    finally{currentAbort=null;currentRequest=null;setBusy(false);ta.focus();loadAgents();if(voiceActive)voiceTurnDone(reply,myEpoch);}
     return reply;
   }
 

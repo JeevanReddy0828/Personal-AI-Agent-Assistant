@@ -108,7 +108,9 @@ at import. The built pages are **committed**, so the wheel, Docker, `JARVIS.exe`
 checkout need no build step; `test_page_assets.py` fails if they are out of date, and git marks
 them as a conflict rather than merging them (rebuild to resolve). The page was once a raw string
 in a 2529-line module, where a stray backslash in a regex was indistinguishable from a
-deliberate escape. Both moves, out of that string and into `ui/` (12-25), were verified
+deliberate escape. While editing, `ui/build.py --watch` with `LAPTOP_AGENT_UI_DEV=1` shows a change
+on refresh (this laptop only; ignored in LAN mode and when hosted), and `npm run check --prefix ui`
+runs the page's lint and Node tests, as CI does. Both moves, out of that string and into `ui/` (12-25), were verified
 **byte-identical**, which is the whole safety argument for them.
 
 It is still served as **one inlined document** — that is deliberate, not unfinished work.

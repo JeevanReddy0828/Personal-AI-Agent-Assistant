@@ -76,6 +76,22 @@ class AgentApprovalCardTests(unittest.TestCase):
     def test_denying_the_card_refuses_a_team_runs_step(self) -> None:
         self.assertIn("The step was refused", self.run_and_answer(team=True, button="Deny"))
 
+    def test_in_voice_mode_the_agents_reply_is_spoken_and_the_turn_ends(self) -> None:
+        errors: list[str] = []
+        self.page.on("pageerror", lambda error: errors.append(str(error)))
+        self.page.evaluate("""() => {
+            window.__spoken = []; speakChunk = text => { window.__spoken.push(text); };
+            voiceActive = true; setAgentMode(true, false); send('tidy up'); }""")
+        self.page.locator("#approvals .apcard").get_by_role("button", name="Approve", exact=True).click()
+        self.page.locator(".trace.done").wait_for(state="visible", timeout=8000)
+        self.page.wait_for_timeout(300)
+        spoken, finished = self.page.evaluate(
+            "() => { voiceActive = false; return [window.__spoken, streamComplete]; }"
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(spoken, ["The step ran"])
+        self.assertTrue(finished, "the turn never ended, so listening would not resume")
+
 
 if __name__ == "__main__":
     unittest.main()
